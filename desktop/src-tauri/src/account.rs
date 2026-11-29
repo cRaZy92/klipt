@@ -76,6 +76,9 @@ fn save_name(app: &AppHandle, auth: &Auth, me: &serde_json::Value) -> Result<Acc
     if let Some(v) = me.get("profileVisibility").and_then(|v| v.as_str()) {
         next.profile_visibility = Some(v.to_string());
     }
+    if let Some(v) = me.get("showFavorites").and_then(|v| v.as_bool()) {
+        next.show_favorites = Some(v);
+    }
     if next != current {
         auth::save(&data_dir, &next)?;
         current = next;
@@ -155,6 +158,18 @@ pub async fn set_profile_visibility(app: AppHandle, visibility: String) -> Resul
     }
     let (auth, client) = saved(&app)?;
     let body = serde_json::json!({ "profileVisibility": visibility });
+    let me = client.patch_json(&auth.token, "/api/me", &body).await.map_err(api_error).inspect_err(|e| {
+        forget_if_unauthorized(&app, &auth, e);
+    })?;
+    let app2 = app.clone();
+    off_main(move || save_name(&app2, &auth, &me)).await?
+}
+
+/// Whether the Favorites album (the clips you starred) shows on your profile.
+#[tauri::command]
+pub async fn set_show_favorites(app: AppHandle, show: bool) -> Result<Account> {
+    let (auth, client) = saved(&app)?;
+    let body = serde_json::json!({ "showFavorites": show });
     let me = client.patch_json(&auth.token, "/api/me", &body).await.map_err(api_error).inspect_err(|e| {
         forget_if_unauthorized(&app, &auth, e);
     })?;

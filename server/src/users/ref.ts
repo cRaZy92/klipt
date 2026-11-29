@@ -47,7 +47,7 @@ export const friendRequestCountExpr = (userId: unknown) =>
     where f.status = 'pending' and f.requested_by <> ${userId} and (f.user_a = ${userId} or f.user_b = ${userId}) and fu.disabled_at is null)::int`;
 
 export function toMe(
-  u: { id: string; username: string; displayName: string | null; isAdmin: boolean; avatarVersion: number; looks: unknown; profileVisibility: ProfileVisibility },
+  u: { id: string; username: string; displayName: string | null; isAdmin: boolean; avatarVersion: number; looks: unknown; profileVisibility: ProfileVisibility; showFavorites: boolean },
   baseUrl: string,
   newAchievements: number,
 ): Me {
@@ -61,6 +61,7 @@ export function toMe(
     looks: sanitizeLooks(u.looks),
     newAchievements,
     profileVisibility: u.profileVisibility,
+    showFavorites: u.showFavorites,
   };
 }
 

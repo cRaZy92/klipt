@@ -41,10 +41,33 @@
   let playing = $state<FeedClip | null>(null);
   let busy = $state(false);
   let now = $state(Date.now());
+  /** Their clips, or their built-in Favorites album (the clips they starred that you may see). */
+  let tab = $state<"clips" | "favorites">("clips");
+  let favClips = $state<FeedClip[] | null>(null);
+  let favError = $state<string | null>(null);
 
   const groups = $derived(groupByDay(clips, (c) => new Date(c.createdAt), now));
-  const around = $derived(playing ? neighbors(clips, playing.id) : { prev: null, next: null });
-  const playingNow = $derived(playing ? (clips.find((c) => c.id === playing!.id) ?? playing) : null);
+  /** What the player steps through: the tab that's open. */
+  const shown = $derived(tab === "favorites" ? (favClips ?? []) : clips);
+  const around = $derived(playing ? neighbors(shown, playing.id) : { prev: null, next: null });
+  const playingNow = $derived(playing ? (shown.find((c) => c.id === playing!.id) ?? playing) : null);
+  const hasFavorites = $derived(!!profile?.favorites && (profile.favorites.count > 0 || profile.friendState === "self"));
+
+  async function loadFavorites() {
+    favError = null;
+    try {
+      favClips = (await api.userFavorites(username)).clips;
+      now = Date.now();
+    } catch (e) {
+      favError = failed(e);
+    }
+  }
+
+  function showTab(next: "clips" | "favorites") {
+    tab = next;
+    playing = null;
+    if (next === "favorites" && favClips === null) void loadFavorites();
+  }
   const name = $derived(profile?.user.displayName ?? username);
 
   function failed(e: unknown): string {
@@ -161,7 +184,10 @@
 
   async function toggleFavorite(clip: FeedClip) {
     const favorite = !clip.favorite;
-    const set = (on: boolean) => (clips = clips.map((c) => (c.id === clip.id ? { ...c, favorite: on } : c)));
+    const set = (on: boolean) => {
+      clips = clips.map((c) => (c.id === clip.id ? { ...c, favorite: on } : c));
+      if (favClips) favClips = favClips.map((c) => (c.id === clip.id ? { ...c, favorite: on } : c));
+    };
     set(favorite);
     if (playing?.id === clip.id) playing = { ...playing, favorite };
     try {
@@ -257,6 +283,42 @@
       </div>
     {/if}
 
+    {#if hasFavorites}
+      <div class="tabs" role="tablist" aria-label="What to show">
+        <button role="tab" class:on={tab === "clips"} aria-selected={tab === "clips"} onclick={() => showTab("clips")}>Clips</button>
+        <button role="tab" class:on={tab === "favorites"} aria-selected={tab === "favorites"} onclick={() => showTab("favorites")}>
+          <Icon name="starFilled" size={14} /> Favorites <span class="tab-count">{profile?.favorites?.count ?? 0}</span>
+        </button>
+      </div>
+    {/if}
+
+    {#if tab === "favorites"}
+      {#if favError}
+        <div class="empty">
+          <div class="empty-icon error"><Icon name="alert" size={28} /></div>
+          <p>{favError}</p>
+          <button class="btn" onclick={loadFavorites}><Icon name="retry" size={16} /> Try again</button>
+        </div>
+      {:else if favClips === null}
+        <div class="clip-grid" aria-busy="true" aria-label="Loading favorites">
+          {#each { length: 4 }, i (i)}
+            <FeedCard clip={null} />
+          {/each}
+        </div>
+      {:else if favClips.length === 0}
+        <div class="empty">
+          <div class="empty-icon"><Icon name="star" size={28} /></div>
+          <p>{profile?.friendState === "self" ? "Star clips and they show up here." : `Nothing ${name} starred is shared with you.`}</p>
+        </div>
+      {:else}
+        <p class="muted fav-note">Clips {profile?.friendState === "self" ? "you" : name} starred, latest first.</p>
+        <div class="clip-grid">
+          {#each favClips as clip, i (clip.id)}
+            <FeedCard {clip} {now} index={i} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
+          {/each}
+        </div>
+      {/if}
+    {:else}
     <div class="filters">
       <SearchInput bind:value={search} placeholder="Search {name}'s clips" label="Search these clips" delay={300} onsearch={() => void load()} />
     </div>
@@ -313,6 +375,7 @@
         </div>
       {/if}
     {/if}
+    {/if}
   {/if}
 </section>
 
@@ -330,6 +393,48 @@
 {/if}
 
 <style>
+  .tabs {
+    display: inline-flex;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.9rem;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .tabs button:hover {
+    color: var(--text);
+  }
+
+  .tabs button.on {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .tab-count {
+    color: var(--text-faint);
+    font-size: 0.85em;
+  }
+
+  .fav-note {
+    margin: 0 0 0.75rem;
+  }
+
   .top {
     display: flex;
     justify-content: space-between;

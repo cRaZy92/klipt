@@ -437,6 +437,8 @@ pub struct Account {
     pub looks: Option<serde_json::Value>,
     /// Who sees the profile in full ("friends" or "public"); the default for new uploads.
     pub profile_visibility: String,
+    /// The Favorites album shows on the profile.
+    pub show_favorites: bool,
 }
 
 impl Account {
@@ -450,6 +452,7 @@ impl Account {
             avatar_url: a.avatar_url.clone(),
             looks: a.looks.clone(),
             profile_visibility: a.profile_visibility.clone().unwrap_or_else(|| "friends".into()),
+            show_favorites: a.show_favorites.unwrap_or(true),
         }
     }
 }
@@ -502,9 +505,9 @@ pub async fn login(app: AppHandle, server_url: String, username: String, passwor
     let base = normalize_server_url(&server_url)?;
     let client = ApiClient::new(&base).map_err(|_| AppError::InvalidServerAddress)?;
     let session = client.login(username.trim(), &password, &device_name()).await.map_err(login_error)?;
-    let Me { username, custom_name, is_admin, avatar_url, looks, profile_visibility, .. } = session.me;
+    let Me { username, custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites, .. } = session.me;
     let state = app.state::<AppState>();
-    let saved = Auth { server_url: base.clone(), token: session.token, username, display_name: custom_name, is_admin, avatar_url, looks, profile_visibility };
+    let saved = Auth { server_url: base.clone(), token: session.token, username, display_name: custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites };
     auth::save(&state.data_dir, &saved)?;
     crate::account::report_device(&app, &saved);
     // Activity saved while logged out, or the first report from this account.
@@ -2085,7 +2088,7 @@ mod tests {
     #[test]
     fn a_dead_token_clears_only_its_own_login() {
         let dir = tempfile::tempdir().unwrap();
-        let login = |token: &str| Auth { server_url: "https://a.com".into(), token: token.into(), username: "adam".into(), display_name: None, is_admin: false, avatar_url: None, looks: None, profile_visibility: None };
+        let login = |token: &str| Auth { server_url: "https://a.com".into(), token: token.into(), username: "adam".into(), display_name: None, is_admin: false, avatar_url: None, looks: None, profile_visibility: None, show_favorites: None };
         assert!(!clear_auth_if_current(dir.path(), "old").unwrap(), "nothing saved: nothing to clear");
 
         // The user already logged in again: an old upload's 401 leaves the new login alone.

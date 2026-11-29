@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getActivity, getAdminStats, getGameShares, getTranscodes, listAdminUsers, listFeedback } from '../admin/queries.js';
-import { toClip, versionQuery } from '../clips/routes.js';
+import { thumbnailUrl, toClip, versionQuery } from '../clips/routes.js';
 import { listSessions } from '../auth/sessions.js';
 import { passwordResets, sessions, users } from '../db/schema.js';
 import { activeReset } from '../auth/routes.js';
@@ -31,6 +31,7 @@ import { MePage } from './pages/me.js';
 import { NotFoundPage } from './pages/notFound.js';
 import { UserPage } from './pages/user.js';
 import { AlbumPage, AlbumsPage } from './pages/albums.js';
+import { favoritesAlbum } from '../albums/favorites.js';
 import { albumClipList, getAlbum, listAlbums, toAlbumSummary } from '../albums/repo.js';
 import { createLatestInstaller } from './latestInstaller.js';
 import { createSteamArt, parseAppId } from './steamArt.js';
@@ -174,6 +175,9 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
       loginNext: req.url,
       joinedAt: profile.joinedAt,
       blockedByMe: profile.blockedByMe,
+      favorites: profile.favorites
+        ? { count: profile.favorites.count, coverUrl: profile.favorites.cover ? thumbnailUrl(profile.favorites.cover, '') : null }
+        : null,
     }) as string;
     // Opening your own profile is seeing your new achievements.
     if (viewer && owner.id === viewer.id && viewer.newAchievements > 0) await markSeen(db, owner.id);
@@ -223,8 +227,22 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/albums', async (req, reply) => {
     if (!guard(req, reply)) return reply;
-    const albums = (await listAlbums(db, req.user!.id)).map((a) => toAlbumSummary(a, config.baseUrl));
-    return html(reply, AlbumsPage({ user: req.user!, albums }) as string);
+    const [list, favorites] = await Promise.all([listAlbums(db, req.user!.id), favoritesAlbum(db, req.user!, req.user!.username, config.baseUrl)]);
+    const albums = list.map((a) => toAlbumSummary(a, config.baseUrl));
+    const { clips: _, ...favoritesSummary } = favorites ?? { clips: [] };
+    return html(reply, AlbumsPage({ user: req.user!, albums, favorites: favorites ? (favoritesSummary as typeof albums[number]) : null }) as string);
+  });
+
+  // A user's built-in Favorites album: shown to whoever sees their profile in full, unless they
+  // turned it off. `?c=<clip id>` picks the clip that plays.
+  app.get('/u/:username/favorites', async (req, reply) => {
+    const { username } = req.params as { username: string };
+    const album = await favoritesAlbum(db, req.user ?? null, username, config.baseUrl);
+    if (!album) return notFound(req, reply);
+    const { clips, ...summary } = album;
+    const pick = (req.query as { c?: unknown }).c;
+    const current = clips.find((c) => c.id === pick) ?? clips[0] ?? null;
+    return html(reply, AlbumPage({ user: req.user, album: summary, clips, current, isOwner: false }) as string);
   });
 
   // Public, like a clip's share link: the id is the secret. `?c=<clip id>` picks the clip that plays.

@@ -50,6 +50,14 @@ pub async fn remove_friend(app: AppHandle, username: String) -> Result<()> {
 }
 
 /// What someone's profile head and hover card show (the server's `UserProfile`).
+/// `username`'s built-in Favorites album (the server's `Album`, `builtIn`), as far as you may see it.
+#[tauri::command]
+pub async fn user_favorites(app: AppHandle, username: String) -> Result<Value> {
+    let name = checked_username(&username)?.to_string();
+    let (saved, client, data_dir) = login(&app, TIMEOUT)?;
+    client.get_json(&saved.token, &format!("/api/users/{name}/favorites"), &[]).await.map_err(|e| failed(&data_dir, &saved, e))
+}
+
 #[tauri::command]
 pub async fn user_profile(app: AppHandle, username: String) -> Result<Value> {
     let name = checked_username(&username)?.to_string();

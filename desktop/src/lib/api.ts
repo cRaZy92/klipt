@@ -132,6 +132,8 @@ export interface AlbumSummary {
   updatedAt: string;
   /** Asked for one clip: whether it's in the album. */
   hasClip?: boolean;
+  /** A user's Favorites, made by Klipt: it can't be renamed, reordered or deleted. */
+  builtIn?: boolean;
 }
 
 /** An album with its clips, in order (`Album` in packages/shared). */
@@ -258,6 +260,8 @@ export interface UserProfile {
   profileUrl: string;
   /** When they made their account (ISO); missing from older servers. */
   joinedAt?: string;
+  /** Their Favorites album, when you may see it (`api.userFavorites`); missing from older servers. */
+  favorites?: { count: number; coverUrl: string | null; url: string } | null;
 }
 
 /** `listFriends`: your friends and the requests either way. */
@@ -291,6 +295,8 @@ export interface Account {
   looks: Looks | null;
   /** Who sees your profile in full; the default for new uploads. */
   profileVisibility: "friends" | "public";
+  /** Your Favorites album shows on your profile. */
+  showFavorites: boolean;
 }
 
 /** A line of what a problem report says about this PC. */
@@ -656,6 +662,8 @@ export const api = {
   /** Sets the name friends see; empty clears it. */
   updateProfile: (displayName: string) => invoke<Account>("update_profile", { displayName }),
   setProfileVisibility: (visibility: "friends" | "public") => invoke<Account>("set_profile_visibility", { visibility }),
+  /** Shows or hides your Favorites album on your profile. */
+  setShowFavorites: (show: boolean) => invoke<Account>("set_show_favorites", { show }),
   /** Signs out your other devices. */
   changePassword: (currentPassword: string, newPassword: string) =>
     invoke<void>("change_password", { currentPassword, newPassword }),
@@ -773,6 +781,8 @@ export const api = {
   setAlbumClip: (albumId: string, clipId: string, add: boolean) => invoke<void>("set_album_clip", { albumId, clipId, add }),
   /** One album with its clips, in order. */
   getAlbum: (id: string) => invoke<Album>("get_album", { id }),
+  /** Someone's built-in Favorites album (`builtIn`), as far as you may see it; `not_found` when hidden. */
+  userFavorites: (username: string) => invoke<Album>("user_favorites", { username }),
   /** Renames your album and/or reorders it (`clipIds`: exactly the clips it holds). */
   updateAlbum: (id: string, change: { title?: string; clipIds?: string[] }) =>
     invoke<Album>("update_album", { id, title: change.title ?? null, clipIds: change.clipIds ?? null }),

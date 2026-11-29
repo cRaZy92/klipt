@@ -81,6 +81,13 @@ export function AccountPage(props: {
             </label>
             <p class="error" role="alert" hidden></p>
           </form>
+          <form class="form choice-list" data-form="show-favorites">
+            <label>
+              <input type="checkbox" name="showFavorites" checked={user.showFavorites} />
+              <span><strong>Show my favorites</strong> — a Favorites album on your profile with the clips you starred (only ones each visitor may already see)</span>
+            </label>
+            <p class="error" role="alert" hidden></p>
+          </form>
         </section>
 
         <section class="panel">

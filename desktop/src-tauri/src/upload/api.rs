@@ -35,6 +35,9 @@ pub struct Me {
     /// "friends" or "public"; missing from older servers.
     #[serde(default)]
     pub profile_visibility: Option<String>,
+    /// The Favorites album shows on the profile; missing from older servers.
+    #[serde(default)]
+    pub show_favorites: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Deserialize)]

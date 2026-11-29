@@ -28,6 +28,8 @@ export interface Me {
   newAchievements: number;
   /** Who sees your profile in full; the default for new uploads (`PATCH /api/me`). */
   profileVisibility: ProfileVisibility;
+  /** Your Favorites album shows on your profile (`PATCH /api/me`). */
+  showFavorites: boolean;
 }
 
 /** Where you stand with someone (`POST /api/friends/:username`). */
@@ -74,6 +76,11 @@ export interface UserProfile {
   joinedAt: string;
   /** You blocked them (`POST`/`DELETE /api/blocks/:username`). */
   blockedByMe?: boolean;
+  /**
+   * Their built-in Favorites album (`GET /api/users/:username/favorites`): the clips they starred
+   * that you may see. Null when it's hidden from you or they turned it off.
+   */
+  favorites?: { count: number; coverUrl: string | null; url: string } | null;
 }
 
 /** "Joined November 2026": the month someone made their account, in Slovak time. */
@@ -365,6 +372,8 @@ export interface AlbumSummary {
   updatedAt: string;
   /** With `?clip=<id>`: whether that clip is in the album. */
   hasClip?: boolean;
+  /** Made by Klipt (a user's Favorites): it can't be renamed, reordered or deleted. */
+  builtIn?: boolean;
 }
 
 /** An album with its clips, in order: `GET /api/albums/:id`. */

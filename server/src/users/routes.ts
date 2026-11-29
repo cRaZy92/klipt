@@ -9,6 +9,7 @@ import { userAchievements, users } from '../db/schema.js';
 import { makeAvatar, probeImage } from '../clips/media.js';
 import { MAX_THUMB_BYTES, THUMB_TYPES } from '../clips/routes.js';
 import { meOf } from './ref.js';
+import { favoritesAlbum } from '../albums/favorites.js';
 import { loadProfile, toUserProfile } from './profile.js';
 
 const AVATAR_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
@@ -36,6 +37,14 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     const profile = await loadProfile(db, req.user ?? null, username);
     if (!profile) return reply.code(404).send({ error: 'unknown_user' });
     return toUserProfile(profile, config.baseUrl);
+  });
+
+  // Open like the profile: the built-in Favorites album, as far as the viewer may see it.
+  app.get('/api/users/:username/favorites', async (req, reply) => {
+    const { username } = req.params as { username: string };
+    const album = await favoritesAlbum(db, req.user ?? null, username, config.baseUrl);
+    if (!album) return reply.code(404).send({ error: 'not_found' });
+    return album;
   });
 
   app.put('/api/me/avatar', { preHandler: requireUser, bodyLimit: MAX_THUMB_BYTES }, async (req, reply) => {

@@ -22,6 +22,8 @@ export interface AuthUser {
   newAchievements: number;
   /** Who sees the profile in full; the default for new uploads. */
   profileVisibility: ProfileVisibility;
+  /** The Favorites album shows on the profile. */
+  showFavorites: boolean;
   /** Friend requests waiting for an answer. */
   friendRequests: number;
   /** Admins: reports and big uploads waiting in the queue (0 for everyone else). */
@@ -68,6 +70,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
       looks: users.looks,
       newAchievements: unseenCountExpr(users.id),
       profileVisibility: users.profileVisibility,
+      showFavorites: users.showFavorites,
       friendRequests: friendRequestCountExpr(users.id),
       openQueue: sql<number>`(case when ${users.isAdmin} then (select count(*) from ${moderationItems} mi where mi.resolved_at is null) else 0 end)::int`,
     })
@@ -99,6 +102,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
     looks: sanitizeLooks(row.looks),
     newAchievements: Number(row.newAchievements),
     profileVisibility: row.profileVisibility,
+    showFavorites: row.showFavorites,
     friendRequests: Number(row.friendRequests),
     openQueue: Number(row.openQueue),
   };

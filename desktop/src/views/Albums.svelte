@@ -11,17 +11,23 @@
 
   // Your albums on the server: a grid of them, and one opened to play, reorder, take clips out,
   // rename, share or delete. Clips go in from My clips (select → Add to album) or a clip's page.
+  // Your Favorites (the clips you starred) come first, as a built-in album that only plays.
 
   let {
+    username,
     active = true,
     onunauthorized,
   }: {
+    /** You: whose Favorites album leads the grid. */
+    username: string;
     /** This is the screen shown (it's kept alive, hidden, while another one is). */
     active?: boolean;
     onunauthorized: () => void;
   } = $props();
 
   let albums = $state<AlbumSummary[]>([]);
+  /** Your built-in Favorites album; null on servers that don't have it. */
+  let favorites = $state<Album | null>(null);
   let loaded = $state(false);
   let loading = $state(false);
   let loadError = $state<string | null>(null);
@@ -52,7 +58,9 @@
     loading = true;
     loadError = null;
     try {
-      albums = await api.listAlbums();
+      const [list, favs] = await Promise.all([api.listAlbums(), api.userFavorites(username).catch(() => null)]);
+      albums = list;
+      favorites = favs;
       now = Date.now();
       loaded = true;
     } catch (e) {
@@ -74,7 +82,7 @@
 
   async function reopen(id: string) {
     try {
-      open = await api.getAlbum(id);
+      open = id === favorites?.id || open?.builtIn ? await api.userFavorites(username) : await api.getAlbum(id);
     } catch (e) {
       if (errorCode(e) === "not_found") {
         open = null;
@@ -87,7 +95,7 @@
   async function show(album: AlbumSummary) {
     opening = album.id;
     try {
-      open = await api.getAlbum(album.id);
+      open = album.builtIn ? await api.userFavorites(username) : await api.getAlbum(album.id);
       now = Date.now();
     } catch (e) {
       failed(e, "Couldn't open the album");
@@ -236,7 +244,7 @@
       </div>
     {:else if !loaded}
       <p class="muted loading"><span class="spinner" aria-hidden="true"></span> Loading your albums…</p>
-    {:else if albums.length === 0}
+    {:else if albums.length === 0 && !favorites}
       <div class="empty">
         <div class="empty-icon"><Icon name="album" size={28} /></div>
         <h2>No albums yet</h2>
@@ -244,6 +252,22 @@
       </div>
     {:else}
       <div class="album-grid">
+        {#if favorites}
+          {@const fav = favorites}
+          <button class="album-card builtin rise" onclick={() => show(fav)} disabled={opening === fav.id}>
+            <span class="cover">
+              {#if fav.coverUrl}
+                <img src={fav.coverUrl} alt="" loading="lazy" decoding="async" />
+              {:else}
+                <span class="cover-empty"><Icon name="star" size={26} /></span>
+              {/if}
+              <span class="count">{clipsLabel(fav.clipCount)}</span>
+              {#if opening === fav.id}<span class="cover-busy"><span class="spinner"></span></span>{/if}
+            </span>
+            <span class="album-title"><Icon name="starFilled" size={14} /> Favorites</span>
+            <span class="album-meta">{fav.clipCount > 0 ? `Starred ${relativeDate(new Date(fav.updatedAt), now)}` : "Star clips to fill it"}</span>
+          </button>
+        {/if}
         {#each albums as album, i (album.id)}
           <button class="album-card rise" style:--i={i} onclick={() => show(album)} disabled={opening === album.id}>
             <span class="cover">
@@ -271,14 +295,20 @@
           <p class="detail-meta">
             <span>{clipsLabel(album.clips.length)}</span>
             {#if totalMs > 0}<span>{formatDuration(totalMs)} in total</span>{/if}
-            <span>Changed {relativeDate(new Date(album.updatedAt), now)}</span>
+            {#if album.builtIn}
+              <span>Made by Klipt from the clips you starred</span>
+            {:else}
+              <span>Changed {relativeDate(new Date(album.updatedAt), now)}</span>
+            {/if}
           </p>
         </div>
         <div class="detail-tools">
           <button class="btn btn-primary" onclick={() => copyLink(album.shareUrl)}><Icon name="link" size={16} /> Copy link</button>
           <button class="btn" onclick={() => openOnWebsite(album.shareUrl)}><Icon name="external" size={16} /> Open on website</button>
-          <button class="btn btn-ghost" onclick={() => (renaming = album.title)}><Icon name="rename" size={16} /> Rename</button>
-          <button class="btn btn-ghost danger" onclick={() => (deleting = true)}><Icon name="trash" size={16} /> Delete</button>
+          {#if !album.builtIn}
+            <button class="btn btn-ghost" onclick={() => (renaming = album.title)}><Icon name="rename" size={16} /> Rename</button>
+            <button class="btn btn-ghost danger" onclick={() => (deleting = true)}><Icon name="trash" size={16} /> Delete</button>
+          {/if}
         </div>
       </header>
     </div>
@@ -287,7 +317,11 @@
       <div class="empty">
         <div class="empty-icon"><Icon name="album" size={28} /></div>
         <h2>This album is empty</h2>
-        <p>In My clips, select uploaded clips and press Add to album. Friends' clips can be added from their page on the website.</p>
+        {#if album.builtIn}
+          <p>Star clips in the Feed or on a profile and they show up here.</p>
+        {:else}
+          <p>In My clips, select uploaded clips and press Add to album. Friends' clips can be added from their page on the website.</p>
+        {/if}
       </div>
     {:else}
       <ol class="clip-list">
@@ -306,6 +340,7 @@
                 {#if clip.gameName}<span>{clip.gameName}</span>{/if}
               </span>
             </button>
+            {#if !album.builtIn}
             <span class="tools">
               <button class="btn btn-sm btn-ghost btn-icon" onclick={() => move(clip, -1)} disabled={i === 0 || busy.size > 0} aria-label="Move up" title="Move up">
                 <span class="arrow up"><Icon name="back" size={15} /></span>
@@ -317,6 +352,7 @@
                 <Icon name="close" size={15} />
               </button>
             </span>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -465,6 +501,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .builtin .album-title {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--accent-text);
   }
 
   .album-meta {

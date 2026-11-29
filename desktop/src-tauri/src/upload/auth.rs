@@ -33,6 +33,9 @@ pub struct Auth {
     /// "friends" or "public" as the server last sent it; None from older servers (= friends).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_visibility: Option<String>,
+    /// Whether the Favorites album shows on the profile; None from older servers (= shown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_favorites: Option<bool>,
 }
 
 /// Never prints the token, so a stray `{:?}` can't leak it into logs.
@@ -93,6 +96,7 @@ mod tests {
             avatar_url: None,
             looks: None,
             profile_visibility: None,
+            show_favorites: None,
         };
         let shown = format!("{a:?}");
         assert!(!shown.contains("secret-token") && shown.contains("<redacted>"), "{shown}");

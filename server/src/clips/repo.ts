@@ -304,6 +304,57 @@ export async function getClip(db: Db, id: string, viewerId?: string | null): Pro
   return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], favorite: !!row.favorite } : null;
 }
 
+/**
+ * The clips `ownerId` starred that `viewer` may see, most recently starred first: their built-in
+ * Favorites album. On your own, link-only clips you starred count too (starring needed the link).
+ */
+export async function listFavoritesOf(
+  db: Db,
+  viewer: AuthUser | null,
+  ownerId: string,
+  limit: number,
+): Promise<{ items: ClipWithOwner[]; lastStarredAt: Date | null }> {
+  const rows = await db
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), starredAt: clipFavorites.createdAt })
+    .from(clipFavorites)
+    .innerJoin(clips, eq(clips.id, clipFavorites.clipId))
+    .innerJoin(users, eq(users.id, clips.userId))
+    .where(favoritesOfCondition(viewer, ownerId))
+    .orderBy(desc(clipFavorites.createdAt), desc(clips.id))
+    .limit(limit);
+  return {
+    items: rows.map(({ starredAt: _, ...r }) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], favorite: !!r.favorite })),
+    lastStarredAt: rows[0]?.starredAt ?? null,
+  };
+}
+
+/** Which of `ownerId`'s stars `viewer` sees in their Favorites album (joined on clips and owners). */
+function favoritesOfCondition(viewer: AuthUser | null, ownerId: string): SQL {
+  const self = viewer?.id === ownerId;
+  const visible = self ? or(canSee(ownerId), eq(clips.visibility, 'link'))! : canSee(viewer?.id ?? null);
+  return and(eq(clipFavorites.userId, ownerId), visible, safetyCondition(viewer?.id ?? null), isNull(users.disabledAt))!;
+}
+
+/** How many clips `listFavoritesOf` would list (at most `limit`), and the newest one for the cover. */
+export async function favoritesSummaryOf(
+  db: Db,
+  viewer: AuthUser | null,
+  ownerId: string,
+  limit: number,
+): Promise<{ count: number; cover: Pick<ClipRow, 'id' | 'mediaVersion' | 'thumbVersion'> | null }> {
+  const [row] = await db
+    .select({ id: clips.id, mediaVersion: clips.mediaVersion, thumbVersion: clips.thumbVersion, count: sql<number>`count(*) over ()::int` })
+    .from(clipFavorites)
+    .innerJoin(clips, eq(clips.id, clipFavorites.clipId))
+    .innerJoin(users, eq(users.id, clips.userId))
+    .where(favoritesOfCondition(viewer, ownerId))
+    .orderBy(desc(clipFavorites.createdAt), desc(clips.id))
+    .limit(1);
+  if (!row) return { count: 0, cover: null };
+  const { count: n, ...cover } = row;
+  return { count: Math.min(Number(n), limit), cover };
+}
+
 /** Stars or unstars `clipId` for `userId`. False when the clip doesn't exist. */
 export async function setFavorite(db: Db, clipId: string, userId: string, favorite: boolean): Promise<boolean> {
   const [clip] = await db.select({ id: clips.id }).from(clips).where(eq(clips.id, clipId));

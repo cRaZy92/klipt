@@ -56,6 +56,8 @@ export function UserPage(props: {
   joinedAt: Date;
   /** The viewer blocked them. */
   blockedByMe?: boolean;
+  /** Their Favorites album, when the viewer may see it. */
+  favorites?: { count: number; coverUrl: string | null } | null;
 }): JSX.Element {
   const { stats } = props;
   const other = props.friendState !== null && props.friendState !== 'self';
@@ -105,6 +107,19 @@ export function UserPage(props: {
             ''
           )}
         </div>
+      ) : (
+        ''
+      )}
+      {props.favorites && (props.favorites.count > 0 || props.friendState === 'self') ? (
+        <a class="favorites-strip" href={`${base}/favorites`}>
+          <span class="favorites-cover">{props.favorites.coverUrl ? <img src={e(props.favorites.coverUrl)} alt="" loading="lazy" /> : ''}</span>
+          <span>
+            <strong>★ Favorites</strong>
+            <span class="muted">
+              {props.favorites.count === 1 ? '1 clip' : `${props.favorites.count} clips`} {props.friendState === 'self' ? 'you' : e(props.displayName)} starred
+            </span>
+          </span>
+        </a>
       ) : (
         ''
       )}

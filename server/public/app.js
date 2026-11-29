@@ -720,6 +720,19 @@
       }
       return;
     }
+    if (input.matches && input.matches('form[data-form=show-favorites] input[type=checkbox]')) {
+      var sfErr = input.form.querySelector('.error');
+      sfErr.hidden = true;
+      try {
+        await api('PATCH', '/api/me', { showFavorites: input.checked });
+        toast(input.checked ? 'Your favorites show on your profile' : 'Your favorites are hidden');
+      } catch (e) {
+        input.checked = !input.checked;
+        sfErr.textContent = friendly(e);
+        sfErr.hidden = false;
+      }
+      return;
+    }
     if (!input.matches || !input.matches('form[data-form=looks] input[type=radio]')) return;
     var body = {};
     body[input.name] = input.value === '' ? null : input.value;

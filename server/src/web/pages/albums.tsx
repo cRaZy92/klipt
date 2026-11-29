@@ -24,19 +24,28 @@ export function albumHead(album: AlbumSummary): string {
   ].join('\n');
 }
 
-function AlbumCard(props: { album: AlbumSummary }): JSX.Element {
+/** Where an album's page is: `/a/<id>`, or a user's Favorites under their profile. */
+export function albumPath(album: Pick<AlbumSummary, 'id' | 'builtIn' | 'owner'>): string {
+  return album.builtIn ? `/u/${encodeURIComponent(album.owner.username)}/favorites` : `/a/${encodeURIComponent(album.id)}`;
+}
+
+export function AlbumCard(props: { album: AlbumSummary }): JSX.Element {
   const { album } = props;
   return (
-    <a class="card album-card" href={`/a/${e(album.id)}`}>
+    <a class={`card album-card${album.builtIn ? ' builtin' : ''}`} href={e(albumPath(album))}>
       <div class="thumb album-thumb">
         {album.coverUrl ? <img src={e(album.coverUrl)} alt="" loading="lazy" width="320" height="180" /> : <span class="album-empty">Empty</span>}
         <span class="dur">{clipsLabel(album.clipCount)}</span>
       </div>
       <div class="card-body">
         <div class="card-text">
-          <div class="card-title">{e(album.title)}</div>
+          <div class="card-title">{album.builtIn ? '★ ' : ''}{e(album.title)}</div>
           <div class="meta">
-            <span>Changed {relativeDate(new Date(album.updatedAt))}</span>
+            {album.builtIn ? (
+              <span>{album.clipCount > 0 ? `Starred ${relativeDate(new Date(album.updatedAt))}` : 'Star clips to fill it'}</span>
+            ) : (
+              <span>Changed {relativeDate(new Date(album.updatedAt))}</span>
+            )}
           </div>
         </div>
       </div>
@@ -45,7 +54,7 @@ function AlbumCard(props: { album: AlbumSummary }): JSX.Element {
 }
 
 /** Your albums, and making a new one. */
-export function AlbumsPage(props: { user: AuthUser; albums: AlbumSummary[] }): JSX.Element {
+export function AlbumsPage(props: { user: AuthUser; albums: AlbumSummary[]; favorites?: AlbumSummary | null }): JSX.Element {
   return (
     <Layout title="Albums" user={props.user} nav="albums">
       <div class="page-head">
@@ -59,10 +68,13 @@ export function AlbumsPage(props: { user: AuthUser; albums: AlbumSummary[] }): J
           <p class="error" role="alert" hidden></p>
         </form>
       </div>
-      {props.albums.length === 0 ? (
+      {props.albums.length === 0 && !props.favorites ? (
         <p class="empty">No albums yet. Name one above, then open a clip and press Add to album.</p>
       ) : (
-        <div class="grid">{props.albums.map((album) => <AlbumCard album={album} />)}</div>
+        <div class="grid">
+          {props.favorites ? <AlbumCard album={props.favorites} /> : ''}
+          {props.albums.map((album) => <AlbumCard album={album} />)}
+        </div>
       )}
     </Layout>
   );
@@ -84,15 +96,15 @@ export function AlbumPage(props: { user: AuthUser | null; album: AlbumSummary; c
   const at = current ? clips.findIndex((c) => c.id === current.id) : -1;
   const prev = at > 0 ? clips[at - 1] : null;
   const next = at >= 0 && at < clips.length - 1 ? clips[at + 1] : null;
-  const link = (c: Clip) => `/a/${encodeURIComponent(album.id)}?c=${encodeURIComponent(c.id)}`;
+  const link = (c: Clip) => `${albumPath(album)}?c=${encodeURIComponent(c.id)}`;
   const ar = current && current.width > 0 && current.height > 0 ? `${current.width}/${current.height}` : '16/9';
   const total = totalLength(clips);
   return (
-    <Layout title={album.title} user={props.user} head={albumHead(album)}>
+    <Layout title={album.builtIn ? `${album.owner.displayName}'s favorites` : album.title} user={props.user} head={albumHead(album)}>
       <div class="album-page" data-album-id={e(album.id)} style={`--ar:${ar}`}>
         <header class="album-head">
           <div class="album-head-text">
-            <p class="album-kicker">Album</p>
+            <p class="album-kicker">{album.builtIn ? 'Favorites · made by Klipt' : 'Album'}</p>
             <h1 data-role="album-title">{e(album.title)}</h1>
             <p class="album-byline">
               <a class="album-owner" href={`/u/${encodeURIComponent(album.owner.username)}`}>
@@ -101,7 +113,11 @@ export function AlbumPage(props: { user: AuthUser | null; album: AlbumSummary; c
               </a>
               <span>{clipsLabel(clips.length)}</span>
               {total ? <span>{total}</span> : ''}
-              <span>Changed {relativeDate(new Date(album.updatedAt))}</span>
+              {album.builtIn ? (
+                clips.length > 0 ? <span>Starred {relativeDate(new Date(album.updatedAt))}</span> : ''
+              ) : (
+                <span>Changed {relativeDate(new Date(album.updatedAt))}</span>
+              )}
             </p>
           </div>
           <div class="album-actions">
@@ -139,6 +155,7 @@ export function AlbumPage(props: { user: AuthUser | null; album: AlbumSummary; c
               <div class="album-placeholder">
                 <p>No clips in this album yet.</p>
                 {isOwner ? <p class="muted">Open a clip and press Add to album.</p> : ''}
+                {album.builtIn && props.user?.username === album.owner.username ? <p class="muted">Star clips (☆ Favorite) and they show up here.</p> : ''}
               </div>
             )}
             {current ? (

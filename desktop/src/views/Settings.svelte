@@ -236,6 +236,19 @@
     }
   }
 
+  let savingShowFavorites = $state(false);
+  async function setShowFavorites(show: boolean) {
+    savingShowFavorites = true;
+    try {
+      onaccount(await api.setShowFavorites(show));
+      toast(show ? "Your favorites show on your profile" : "Your favorites are hidden from your profile", "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      savingShowFavorites = false;
+    }
+  }
+
   let pw = $state({ current: "", next: "", again: "" });
   let changingPassword = $state(false);
   let passwordError = $state<string | null>(null);
@@ -1054,6 +1067,10 @@
           <span><strong>Public</strong><small>Anyone with the link sees your profile and public clips.</small></span>
         </label>
       </div>
+      <label class="pick favorites-pick">
+        <input type="checkbox" checked={account.showFavorites} disabled={savingShowFavorites} onchange={(e) => setShowFavorites(e.currentTarget.checked)} />
+        <span><strong>Show my favorites</strong><small>A Favorites album on your profile with the clips you starred (only ones each visitor may already see).</small></span>
+      </label>
     </section>
 
     <section>
@@ -1209,6 +1226,10 @@
 {/if}
 
 <style>
+  .favorites-pick {
+    margin-top: 0.6rem;
+  }
+
   .settings {
     position: relative;
     display: flex;

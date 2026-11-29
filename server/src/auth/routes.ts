@@ -49,6 +49,7 @@ export function cleanDisplayName(raw: string | null | undefined): string | null 
 const updateMeBody = z.object({
   displayName: z.string().max(200).nullable().optional(),
   profileVisibility: z.enum(['friends', 'public']).optional(),
+  showFavorites: z.boolean().optional(),
 });
 const passwordBody = z.object({ currentPassword: z.string().min(1).max(1024), newPassword: z.string().max(1024) });
 const deviceBody = z.object({
@@ -140,6 +141,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       set.displayName = name;
     }
     if (parsed.data.profileVisibility) set.profileVisibility = parsed.data.profileVisibility;
+    if (parsed.data.showFavorites !== undefined) set.showFavorites = parsed.data.showFavorites;
     if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, req.user!.id));
     return (await meOf(db, req.user!.id, config.baseUrl))!;
   });

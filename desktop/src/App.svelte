@@ -555,6 +555,7 @@
       {#if visited.has("albums")}
         <main class="screen" class:here={view.name === "albums"} use:keepScroll={view.name === "albums"} inert={view.name !== "albums"}>
           <Albums
+            username={account.username}
             active={view.name === "albums"}
             onunauthorized={() => {
               account = null;

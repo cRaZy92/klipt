@@ -23,6 +23,8 @@ export const users = pgTable('users', {
   activity: jsonb('activity'),
   /** Who sees the profile in full: friends only, or everyone. Also the default for new uploads. */
   profileVisibility: text('profile_visibility', { enum: ['friends', 'public'] }).notNull().default('friends'),
+  /** The built-in Favorites album shows on the profile (to whoever sees the profile in full). */
+  showFavorites: boolean('show_favorites').notNull().default(true),
 });
 
 /**

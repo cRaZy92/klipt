@@ -12,6 +12,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 - The first-start setup lets you pick which screen to record and try your shortcut: press it and
   Klipt plays back the test clip it saved.
+- Favorites: the clips you star make a built-in album, first in Albums and on your profile, so
+  friends can watch what you liked (only clips they may already see). Settings → Account can hide it.
 - After an update, Klipt shows what changed (like this). Settings → Account → What's new has
   the notes of every version.
 

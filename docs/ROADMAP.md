@@ -187,7 +187,7 @@ Server backs up the whole LXC every night. No SMTP for now.
 | 4 | ~~Big upload notice~~ (done 2026-11-29) | Strangers upload normal-sized clips freely; a big one notifies the admin with the user and the clip, and the admin can act on either |
 | 5 | ~~Shortcut test in onboarding~~ (done 2026-11-29) | The shortcut step asks the user to press it, records a short test clip and plays it back so they can check it looks right; a step to pick which monitor is recorded. Every step can be skipped |
 | 6 | ~~Patch notes in the app~~ (done 2026-11-29) | "What's new in vX.Y.Z" after an update: short, plain, no fluff. Earlier idea: shown the first time Klipt opens after the update, a Settings link to past notes, grouped New / Fixed, written in a `desktop/CHANGELOG.md` section the release script requires before tagging (moved up from Later) |
-| 7 | Friends can see your favorites | Favorites as a built-in album on your profile `/u/<name>` and in the app (made by the system, can't be renamed or deleted). Only uploaded clips the viewer may already see; local-only favorites stay private. Open: visible by default, or a Settings switch to hide it (moved up from Later) |
+| 7 | ~~Friends can see your favorites~~ (done 2026-11-29: shown by default, a switch hides it) | Favorites as a built-in album on your profile `/u/<name>` and in the app (made by the system, can't be renamed or deleted). Only uploaded clips the viewer may already see; local-only favorites stay private. Open: visible by default, or a Settings switch to hide it (moved up from Later) |
 | 8 | Windows smoke test in CI    | CI starts the built Windows app, records a few seconds and checks that a clip was saved |
 
 ## Later: after v1

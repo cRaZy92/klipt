@@ -18,6 +18,10 @@ use crate::errors::{AppError, Result};
 
 #[allow(dead_code)] // Unused on macOS.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// How soon a failed check first runs again (doubling up to CHECK_EVERY): Klipt starts with the
+/// PC, often before the network is up.
+#[allow(dead_code)] // Unused on macOS.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// Payload of `update-available`.
 #[derive(Clone, serde::Serialize)]
@@ -57,7 +61,7 @@ mod imp {
     use tauri::{AppHandle, Manager};
     use tauri_plugin_updater::{Update, UpdaterExt};
 
-    use super::{Available, CHECK_EVERY};
+    use super::{Available, CHECK_EVERY, RETRY_AFTER};
     use crate::errors::{AppError, Result};
 
     /// The update found by the last check, waiting for the user.
@@ -68,14 +72,21 @@ mod imp {
         app.manage(Pending::default());
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
+            let mut retry = RETRY_AFTER;
             loop {
                 match check(&app).await {
                     Ok(Some(version)) => {
                         super::announce(&app, Available { version, command: None });
                     }
                     Ok(None) => {}
-                    Err(e) => crate::elog!("klipt: update check failed: {e}"),
+                    Err(e) => {
+                        crate::elog!("klipt: update check failed: {e}");
+                        tokio::time::sleep(retry).await;
+                        retry = (retry * 2).min(CHECK_EVERY);
+                        continue;
+                    }
                 }
+                retry = RETRY_AFTER;
                 tokio::time::sleep(CHECK_EVERY).await;
             }
         });
@@ -122,12 +133,13 @@ pub const LINUX_UPDATE_COMMAND: &str =
 mod imp {
     use tauri::AppHandle;
 
-    use super::{newer_release, Available, CHECK_EVERY, LINUX_UPDATE_COMMAND, REPO_API};
+    use super::{newer_release, Available, CHECK_EVERY, LINUX_UPDATE_COMMAND, REPO_API, RETRY_AFTER};
 
     pub fn start(app: &AppHandle) {
         let Some(commit) = option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty()) else { return };
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
+            let mut retry = RETRY_AFTER;
             loop {
                 match newer_release(REPO_API, commit).await {
                     Ok(Some(version)) => {
@@ -135,8 +147,14 @@ mod imp {
                         super::announce(&app, Available { version, command });
                     }
                     Ok(None) => {}
-                    Err(e) => crate::elog!("klipt: update check failed: {e}"),
+                    Err(e) => {
+                        crate::elog!("klipt: update check failed: {e}");
+                        tokio::time::sleep(retry).await;
+                        retry = (retry * 2).min(CHECK_EVERY);
+                        continue;
+                    }
                 }
+                retry = RETRY_AFTER;
                 tokio::time::sleep(CHECK_EVERY).await;
             }
         });

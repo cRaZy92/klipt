@@ -262,6 +262,28 @@
     };
   });
 
+  // Klipt starts with the PC, often before the network is up: while loading the uploads fails,
+  // keep trying (sooner when the connection comes back) so the error clears on its own.
+  $effect(() => {
+    if (!uploadsError) return;
+    let delay = 5_000;
+    let timer: ReturnType<typeof setTimeout>;
+    const retry = () => {
+      timer = setTimeout(() => {
+        void loadUploads();
+        delay = Math.min(delay * 2, 120_000);
+        retry();
+      }, delay);
+    };
+    retry();
+    const online = () => void loadUploads();
+    window.addEventListener("online", online);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", online);
+    };
+  });
+
   // While the server compresses one of your uploads or prepares its link, check back so its
   // "Queued" / "Processing" pill goes away and its Copy link turns on once it's done.
   $effect(() => {

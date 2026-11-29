@@ -5,6 +5,7 @@ import { requireUser } from '../auth/plugin.js';
 import { users } from '../db/schema.js';
 import { toUserRef } from '../users/ref.js';
 import { listFriendRows, removeFriend, requestFriend } from './repo.js';
+import { hasBlocked } from '../safety/blocks.js';
 
 const USERNAME = /^[A-Za-z0-9_]{1,64}$/;
 
@@ -32,6 +33,11 @@ export async function friendRoutes(app: FastifyInstance): Promise<void> {
     const other = await userNamed(username);
     if (!other) return reply.code(404).send({ error: 'unknown_user', message: `No user called ${username}.` });
     if (other === req.user!.id) return reply.code(400).send({ error: 'self', message: "You can't add yourself." });
+    if (await hasBlocked(db, req.user!.id, other)) {
+      return reply.code(409).send({ error: 'you_blocked', message: 'You blocked them. Unblock them first.' });
+    }
+    // Someone who blocked you looks like no one at all.
+    if (await hasBlocked(db, other, req.user!.id)) return reply.code(404).send({ error: 'unknown_user', message: `No user called ${username}.` });
     const state: FriendState = await requestFriend(db, req.user!.id, other);
     return { state };
   });

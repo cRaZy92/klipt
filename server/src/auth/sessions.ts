@@ -3,7 +3,7 @@ import { friendRequestCountExpr, unseenCountExpr } from '../users/ref.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { sessions, users } from '../db/schema.js';
+import { moderationItems, sessions, users } from '../db/schema.js';
 
 export type SessionRow = typeof sessions.$inferSelect;
 export interface AuthUser {
@@ -24,6 +24,8 @@ export interface AuthUser {
   profileVisibility: ProfileVisibility;
   /** Friend requests waiting for an answer. */
   friendRequests: number;
+  /** Admins: reports and big uploads waiting in the queue (0 for everyone else). */
+  openQueue: number;
 }
 
 const WEB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,6 +69,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
       newAchievements: unseenCountExpr(users.id),
       profileVisibility: users.profileVisibility,
       friendRequests: friendRequestCountExpr(users.id),
+      openQueue: sql<number>`(case when ${users.isAdmin} then (select count(*) from ${moderationItems} mi where mi.resolved_at is null) else 0 end)::int`,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
@@ -97,6 +100,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
     newAchievements: Number(row.newAchievements),
     profileVisibility: row.profileVisibility,
     friendRequests: Number(row.friendRequests),
+    openQueue: Number(row.openQueue),
   };
 }
 

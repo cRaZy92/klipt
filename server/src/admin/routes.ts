@@ -2,7 +2,12 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, PasswordReset } from '@klipt/shared';
+import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, PasswordReset, QueueAction, QueueItem } from '@klipt/shared';
+import type { Db } from '../db/client.js';
+import { moderationItems } from '../db/schema.js';
+import { getClip } from '../clips/repo.js';
+import { removeClip } from '../clips/routes.js';
+import { listQueue, resolveForClip, resolveForUser, resolveItem } from '../safety/moderation.js';
 import { clips, feedback, invites, passwordResets, users } from '../db/schema.js';
 import { getAdminStats, getTranscodes, listAdminUsers, listFeedback } from './queries.js';
 import { requireAdmin } from '../auth/plugin.js';
@@ -11,6 +16,23 @@ import { revokeAllForUser } from '../auth/sessions.js';
 const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 const resolveBody = z.object({ resolved: z.boolean() });
 const patchBody = z.object({ disabled: z.boolean() });
+const queueBody = z.object({ action: z.enum(['dismiss', 'reopen', 'hide', 'delete', 'disable']) });
+const hideBody = z.object({ hidden: z.boolean() });
+const CLIP_ID = /^[A-Za-z0-9_-]{12}$/;
+
+/** Disables (signing them out everywhere) or enables a user; false when there's no such user. */
+export async function setUserDisabled(db: Db, id: string, disabled: boolean): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const updated = await tx
+      .update(users)
+      .set({ disabledAt: disabled ? new Date() : null })
+      .where(eq(users.id, id))
+      .returning({ id: users.id });
+    if (updated.length === 0) return false;
+    if (disabled) await revokeAllForUser(tx, id);
+    return true;
+  });
+}
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   const { db, config } = app;
@@ -22,17 +44,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const parsed = patchBody.safeParse(req.body);
     if (!parsed.success || !z.uuid().safeParse(id).success) return reply.code(400).send({ error: 'invalid_request' });
     if (id === req.user!.id) return reply.code(400).send({ error: 'cannot_disable_self' });
-    const found = await db.transaction(async (tx) => {
-      const updated = await tx
-        .update(users)
-        .set({ disabledAt: parsed.data.disabled ? new Date() : null })
-        .where(eq(users.id, id))
-        .returning({ id: users.id });
-      if (updated.length === 0) return false;
-      if (parsed.data.disabled) await revokeAllForUser(tx, id);
-      return true;
-    });
-    if (!found) return reply.code(404).send({ error: 'not_found' });
+    if (!(await setUserDisabled(db, id, parsed.data.disabled))) return reply.code(404).send({ error: 'not_found' });
     return reply.code(204).send();
   });
 
@@ -86,6 +98,55 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!z.uuid().safeParse(id).success) return reply.code(404).send({ error: 'not_found' });
     const res = await db.delete(feedback).where(eq(feedback.id, id)).returning({ id: feedback.id });
     if (res.length === 0) return reply.code(404).send({ error: 'not_found' });
+    return reply.code(204).send();
+  });
+
+  // The queue: reports from users and big uploads, each with what can be done about it.
+  app.get('/api/admin/queue', opts, async (): Promise<QueueItem[]> => listQueue(db, config.baseUrl));
+
+  app.post('/api/admin/queue/:id', opts, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = queueBody.safeParse(req.body);
+    if (!parsed.success || !z.uuid().safeParse(id).success) return reply.code(400).send({ error: 'invalid_request' });
+    const [item] = await db.select().from(moderationItems).where(eq(moderationItems.id, id));
+    if (!item) return reply.code(404).send({ error: 'not_found' });
+    const action: QueueAction = parsed.data.action;
+    if (action === 'dismiss' || action === 'reopen') {
+      await resolveItem(db, id, action === 'dismiss' ? 'dismissed' : null);
+      return reply.code(204).send();
+    }
+    if (action === 'disable') {
+      if (item.subjectId === req.user!.id) return reply.code(400).send({ error: 'cannot_disable_self' });
+      await setUserDisabled(db, item.subjectId, true);
+      await resolveForUser(db, item.subjectId, 'disabled');
+      return reply.code(204).send();
+    }
+    const found = item.clipId ? await getClip(db, item.clipId) : null;
+    if (!found) return reply.code(404).send({ error: 'not_found', message: 'That clip is gone already.' });
+    if (action === 'hide') {
+      await db.update(clips).set({ hiddenAt: new Date() }).where(eq(clips.id, found.clip.id));
+      app.hiddenClips.set(found.clip.id, true);
+      await resolveForClip(db, found.clip.id, 'hidden');
+    } else {
+      // Resolved first: deleting the clip clears the items' link to it.
+      await resolveForClip(db, found.clip.id, 'deleted');
+      await removeClip(app, found.clip);
+    }
+    return reply.code(204).send();
+  });
+
+  // Hides a clip from everyone but its owner, or shows it again.
+  app.patch('/api/admin/clips/:id', opts, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = hideBody.safeParse(req.body);
+    if (!parsed.success || !CLIP_ID.test(id)) return reply.code(400).send({ error: 'invalid_request' });
+    const res = await db
+      .update(clips)
+      .set({ hiddenAt: parsed.data.hidden ? new Date() : null })
+      .where(eq(clips.id, id))
+      .returning({ id: clips.id });
+    if (res.length === 0) return reply.code(404).send({ error: 'not_found' });
+    app.hiddenClips.set(id, parsed.data.hidden);
     return reply.code(204).send();
   });
 

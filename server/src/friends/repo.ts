@@ -44,7 +44,7 @@ export async function requestFriend(db: Db, fromId: string, toId: string): Promi
 }
 
 /** Declines, cancels or unfriends: the row goes, whatever it was. */
-export async function removeFriend(db: Db, a: string, b: string): Promise<void> {
+export async function removeFriend(db: Pick<Db, 'delete'>, a: string, b: string): Promise<void> {
   const [userA, userB] = pairOf(a, b);
   await db.delete(friendships).where(and(eq(friendships.userA, userA), eq(friendships.userB, userB)));
 }

@@ -20,6 +20,8 @@ import { Transcoder } from './clips/transcoder.js';
 import { EMBED_THREADS, EmbedBackfill } from './clips/embed.js';
 import { ServerErrorPage } from './web/pages/serverError.js';
 import { DiskGuard } from './disk.js';
+import { HiddenClips } from './safety/hidden.js';
+import { safetyRoutes } from './safety/routes.js';
 
 export interface AppDeps {
   config: Config;
@@ -54,6 +56,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('db', deps.db);
   const disk = new DiskGuard(deps.config.dataDir, deps.config.minFreeBytes);
   app.decorate('disk', disk);
+  const hiddenClips = new HiddenClips();
+  await hiddenClips.load(deps.db);
+  app.decorate('hiddenClips', hiddenClips);
   const transcoder = new Transcoder({
     db: deps.db,
     clipsDir: join(deps.config.dataDir, 'clips'),
@@ -99,6 +104,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await authRoutes(app);
   await adminRoutes(app);
   await feedbackRoutes(app);
+  await safetyRoutes(app);
   await mountTus(app, { db: deps.db, config: deps.config, disk });
   await clipRoutes(app);
   await userRoutes(app);
@@ -117,6 +123,8 @@ declare module 'fastify' {
     db: Db;
     transcoder: Transcoder;
     disk: DiskGuard;
+    /** Clips an admin hid, whose media isn't served. */
+    hiddenClips: HiddenClips;
     /** Present when background media work is on. */
     embedBackfill?: EmbedBackfill;
   }

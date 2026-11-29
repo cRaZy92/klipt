@@ -1,10 +1,11 @@
 import type { SessionInfo } from '@klipt/shared';
+import type { UserRefRow } from '../../users/ref.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { relativeDate } from '../components.js';
 import { esc as e } from '../escape.js';
 import { ACCENTS, ACHIEVEMENTS, BANNERS, FRAMES, THEMES, type CosmeticId } from '@klipt/shared';
 import { avatarUrl } from '../../users/ref.js';
-import { Avatar, Layout } from '../layout.js';
+import { Avatar, AvatarOf, Layout } from '../layout.js';
 
 /** Why a cosmetic is locked: the achievement that unlocks it (a hidden one stays a secret). */
 function unlocksWith(id: CosmeticId): string {
@@ -34,7 +35,14 @@ export interface AccountSession extends SessionInfo {
 }
 
 /** Your name, password, signed-in devices, and a way to send a problem or an idea to the admin. */
-export function AccountPage(props: { user: AuthUser; sessions: AccountSession[]; unlocked: CosmeticId[] }): JSX.Element {
+export function AccountPage(props: {
+  user: AuthUser;
+  sessions: AccountSession[];
+  unlocked: CosmeticId[];
+  /** Unused recovery codes left. */
+  codesLeft: number;
+  blocked: UserRefRow[];
+}): JSX.Element {
   const { user } = props;
   const unlocked = new Set<string>(props.unlocked);
   const picture = avatarUrl({ id: user.id, avatarVersion: user.avatarVersion }, '');
@@ -153,6 +161,42 @@ export function AccountPage(props: { user: AuthUser; sessions: AccountSession[];
             <p class="error" role="alert" hidden></p>
             <button class="btn primary" type="submit">Change password</button>
           </form>
+        </section>
+
+        <section class="panel" id="recovery">
+          <h2>Recovery codes</h2>
+          <p class="muted">
+            {props.codesLeft > 0
+              ? `You have ${props.codesLeft} unused ${props.codesLeft === 1 ? 'code' : 'codes'}. Each one sets a new password once, without the admin.`
+              : 'You have no recovery codes. Make some, so a forgotten password doesn\'t need the admin.'}{' '}
+            Making new ones stops the old ones working.
+          </p>
+          <form class="form" data-form="recovery-codes">
+            <input type="text" name="username" value={e(user.username)} autocomplete="username" hidden />
+            <label>Your password<input name="password" type="password" autocomplete="current-password" required maxlength="1024" /></label>
+            <p class="error" role="alert" hidden></p>
+            <button class="btn primary" type="submit">Make new codes</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <h2>Blocked</h2>
+          {props.blocked.length === 0 ? (
+            <p class="muted">Nobody. Block someone from the ••• menu on their profile.</p>
+          ) : (
+            <ul class="rows plain">
+              {props.blocked.map((b) => (
+                <li class="row">
+                  <AvatarOf who={b} size="md" />
+                  <div class="row-main">
+                    <a href={`/u/${encodeURIComponent(b.username)}`}><strong>{e(b.displayName)}</strong></a>
+                    {b.displayName !== b.username ? <span class="muted"> @{e(b.username)}</span> : ''}
+                  </div>
+                  <button type="button" class="btn small" data-action="unblock" data-username={e(b.username)}>Unblock</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section class="panel">

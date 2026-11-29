@@ -53,7 +53,52 @@
     not_an_image: "That file isn't a picture Klipt can read.",
     unsupported_media_type: 'Use a JPEG, PNG or WebP picture.',
     not_unlocked: 'Earn the achievement that unlocks it first.',
+    invalid_recovery: "That username and recovery code don't match, or the code was used already.",
+    you_blocked: 'You blocked them. Unblock them first.',
   };
+
+  // Recovery codes are shown once: after sign-up, or when you make new ones on the Account page.
+  function showRecoveryCodes(codes) {
+    return new Promise(function (resolve) {
+      var text = codes.join('\n');
+      var dialog = document.createElement('dialog');
+      dialog.className = 'codes-dialog';
+      var h = document.createElement('h2');
+      h.textContent = 'Save your recovery codes';
+      var p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = "If you forget your password, one of these sets a new one (Log in → Forgot your password?). Each works once. Keep them somewhere safe: you won't see them again.";
+      var pre = document.createElement('pre');
+      pre.className = 'codes';
+      pre.textContent = text;
+      var actions = document.createElement('div');
+      actions.className = 'dialog-actions';
+      var copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.onclick = async function () {
+        try { await navigator.clipboard.writeText(text); toast('Codes copied'); } catch (e) { toast('Select the codes and copy them'); }
+      };
+      var save = document.createElement('a');
+      save.className = 'btn';
+      save.textContent = 'Download';
+      save.download = 'klipt-recovery-codes.txt';
+      save.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent('Klipt recovery codes (each works once)\n\n' + text + '\n');
+      var done = document.createElement('button');
+      done.type = 'button';
+      done.className = 'btn primary';
+      done.textContent = 'I saved them';
+      done.onclick = function () { dialog.close(); };
+      actions.append(copyBtn, save, done);
+      dialog.append(h, p, pre, actions);
+      // Escape would skip past them: only the button closes it.
+      dialog.addEventListener('cancel', function (ev) { ev.preventDefault(); });
+      dialog.addEventListener('close', function () { dialog.remove(); resolve(); });
+      document.body.appendChild(dialog);
+      dialog.showModal();
+    });
+  }
   function friendly(err) {
     if (err.status === 429) return MESSAGES.rate_limited;
     // fetch itself failed: no response at all.
@@ -91,7 +136,7 @@
     try {
       var kind = form.dataset.form;
       if (kind === 'signup' && data.password !== data.confirmPassword) throw new Error('password_mismatch');
-      if ((kind === 'password' || kind === 'reset') && data.newPassword !== data.confirmPassword) {
+      if ((kind === 'password' || kind === 'reset' || kind === 'recover') && data.newPassword !== data.confirmPassword) {
         throw new Error('password_mismatch');
       }
       if (kind === 'profile') {
@@ -130,6 +175,24 @@
         btn.disabled = false;
         return;
       }
+      if (kind === 'report') {
+        var report = { reason: data.reason, message: data.message || undefined };
+        if (form.dataset.clipId) report.clipId = form.dataset.clipId; else report.username = form.dataset.username;
+        await api('POST', '/api/reports', report);
+        form.reset();
+        form.closest('dialog').close();
+        toast('Thanks. The admin will take a look.');
+        btn.disabled = false;
+        return;
+      }
+      if (kind === 'recovery-codes') {
+        var made = await api('POST', '/api/me/recovery-codes', { password: data.password });
+        form.reset();
+        btn.disabled = false;
+        await showRecoveryCodes(made.codes);
+        location.reload();
+        return;
+      }
       if (kind === 'add-friend') {
         var added = await api('POST', '/api/friends/' + encodeURIComponent(data.username.trim()));
         toast(added.state === 'friends' ? 'You are friends now' : 'Request sent');
@@ -143,6 +206,14 @@
       }
       if (kind === 'reset') {
         await api('POST', '/api/password-reset', { code: data.code, newPassword: data.newPassword });
+      } else if (kind === 'recover') {
+        var recovered = await api('POST', '/api/password-recovery', { username: data.username, code: data.code, newPassword: data.newPassword });
+        if (recovered.codesLeft <= 2) {
+          toast(recovered.codesLeft === 0 ? 'That was your last code. Make new ones on your Account page.' : 'Only ' + recovered.codesLeft + ' codes left. Make new ones on your Account page.');
+          await new Promise(function (r) { setTimeout(r, 2500); });
+          location.assign('/account#recovery');
+          return;
+        }
       } else if (kind === 'login') {
         await api('POST', '/api/auth/login', { username: data.username, password: data.password, client: 'web' });
       } else {
@@ -152,6 +223,7 @@
           toast('That invite link was already used or expired. Your account is ready anyway.');
           await new Promise(function (r) { setTimeout(r, 2500); });
         }
+        if (account && account.recoveryCodes) await showRecoveryCodes(account.recoveryCodes);
       }
       location.assign(safeNext(form.dataset.next));
     } catch (e) {
@@ -275,6 +347,32 @@
         if (!confirm('Delete this report?')) return;
         await api('DELETE', '/api/admin/feedback/' + fd.dataset.feedbackId);
         fd.remove();
+      } else if (action === 'report-open') {
+        var rd = document.querySelector('dialog.report-dialog');
+        btn.closest('details')?.removeAttribute('open');
+        if (rd) rd.showModal();
+      } else if (action === 'dialog-close') {
+        btn.closest('dialog').close();
+      } else if (action === 'block') {
+        btn.closest('details')?.removeAttribute('open');
+        if (!confirm('Block ' + btn.dataset.username + "? You stop being friends, they can't add you again, and neither of you sees the other's clips.")) return;
+        await api('POST', '/api/blocks/' + encodeURIComponent(btn.dataset.username));
+        location.reload();
+      } else if (action === 'unblock') {
+        await api('DELETE', '/api/blocks/' + encodeURIComponent(btn.dataset.username));
+        location.reload();
+      } else if (action === 'queue') {
+        var qi = btn.closest('[data-queue-id]');
+        var what = btn.dataset.do;
+        var ask = { delete: 'Delete this clip for good?', disable: 'Disable this user and sign them out everywhere?' }[what];
+        if (ask && !confirm(ask)) return;
+        btn.disabled = true;
+        await api('POST', '/api/admin/queue/' + qi.dataset.queueId, { action: what });
+        location.reload();
+      } else if (action === 'admin-hide') {
+        var hide = btn.dataset.hidden !== 'true';
+        await api('PATCH', '/api/admin/clips/' + encodeURIComponent(clipRow.dataset.clipId), { hidden: hide });
+        location.reload();
       } else if (action === 'toggle-user') {
         var u = btn.closest('[data-user-id]');
         var disable = btn.dataset.disabled !== 'true';

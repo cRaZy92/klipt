@@ -225,3 +225,32 @@ export function ClipGrid(props: { items: ClipWithOwner[]; empty: string }): JSX.
   if (props.items.length === 0) return <p class="empty">{e(props.empty)}</p>;
   return <div class="grid">{props.items.map((item) => <ClipCard item={item} />)}</div>;
 }
+
+/** Asks why a clip or a profile is being reported; `data-action="report-open"` opens it. */
+export function ReportDialog(props: { clipId?: string; username?: string }): JSX.Element {
+  const what = props.clipId ? 'this clip' : 'this profile';
+  return (
+    <dialog class="report-dialog">
+      <form class="form" data-form="report" data-clip-id={props.clipId ?? ''} data-username={props.username ?? ''}>
+        <h2>Report {what}</h2>
+        <p class="muted">Only the admin sees reports. They don't tell anyone who sent one.</p>
+        <fieldset class="choice-list">
+          <label><input type="radio" name="reason" value="spam" required /> <span>Spam or ads</span></label>
+          <label><input type="radio" name="reason" value="sexual" /> <span>Sexual content</span></label>
+          <label><input type="radio" name="reason" value="violent" /> <span>Violence or gore (beyond a game)</span></label>
+          <label><input type="radio" name="reason" value="hateful" /> <span>Hate or harassment</span></label>
+          <label><input type="radio" name="reason" value="other" /> <span>Something else</span></label>
+        </fieldset>
+        <label>
+          Anything to add? <span class="muted">(optional)</span>
+          <textarea name="message" rows="3" maxlength="1000"></textarea>
+        </label>
+        <p class="error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn ghost" type="button" data-action="dialog-close">Cancel</button>
+          <button class="btn primary" type="submit">Send report</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

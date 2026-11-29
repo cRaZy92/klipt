@@ -72,6 +72,8 @@ export interface UserProfile {
   profileUrl: string;
   /** When they made their account (ISO). */
   joinedAt: string;
+  /** You blocked them (`POST`/`DELETE /api/blocks/:username`). */
+  blockedByMe?: boolean;
 }
 
 /** "Joined November 2026": the month someone made their account, in Slovak time. */
@@ -194,7 +196,7 @@ export interface RegisterRequest {
 }
 
 /** `POST /api/register`: the new account; `referral: 'invalid'` when the referral link no longer worked. */
-export type RegisterResponse = Me & { referral?: 'invalid' };
+export type RegisterResponse = Me & { referral?: 'invalid'; /** Shown once: let you set a new password without the admin. */ recoveryCodes: string[] };
 
 export interface AdminUser {
   id: string;
@@ -319,6 +321,8 @@ export interface Clip {
   shareUrl: string;
   videoUrl: string;
   thumbnailUrl: string;
+  /** An admin hid it after a report: only you (its owner) and admins see it. */
+  hidden?: boolean;
 }
 
 export interface ClipList {
@@ -366,4 +370,51 @@ export interface AlbumSummary {
 /** An album with its clips, in order: `GET /api/albums/:id`. */
 export interface Album extends AlbumSummary {
   clips: Clip[];
+}
+
+/** Why someone reported a clip or a profile. */
+export type ReportReason = 'spam' | 'sexual' | 'violent' | 'hateful' | 'other';
+
+/** `POST /api/reports`: a clip (`clipId`) or a profile (`username`) for the admin to look at. */
+export interface ReportRequest {
+  clipId?: string;
+  username?: string;
+  reason: ReportReason;
+  message?: string;
+}
+
+/** `GET /api/blocks`: the people you blocked. */
+export type BlockList = UserRef[];
+
+/** `POST /api/me/recovery-codes` (and the sign-up answer): a new set; the old one stops working. */
+export interface RecoveryCodes {
+  codes: string[];
+}
+
+/** `POST /api/password-recovery`: a recovery code instead of the admin's reset link. */
+export interface PasswordRecoveryRequest {
+  username: string;
+  code: string;
+  newPassword: string;
+}
+
+/** What an admin can do with a queue item (`POST /api/admin/queue/:id`). */
+export type QueueAction = 'dismiss' | 'reopen' | 'hide' | 'delete' | 'disable';
+
+/** An entry in the admin's queue: a report, or a big upload by someone who isn't an admin. */
+export interface QueueItem {
+  id: string;
+  kind: 'report' | 'big_upload';
+  createdAt: string;
+  resolvedAt: string | null;
+  resolution: 'dismissed' | 'hidden' | 'deleted' | 'disabled' | null;
+  /** Who it's about (the clip's owner for a clip). */
+  subject: { id: string; username: string; displayName: string; disabled: boolean };
+  /** Null for a profile report, or once the clip was deleted. */
+  clip: { id: string; title: string; thumbnailUrl: string; hidden: boolean; sizeBytes: number; kind: 'clip' | 'screenshot' } | null;
+  reporter: { username: string; displayName: string } | null;
+  reason: ReportReason | null;
+  message: string | null;
+  /** A big upload's size. */
+  sizeBytes: number | null;
 }

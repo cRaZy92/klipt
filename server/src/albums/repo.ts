@@ -89,7 +89,8 @@ export async function albumClipList(db: Db, id: string, viewerId?: string | null
     .where(eq(albumClips.albumId, id))
     .orderBy(asc(albumClips.position), asc(albumClips.addedAt));
   const found = await Promise.all(ids.map((r) => getClip(db, r.clipId, viewerId)));
-  return found.filter((c): c is ClipWithOwner => c !== null);
+  // A clip an admin hid stays in the album but only its owner sees it there.
+  return found.filter((c): c is ClipWithOwner => c !== null && (c.clip.hiddenAt === null || c.clip.userId === viewerId));
 }
 
 /** Throws UnknownClipError unless every id in `clipIds` is a clip. */

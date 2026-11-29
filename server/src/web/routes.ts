@@ -18,7 +18,7 @@ import { FriendsPage } from './pages/friends.js';
 import { HomePage } from './pages/home.js';
 import { listReferrals, referrerOf, REF_COOKIE } from '../referrals/routes.js';
 import { ResetPage } from './pages/reset.js';
-import { displayNameOf, getClip, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type Scope } from '../clips/repo.js';
+import { displayNameOf, getClip, mayOpenHidden, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type Scope } from '../clips/repo.js';
 import { AdminPage, TranscodeSection } from './pages/admin.js';
 import { FeedPage } from './pages/feed.js';
 import { GetAppPage } from './pages/getApp.js';
@@ -34,6 +34,10 @@ import { AlbumPage, AlbumsPage } from './pages/albums.js';
 import { albumClipList, getAlbum, listAlbums, toAlbumSummary } from '../albums/repo.js';
 import { createLatestInstaller } from './latestInstaller.js';
 import { createSteamArt, parseAppId } from './steamArt.js';
+import { recoveryCodesLeft } from '../safety/recovery.js';
+import { listBlocked } from '../safety/blocks.js';
+import { listQueue } from '../safety/moderation.js';
+import { ForgotPage } from './pages/forgot.js';
 
 /**
  * Only same-site absolute paths: one leading slash, no `//`, no backslashes, and printable ASCII
@@ -169,6 +173,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
       friendState: state,
       loginNext: req.url,
       joinedAt: profile.joinedAt,
+      blockedByMe: profile.blockedByMe,
     }) as string;
     // Opening your own profile is seeing your new achievements.
     if (viewer && owner.id === viewer.id && viewer.newAchievements > 0) await markSeen(db, owner.id);
@@ -179,7 +184,9 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/c/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const found = /^[A-Za-z0-9_-]{12}$/.test(id) ? await getClip(db, id, req.user?.id) : null;
-    if (!found) return html(reply, NotFoundPage({ user: req.user, message: "This clip doesn't exist or was deleted." }) as string, 404);
+    if (!found || !mayOpenHidden(found.clip, req.user)) {
+      return html(reply, NotFoundPage({ user: req.user, message: "This clip doesn't exist or was deleted." }) as string, 404);
+    }
     const canDelete = !!req.user && (req.user.id === found.clip.userId || req.user.isAdmin);
     const clip = toClip(found, config.baseUrl);
     const viewers = req.user?.id === found.clip.userId ? (await listViewers(db, clip.id)).map((v) => v.displayName) : undefined;
@@ -200,7 +207,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/c/:id/oembed', async (req, reply) => {
     const { id } = req.params as { id: string };
     const found = /^[A-Za-z0-9_-]{12}$/.test(id) ? await getClip(db, id, req.user?.id) : null;
-    if (!found) return reply.code(404).send({ error: 'not_found' });
+    if (!found || !mayOpenHidden(found.clip, req.user)) return reply.code(404).send({ error: 'not_found' });
     return reply.send(shareOembed(toClip(found, config.baseUrl), config.baseUrl));
   });
 
@@ -243,16 +250,24 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/account', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
-    const [infos, devices, achievements] = await Promise.all([
+    const [infos, devices, achievements, codesLeft, blocked] = await Promise.all([
       listSessions(db, user),
       db.select({ id: sessions.id, appVersion: sessions.appVersion, os: sessions.os }).from(sessions).where(eq(sessions.userId, user.id)),
       myAchievements(db, user.id),
+      recoveryCodesLeft(db, user.id),
+      listBlocked(db, user.id),
     ]);
     const list = infos.map((s) => {
       const d = devices.find((x) => x.id === s.id);
       return { ...s, appVersion: d?.appVersion ?? null, os: d?.os ?? null };
     });
-    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked }) as string);
+    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked, codesLeft, blocked }) as string);
+  });
+
+  // Forgot the password: a recovery code from sign-up sets a new one.
+  app.get('/forgot', async (req, reply) => {
+    if (req.user) return reply.redirect('/account#recovery');
+    return html(reply, ForgotPage() as string);
   });
 
   app.get('/reset/:code', async (req, reply) => {
@@ -268,17 +283,18 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     if (!req.user!.isAdmin) return notFound(req, reply);
-    const [stats, userList, transcodes, activity, games, reports] = await Promise.all([
+    const [stats, userList, transcodes, activity, games, reports, queue] = await Promise.all([
       getAdminStats(db, app.disk),
       listAdminUsers(db, config.baseUrl),
       getTranscodes(db, app.transcoder),
       getActivity(db),
       getGameShares(db),
       listFeedback(db),
+      listQueue(db, config.baseUrl),
     ]);
     return html(
       reply,
-      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports }) as string,
+      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports, queue }) as string,
     );
   });
 

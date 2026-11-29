@@ -1,4 +1,4 @@
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, TranscodeJob } from '@klipt/shared';
+import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
 import type { GameShare, WeekActivity } from '../../admin/queries.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { formatDuration, formatGB, formatSize, relativeDate, skDate } from '../components.js';
@@ -222,8 +222,10 @@ export function AdminPage(props: {
   activity: WeekActivity[];
   games: GameShare[];
   feedback: FeedbackItem[];
+  queue: QueueItem[];
 }): JSX.Element {
   const { stats } = props;
+  const openQueue = props.queue.filter((q) => !q.resolvedAt).length;
   const openReports = props.feedback.filter((f) => !f.resolvedAt).length;
   const thisWeek = props.activity.at(-1)?.clips ?? 0;
   const users = [...props.users].sort((a, b) => b.storageBytes - a.storageBytes);
@@ -246,6 +248,11 @@ export function AdminPage(props: {
         )}
         <div class="stat"><b>{thisWeek}</b><span>{thisWeek === 1 ? 'clip this week' : 'clips this week'}</span></div>
       </div>
+
+      <h2 id="queue">
+        Queue {openQueue > 0 ? <span class="badge accent">{openQueue} open</span> : ''}
+      </h2>
+      <QueueSection items={props.queue} />
 
       <div class="charts">
         <ActivityChart weeks={props.activity} />
@@ -355,6 +362,89 @@ function FeedbackSection(props: { items: FeedbackItem[] }): JSX.Element {
           <button type="button" class="btn small danger" data-action="delete-feedback">Delete</button>
         </li>
       ))}
+    </ul>
+  );
+}
+
+const REASON: Record<ReportReason, string> = {
+  spam: 'Spam or ads',
+  sexual: 'Sexual content',
+  violent: 'Violence or gore',
+  hateful: 'Hate or harassment',
+  other: 'Something else',
+};
+
+const RESOLUTION: Record<NonNullable<QueueItem['resolution']>, string> = {
+  dismissed: 'dismissed',
+  hidden: 'clip hidden',
+  deleted: 'clip deleted',
+  disabled: 'user disabled',
+};
+
+/** Reports and big uploads: what each is about, and buttons for what can be done about it. */
+function QueueSection(props: { items: QueueItem[] }): JSX.Element {
+  if (props.items.length === 0) {
+    return <p class="empty">Nothing to look at. Reports from users and big uploads by people who aren't admins land here.</p>;
+  }
+  return (
+    <ul class="rows plain queue-list">
+      {props.items.map((q) => {
+        const open = !q.resolvedAt;
+        const s = q.subject;
+        return (
+          <li class={`row queue-row${open ? '' : ' resolved'}`} data-queue-id={q.id}>
+            {q.clip ? (
+              <a class="queue-thumb" href={`/c/${e(q.clip.id)}`}>
+                <img src={e(q.clip.thumbnailUrl)} alt="" loading="lazy" />
+              </a>
+            ) : (
+              ''
+            )}
+            <div class="row-main">
+              <div>
+                <span class={`badge ${q.kind === 'report' ? 'job-failed' : 'accent'}`}>{q.kind === 'report' ? 'Report' : 'Big upload'}</span>
+                {q.reason ? <strong> {REASON[q.reason]}</strong> : ''}
+                {q.kind === 'big_upload' && q.sizeBytes !== null ? <strong> {formatSize(q.sizeBytes)}</strong> : ''}
+              </div>
+              <div class="meta">
+                {q.clip ? (
+                  <span>
+                    clip <a href={`/c/${e(q.clip.id)}`}>{e(q.clip.title)}</a>
+                    {q.clip.hidden ? ' (hidden)' : ''}
+                  </span>
+                ) : q.resolution === 'deleted' ? (
+                  <span>clip (deleted)</span>
+                ) : q.kind === 'report' ? (
+                  <span>profile</span>
+                ) : (
+                  ''
+                )}
+                <span>
+                  by <a href={`/u/${encodeURIComponent(s.username)}`}>{e(s.displayName)}</a>
+                  {s.disabled ? ' (disabled)' : ''}
+                </span>
+                {q.reporter ? <span>reported by {e(q.reporter.displayName)}</span> : ''}
+                <span>{relativeDate(new Date(q.createdAt))}</span>
+                {q.resolution ? <span>{RESOLUTION[q.resolution]}</span> : ''}
+              </div>
+              {q.message ? <p class="feedback-message">{e(q.message)}</p> : ''}
+            </div>
+            {open ? (
+              <div class="queue-actions">
+                {q.clip && !q.clip.hidden ? <button type="button" class="btn small" data-action="queue" data-do="hide" title="Only its owner and admins see it">Hide clip</button> : ''}
+                {q.clip ? <button type="button" class="btn small danger" data-action="queue" data-do="delete">Delete clip</button> : ''}
+                {s.disabled ? '' : <button type="button" class="btn small danger" data-action="queue" data-do="disable" title="Signs them out everywhere">Disable user</button>}
+                <button type="button" class="btn small" data-action="queue" data-do="dismiss">Dismiss</button>
+              </div>
+            ) : (
+              <div class="queue-actions">
+                {q.clip?.hidden ? <button type="button" class="btn small" data-action="admin-hide" data-clip-id={e(q.clip.id)} data-hidden="true">Unhide clip</button> : ''}
+                <button type="button" class="btn small" data-action="queue" data-do="reopen">Reopen</button>
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

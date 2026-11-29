@@ -98,7 +98,9 @@ export function Layout(props: {
                   {link('albums', '/albums', 'Albums')}
                   <a href="/friends" aria-current={props.nav === 'friends' ? 'page' : undefined}>Friends{user.friendRequests > 0 ? <span class="badge accent nav-count">{user.friendRequests}</span> : ''}</a>
                   {link('get-app', '/get-app', 'Get the app')}
-                  {user.isAdmin ? link('admin', '/admin', 'Admin') : ''}
+                  {user.isAdmin ? (
+                    <a href="/admin" aria-current={props.nav === 'admin' ? 'page' : undefined}>Admin{user.openQueue > 0 ? <span class="badge accent nav-count" title="Waiting in the queue">{user.openQueue}</span> : ''}</a>
+                  ) : ''}
                 </nav>
                 <div class="account">
                   <a class="who" href={`/u/${encodeURIComponent(user.username)}`} title="Your profile">

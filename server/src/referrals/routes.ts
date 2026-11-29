@@ -7,6 +7,7 @@ import { activeInvite } from '../admin/queries.js';
 import type { Db } from '../db/client.js';
 import { invites, users } from '../db/schema.js';
 import { makeFriends } from '../friends/repo.js';
+import { blockedEitherWay } from '../safety/blocks.js';
 import { displayNameOf } from '../users/ref.js';
 import { ReferralPage } from '../web/pages/referral.js';
 
@@ -31,7 +32,7 @@ export async function claimReferral(tx: Pick<Db, 'update' | 'insert'>, code: str
   const [claimed] = await tx
     .update(invites)
     .set({ usedAt: new Date(), usedBy: userId })
-    .where(and(usable(code), sql`${invites.createdBy} <> ${userId}::uuid`))
+    .where(and(usable(code), sql`${invites.createdBy} <> ${userId}::uuid`, sql`not ${blockedEitherWay(userId, invites.createdBy)}`))
     .returning({ createdBy: invites.createdBy });
   if (!claimed) return null;
   await makeFriends(tx, claimed.createdBy, userId);

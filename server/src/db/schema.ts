@@ -174,6 +174,8 @@ export const clips = pgTable(
     transcodeError: text('transcode_error'),
     transcodeStartedAt: ts('transcode_started_at'),
     transcodeFinishedAt: ts('transcode_finished_at'),
+    /** An admin hid the clip (a report): only its owner and admins see it, and its media isn't served. */
+    hiddenAt: ts('hidden_at'),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [
@@ -240,4 +242,56 @@ export const albumClips = pgTable(
     addedAt: ts('added_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.albumId, t.clipId] }), index('album_clips_clip_idx').on(t.clipId)],
+);
+
+/**
+ * Someone a user blocked: no friendship, no referral friending either way, and neither sees the
+ * other's clips in lists.
+ */
+export const userBlocks = pgTable(
+  'user_blocks',
+  {
+    blockerId: uuid('blocker_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    blockedId: uuid('blocked_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index('user_blocks_blocked_idx').on(t.blockedId)],
+);
+
+/** One-time codes (stored hashed) that let a user set a new password without the admin. */
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    usedAt: ts('used_at'),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
+);
+
+/**
+ * The admin's queue: a user's report of a clip or a profile, or a big upload by someone who isn't
+ * an admin. `subjectId` is the user it's about (the clip's owner for a clip).
+ */
+export const moderationItems = pgTable(
+  'moderation_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind', { enum: ['report', 'big_upload'] }).notNull(),
+    subjectId: uuid('subject_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** The clip it's about; null for a profile report or once the clip was deleted. */
+    clipId: text('clip_id').references(() => clips.id, { onDelete: 'set null' }),
+    /** Who sent a report; null for a big upload. */
+    reporterId: uuid('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    reason: text('reason', { enum: ['spam', 'sexual', 'violent', 'hateful', 'other'] }),
+    message: text('message'),
+    /** A big upload's size. */
+    sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    resolvedAt: ts('resolved_at'),
+    /** What the admin did: dismissed it, or hid/deleted the clip, or disabled the user. */
+    resolution: text('resolution', { enum: ['dismissed', 'hidden', 'deleted', 'disabled'] }),
+  },
+  (t) => [index('moderation_items_open_idx').on(t.resolvedAt, t.createdAt.desc())],
 );

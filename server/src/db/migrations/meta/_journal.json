@@ -127,6 +127,13 @@
       "when": 1795786150974,
       "tag": "0017_public_klipt",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795974301858,
+      "tag": "0018_safety",
+      "breakpoints": true
     }
   ]
 }

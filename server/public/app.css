@@ -866,3 +866,42 @@ kbd { font-family: var(--font); font-weight: 650; font-size: .82em; padding: 2px
 .hc-view { margin-left: auto; color: var(--accent-text); font-size: .88rem; font-weight: 600; }
 .hc-view:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hovercard > :last-child:not(.hc-actions) { margin-bottom: 16px; }
+
+/* Reports, recovery codes, blocking, the admin queue */
+.report-dialog, .codes-dialog {
+  width: min(460px, calc(100vw - 32px)); padding: 20px 22px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+.report-dialog::backdrop, .codes-dialog::backdrop { background: rgba(5, 4, 10, .6); }
+.report-dialog h2, .codes-dialog h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.report-dialog fieldset { border: 0; padding: 0; margin: 4px 0 0; display: grid; gap: 8px; }
+.report-dialog fieldset label { display: flex; flex-direction: row; align-items: center; gap: 10px; margin: 0; }
+.report-dialog fieldset input { width: auto; margin: 0; accent-color: var(--accent); }
+.dialog-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.codes {
+  font-family: ui-monospace, monospace; font-size: 1.05rem; letter-spacing: .04em; line-height: 1.8;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 10px 16px; columns: 2; user-select: all;
+}
+.profile-menu { position: relative; }
+.profile-menu summary { list-style: none; cursor: pointer; }
+.profile-menu summary::-webkit-details-marker { display: none; }
+.profile-menu .menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 170px; display: grid; padding: 6px;
+  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.profile-menu .menu button {
+  text-align: left; background: none; border: 0; color: var(--text); padding: 8px 10px; border-radius: 6px; cursor: pointer; font: inherit;
+}
+.profile-menu .menu button:hover { background: var(--surface-3); }
+.profile-menu .menu button.danger { color: var(--danger-text); }
+.hidden-notice { margin: 0 0 12px; border-color: var(--danger-soft); background: var(--danger-soft); }
+.queue-row.resolved { opacity: .6; }
+.queue-row .badge { margin-left: 0; }
+.queue-thumb img { width: 112px; aspect-ratio: 16/9; object-fit: cover; border-radius: var(--radius-sm); display: block; background: var(--surface-2); }
+.queue-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .queue-row { flex-wrap: wrap; }
+  .queue-thumb img { width: 88px; }
+  .queue-actions { width: 100%; justify-content: flex-start; }
+}

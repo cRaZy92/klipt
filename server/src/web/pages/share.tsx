@@ -2,7 +2,7 @@ import type { Clip } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout } from '../layout.js';
-import { skDate, viewsLabel } from '../components.js';
+import { ReportDialog, skDate, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
 
 function meta(attr: 'property' | 'name', key: string, value: string | number): string {
@@ -161,6 +161,8 @@ export function SharePage(props: {
   signup?: boolean;
 }): JSX.Element {
   const { clip } = props;
+  const isOwner = !!props.user && props.user.username === clip.owner.username;
+  const canReport = !!props.user && !isOwner;
   return (
     <Layout title={clip.title} user={props.user} head={shareHead(clip, props.embed ?? null)}>
       <div class="share" style={`--ar:${clip.width > 0 && clip.height > 0 ? `${clip.width}/${clip.height}` : '16/9'}`}>
@@ -176,6 +178,13 @@ export function SharePage(props: {
           ></video>
         )}
         <aside class="share-info" data-clip-id={e(clip.id)}>
+          {clip.hidden ? (
+            <p class="notice hidden-notice">
+              {isOwner ? 'An admin hid this clip after a report. Only you and admins can see it.' : 'Hidden by an admin: only its owner and admins see it.'}
+            </p>
+          ) : (
+            ''
+          )}
           {clip.gameName ? <p class="share-game">{e(clip.gameName)}</p> : ''}
           <h1>{e(clip.title)}</h1>
           <a class="share-owner" href={`/u/${encodeURIComponent(clip.owner.username)}`}>
@@ -224,10 +233,26 @@ export function SharePage(props: {
             ) : (
               ''
             )}
+            {props.user?.isAdmin && !isOwner ? (
+              <button type="button" class="btn ghost small" data-action="admin-hide" data-hidden={String(!!clip.hidden)}>
+                {clip.hidden ? 'Unhide' : 'Hide'}
+              </button>
+            ) : (
+              ''
+            )}
+            {canReport ? (
+              <button type="button" class="btn ghost small" data-action="report-open">
+                <Icon d="M5 21V4m0 0h11l-2 4 2 4H5" />
+                Report
+              </button>
+            ) : (
+              ''
+            )}
           </div>
           {props.signup && !props.user ? <JoinCard clip={clip} /> : ''}
         </aside>
         {props.user ? <AlbumPicker clipId={clip.id} /> : ''}
+        {canReport ? <ReportDialog clipId={clip.id} /> : ''}
       </div>
     </Layout>
   );

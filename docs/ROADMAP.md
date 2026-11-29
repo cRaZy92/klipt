@@ -174,6 +174,22 @@ the rest have no spec yet.
 | 7 | Download all my clips            | A website button that downloads every clip you uploaded as one zip, as a backup or to leave |
 | 8 | ~~Zoom the editor timeline~~ (done 2026-11-22) | Zoom in on the timeline (Ctrl+scroll or a slider) to place cuts, subtitles and markers precisely on long clips and recordings; scrolls sideways and follows the playhead. Added by the owner 2026-11-22 |
 
+## Planned: public Klipt follow-ups (chosen 2026-11-29)
+
+Picked by the owner after sign-ups opened. No spec yet. Server backups are covered: Proxmox Backup
+Server backs up the whole LXC every night. No SMTP for now.
+
+| # | Feature                     | What it means                                                                                      |
+| - | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1 | ~~Report a clip~~ (done 2026-11-29) | A Report link on clips and profiles; reports land in an admin queue where the admin can hide or delete the clip or disable the user |
+| 2 | ~~Block a user~~ (done 2026-11-29) | Ends the friendship, stops re-friending through referral links, hides their clips and their tags of you |
+| 3 | ~~Recovery codes~~ (done 2026-11-29) | One-time codes shown at sign-up let a user set a new password without the admin                    |
+| 4 | ~~Big upload notice~~ (done 2026-11-29) | Strangers upload normal-sized clips freely; a big one notifies the admin with the user and the clip, and the admin can act on either |
+| 5 | Shortcut test in onboarding | The shortcut step asks the user to press it, records a short test clip and plays it back so they can check it looks right; a step to pick which monitor is recorded. Every step can be skipped |
+| 6 | Patch notes in the app      | "What's new in vX.Y.Z" after an update: short, plain, no fluff. Earlier idea: shown the first time Klipt opens after the update, a Settings link to past notes, grouped New / Fixed, written in a `desktop/CHANGELOG.md` section the release script requires before tagging (moved up from Later) |
+| 7 | Friends can see your favorites | Favorites as a built-in album on your profile `/u/<name>` and in the app (made by the system, can't be renamed or deleted). Only uploaded clips the viewer may already see; local-only favorites stay private. Open: visible by default, or a Settings switch to hide it (moved up from Later) |
+| 8 | Windows smoke test in CI    | CI starts the built Windows app, records a few seconds and checks that a clip was saved |
+
 ## Later: after v1
 
 Ideas the spec left out of v1 on purpose, or that came up while building. Nothing here is committed.
@@ -191,8 +207,6 @@ Ideas the spec left out of v1 on purpose, or that came up while building. Nothin
 | Likes, comments, notifications        | A non-goal for v1; the Feed is enough for a small group                      |
 | Several qualities per clip on the server | The server compresses every clip to H.264 and makes a small Discord copy; picking a quality in the player is still out |
 | Stable and Beta update channels       | Raised by the owner 2026-11-28, then put off ("not sure anymore"). Idea: Settings lets each user pick Stable or Beta. Beta = every push to `main` touching `desktop/` (owner picked this over hand-cut betas), versions like `1.0.1-beta.12`, one rolling `beta` GitHub release, Linux beta builds `main`. Stable = a `stable` branch: after the owner's Windows test, the release script moves `stable` to the tested commit, bumps, tags and merges back into `main`. Switching Beta → Stable waits for the next stable release (no downgrade) |
-| Patch notes in the app                | Raised by the owner 2026-11-28. Today CI writes the commit list since the last tag into `latest.json` and the GitHub Release, but the app never shows it. Idea: after an update, a "What's new in vX.Y.Z" dialog the first time Klipt opens, plus a Settings link to past versions' notes. Notes written for users (grouped New / Fixed, no commit jargon), e.g. a `desktop/CHANGELOG.md` section the release script requires before tagging |
-| Friends can see your favorites        | Raised by the owner 2026-11-28. Idea: each user's favorites show up as a built-in "Favorites" album (made by the system, can't be renamed or deleted) on their profile `/u/<name>` and in the app, so friends can watch what you starred. Only uploaded clips the viewer may already see would appear; local-only favorites stay private. Open: visible to everyone by default, or a Settings switch to hide it |
 
 ## Open questions
 

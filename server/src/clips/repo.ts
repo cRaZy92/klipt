@@ -5,6 +5,7 @@ import type { Db } from '../db/client.js';
 import { clipFavorites, clipTags, clipViews, clips, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
 import { friendsExpr, listFriendRows } from '../friends/repo.js';
+import { blockedEitherWay } from '../safety/blocks.js';
 
 export type ClipRow = typeof clips.$inferSelect;
 export type Scope = 'feed' | 'mine' | 'user';
@@ -78,6 +79,20 @@ export function canSee(viewerId: string | null): SQL {
 }
 
 /**
+ * What every list leaves out, whatever its scope: clips an admin hid (except your own), and clips
+ * of anyone you blocked or who blocked you.
+ */
+export function safetyCondition(viewerId: string | null): SQL {
+  if (!viewerId) return isNull(clips.hiddenAt);
+  return and(or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
+}
+
+/** Whether `viewer` may open a clip an admin hid: its owner and admins only. */
+export function mayOpenHidden(clip: Pick<ClipRow, 'userId' | 'hiddenAt'>, viewer: Pick<AuthUser, 'id' | 'isAdmin'> | null | undefined): boolean {
+  return clip.hiddenAt === null || (!!viewer && (viewer.id === clip.userId || viewer.isAdmin));
+}
+
+/**
  * Which clips a list shows.
  * - `feed`: your own clips and your friends' Friends and Public ones (no strangers' Public clips).
  * - `user` (a profile): the user's own clips you may see (all of them on your own profile) and,
@@ -140,6 +155,7 @@ export async function listClips(
   const conds: (SQL | undefined)[] = [
     q.favorites ? and(favoriteExpr(viewer?.id), or(canSee(viewer?.id ?? null), eq(clips.visibility, 'link'))) : scopeCondition(viewer, q.scope, q.username),
   ];
+  conds.push(safetyCondition(viewer?.id ?? null));
   if (q.game) conds.push(eq(clips.gameName, q.game));
   conds.push(searchCondition(q.search));
   if (q.withMe) conds.push(viewer ? taggedIn(viewer.username.toLowerCase()) : sql`false`);
@@ -170,7 +186,7 @@ export interface ProfileStats {
 
 /** A profile's totals over the clips `viewer` may see there (feed clips, or all for your own). */
 export async function getProfileStats(db: Db, viewer: AuthUser | null, username: string): Promise<ProfileStats> {
-  const where = scopeCondition(viewer, 'user', username, true);
+  const where = and(scopeCondition(viewer, 'user', username, true), safetyCondition(viewer?.id ?? null));
   const [totals] = await db
     .select({ clips: sql<number>`count(*)::int`, views: sql<number>`coalesce(sum(${viewsExpr}), 0)::int` })
     .from(clips)
@@ -204,7 +220,7 @@ export async function listGames(
     })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
-    .where(and(scopeCondition(viewer, scope, username), sql`${clips.gameName} is not null`))
+    .where(and(scopeCondition(viewer, scope, username), safetyCondition(viewer?.id ?? null), sql`${clips.gameName} is not null`))
     .groupBy(clips.gameName)
     .orderBy(desc(count()), clips.gameName);
   return rows.map((r) => ({ gameName: r.gameName!, steamAppId: r.steamAppId ?? null, count: Number(r.count) }));

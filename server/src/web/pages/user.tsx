@@ -2,7 +2,7 @@ import { esc as e } from '../escape.js';
 import type { FriendState, GameCount } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import type { ClipWithOwner, ProfileStats } from '../../clips/repo.js';
-import { ClipGrid, emptyText, GameFilter, Pager, SearchBox, viewsLabel } from '../components.js';
+import { ClipGrid, emptyText, GameFilter, Pager, ReportDialog, SearchBox, viewsLabel } from '../components.js';
 import { AvatarOf, Layout } from '../layout.js';
 import { BadgeStrip } from '../badges.js';
 import { joinedLabel, type EarnedAchievement } from '@klipt/shared';
@@ -54,8 +54,11 @@ export function UserPage(props: {
   banner: string | null;
   badges: EarnedAchievement[];
   joinedAt: Date;
+  /** The viewer blocked them. */
+  blockedByMe?: boolean;
 }): JSX.Element {
   const { stats } = props;
+  const other = props.friendState !== null && props.friendState !== 'self';
   const base = `/u/${encodeURIComponent(props.username)}`;
   return (
     <Layout title={props.displayName} user={props.user}>
@@ -68,9 +71,29 @@ export function UserPage(props: {
             <span class="joined">{joinedLabel(props.joinedAt)}</span>
           </p>
         </div>
-        <FriendButton state={props.friendState} username={props.username} loginNext={props.loginNext} />
+        {props.blockedByMe ? (
+          <div class="friend-button">
+            <span class="badge">Blocked</span>
+            <button type="button" class="btn small" data-action="unblock" data-username={e(props.username)}>Unblock</button>
+          </div>
+        ) : (
+          <FriendButton state={props.friendState} username={props.username} loginNext={props.loginNext} />
+        )}
+        {other ? (
+          <details class="profile-menu">
+            <summary class="btn ghost small" aria-label="More">•••</summary>
+            <div class="menu">
+              <button type="button" data-action="report-open">Report profile</button>
+              {props.blockedByMe ? '' : <button type="button" class="danger" data-action="block" data-username={e(props.username)}>Block</button>}
+            </div>
+          </details>
+        ) : (
+          ''
+        )}
       </div>
-      {stats === null ? <p class="muted profile-private">Only friends see everything {e(props.displayName)} posts. These are their public clips.</p> : ''}
+      {other ? <ReportDialog username={props.username} /> : ''}
+      {props.blockedByMe ? <p class="muted profile-private">You blocked {e(props.displayName)}. You don't see each other's clips, and they can't add you.</p> : ''}
+      {stats === null && !props.blockedByMe ? <p class="muted profile-private">Only friends see everything {e(props.displayName)} posts. These are their public clips.</p> : ''}
       <BadgeStrip earned={props.badges} />
       {stats && stats.clips > 0 ? (
         <div class="stats profile-stats">

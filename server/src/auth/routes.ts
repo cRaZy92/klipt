@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from './passwords.js';
 import { claimReferral, clearRefCookie, REF_COOKIE } from '../referrals/routes.js';
 import { createSession, listSessions, revokeSession } from './sessions.js';
 import { meOf } from '../users/ref.js';
+import { makeRecoveryCodes } from '../safety/recovery.js';
 
 const registerBody = z.object({
   /** A referral link's code (or the `klipt_ref` cookie): signing up makes you its sender's friend. */
@@ -96,7 +97,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     // A taken name rolls back the transaction, so it doesn't use up the code.
     class Taken extends Error {}
-    let result: { user: typeof users.$inferSelect; referred: boolean };
+    let result: { user: typeof users.$inferSelect; referred: boolean; recoveryCodes: string[] };
     try {
       result = await db.transaction(async (tx) => {
         const inserted = await tx
@@ -107,7 +108,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         if (inserted.length === 0) throw new Taken();
         const user = inserted[0]!;
         const referred = code ? (await claimReferral(tx, code, user.id)) !== null : false;
-        return { user, referred };
+        return { user, referred, recoveryCodes: await makeRecoveryCodes(tx, user.id) };
       });
     } catch (e) {
       if (e instanceof Taken) return reply.code(409).send({ error: 'username_taken' });
@@ -117,7 +118,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (code) clearRefCookie(reply, config.secureCookies);
     const { token } = await createSession(db, result.user.id, 'web', 'Web');
     setSessionCookie(reply, token, config);
-    const me = (await meOf(db, result.user.id, config.baseUrl))!;
+    const me = { ...(await meOf(db, result.user.id, config.baseUrl))!, recoveryCodes: result.recoveryCodes };
     return code && !result.referred ? { ...me, referral: 'invalid' as const } : me;
   });
 

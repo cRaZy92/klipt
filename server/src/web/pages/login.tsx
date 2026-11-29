@@ -14,7 +14,7 @@ export function LoginPage(props: { next: string }): JSX.Element {
           <button class="btn primary" type="submit">Log in</button>
         </form>
         <p class="muted">
-          No account? <a href="/signup">Sign up</a>
+          <a href="/forgot">Forgot your password?</a> · No account? <a href="/signup">Sign up</a>
         </p>
       </div>
     </Layout>

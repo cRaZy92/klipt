@@ -15,8 +15,10 @@ import { touch } from '../achievements/engine.js';
 import { embedFileName, MEDIA_FILE, mediaFileName, videoFileName } from './files.js';
 import { createEmbed, EMBED_THREADS, EMBED_VERSION, embedPlan } from './embed.js';
 import { addAlbumClip, AlbumFullError, getAlbum, UnknownClipError } from '../albums/repo.js';
+import { addBigUpload } from '../safety/moderation.js';
 import {
   getClip,
+  mayOpenHidden,
   getUserStorage,
   setFavorite,
   InvalidCursorError,
@@ -58,7 +60,19 @@ export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
     shareUrl: `${baseUrl}/c/${row.id}`,
     videoUrl: `${baseUrl}/media/${mediaFileName(row)}`,
     thumbnailUrl: thumbnailUrl(row, baseUrl),
+    ...(row.hiddenAt ? { hidden: true } : {}),
   };
+}
+
+/** Deletes a clip and its files (the owner's delete, or an admin acting on a report). */
+export async function removeClip(app: FastifyInstance, clip: ClipRow): Promise<void> {
+  await app.db.delete(clips).where(eq(clips.id, clip.id));
+  app.transcoder.cancel(clip.id);
+  app.hiddenClips.set(clip.id, false);
+  const dir = join(app.config.dataDir, 'clips');
+  // The upload too: a compressed clip keeps it for a few minutes after the swap.
+  const files = new Set([mediaFileName(clip), `${clip.id}.mp4`, `${clip.id}.jpg`, embedFileName(clip.id)]);
+  await Promise.all([...files].map((f) => rm(join(dir, f), { force: true })));
 }
 
 /**
@@ -213,7 +227,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/clips/:id', { preHandler: requireUser }, async (req, reply) => {
     const p = idParam.safeParse(req.params);
     const found = p.success ? await getClip(db, p.data.id, req.user?.id) : null;
-    if (!found) return reply.code(404).send({ error: 'not_found' });
+    if (!found || !mayOpenHidden(found.clip, req.user)) return reply.code(404).send({ error: 'not_found' });
     const clip = toClip(found, config.baseUrl);
     if (found.clip.userId !== req.user?.id) return clip;
     const current = app.transcoder.status();
@@ -313,12 +327,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     const found = p.success ? await getClip(db, p.data.id, req.user?.id) : null;
     if (!found) return reply.code(404).send({ error: 'not_found' });
     if (found.clip.userId !== req.user!.id && !req.user!.isAdmin) return reply.code(403).send({ error: 'forbidden' });
-    await db.delete(clips).where(eq(clips.id, found.clip.id));
-    app.transcoder.cancel(found.clip.id);
-    const dir = join(config.dataDir, 'clips');
-    // The upload too: a compressed clip keeps it for a few minutes after the swap.
-    const files = new Set([mediaFileName(found.clip), `${found.clip.id}.mp4`, `${found.clip.id}.jpg`, embedFileName(found.clip.id)]);
-    await Promise.all([...files].map((f) => rm(join(dir, f), { force: true })));
+    await removeClip(app, found.clip);
     return reply.code(204).send();
   });
 
@@ -337,6 +346,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
   app.get('/media/:file', async (req, reply) => {
     const { file } = req.params as { file: string };
     if (!MEDIA_FILE.test(file)) return reply.code(404).send({ error: 'not_found' });
+    // A clip an admin hid: nobody gets its video or pictures (it's cached privately meanwhile).
+    if (app.hiddenClips.has(file.slice(0, 12))) return reply.code(404).header('cache-control', 'no-store').send({ error: 'not_found' });
     if (!(await stat(join(clipsDir, file)).catch(() => null))) {
       // An older name of a clip's video (compression replaced it): serve the current one. Discord
       // keeps the og:video URL it saw when the link was posted, often before compression finished.
@@ -572,6 +583,10 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     }
     if (row.transcodeState === 'queued') app.transcoder.kick();
     if (embedPending) app.embedBackfill?.kick();
+    // Anyone may upload, so the admin hears about a big one (and can delete it or its uploader).
+    if (!user.isAdmin && config.bigUploadBytes > 0 && row.sizeBytes >= config.bigUploadBytes) {
+      await addBigUpload(db, { subjectId: user.id, clipId: row.id, sizeBytes: row.sizeBytes }).catch((e) => req.log.error(e, 'big upload notice failed'));
+    }
     await addToAlbums(row.id);
     await touch(app, [user.id, ...(tagIds ?? [])]);
     const created = await getClip(db, row.id, user.id);

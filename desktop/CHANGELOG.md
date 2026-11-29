@@ -14,6 +14,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   Klipt plays back the test clip it saved.
 - Favorites: the clips you star make a built-in album, first in Albums and on your profile, so
   friends can watch what you liked (only clips they may already see). Settings → Account can hide it.
+- Everything the website does now works in the app too: sign up, set a new password with a
+  recovery code, report a clip or a profile, block someone, tag friends in a clip you uploaded,
+  accept a friend's invite link, see where you're signed in, and make new recovery codes
+  (Settings → Account).
+- Admins get an Admin screen: the report queue, users, problem reports and the compression queue.
 - After an update, Klipt shows what changed (like this). Settings → Account → What's new has
   the notes of every version.
 

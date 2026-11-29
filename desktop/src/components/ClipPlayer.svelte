@@ -7,6 +7,10 @@
   import { loadPlayerPrefs, playerKey } from "../lib/player";
   import { toast } from "../lib/toasts.svelte";
   import AlbumDialog from "./AlbumDialog.svelte";
+  import ReportDialog from "./ReportDialog.svelte";
+  import TagFriendsDialog from "./TagFriendsDialog.svelte";
+  import Modal from "./Modal.svelte";
+  import { isMe, me } from "../lib/me.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import PlayerBar from "./PlayerBar.svelte";
@@ -194,9 +198,46 @@
 
   /** "Add to album" is open over the player: the player's keys wait. */
   let albumOpen = $state(false);
+  /** A dialog from the ••• menu is open over the player (its keys wait too). */
+  let dialog = $state<"report" | "tag" | "delete" | null>(null);
+  const mine = $derived(own || isMe(clip.owner.username));
+  /** Tags saved from here, until the list behind the player reloads. */
+  let retagged = $state<{ id: string; tagged: string[]; taggedNames: string[] } | null>(null);
+  const tagged = $derived(retagged?.id === clip.id ? retagged.tagged : (clip.tagged ?? []));
+  const taggedNames = $derived(retagged?.id === clip.id ? retagged.taggedNames : clip.taggedNames);
+  /** Hidden by an admin from here (the clip itself says so once the list reloads). */
+  let hiddenNow = $state<Record<string, boolean>>({});
+  const hidden = $derived(hiddenNow[clip.id] ?? !!clip.hidden);
+
+  function openDialog(which: "report" | "tag" | "delete") {
+    menuOpen = false;
+    dialog = which;
+  }
+
+  async function setHidden(on: boolean) {
+    menuOpen = false;
+    try {
+      await api.adminSetClipHidden(clip.id, on);
+      hiddenNow = { ...hiddenNow, [clip.id]: on };
+      toast(on ? "Hidden: only its owner and admins see it now" : "Shown to everyone who could see it before", "success");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  async function adminDelete() {
+    try {
+      await api.adminDeleteClip(clip.id);
+      dialog = null;
+      toast(`Deleted “${clip.title}” from the server`, "success");
+      void close();
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
 
   function onkeydown(e: KeyboardEvent) {
-    if (albumOpen) return;
+    if (albumOpen || dialog) return;
     const action = playerKey(e);
     if (action === "escape") {
       e.preventDefault();
@@ -258,12 +299,15 @@
               <span>{viewsLabel(clip.views)}</span>
             {/if}
           </div>
-          {#if clip.tagged?.length}
+          {#if tagged.length}
             <div class="seen-by">
               With
-              {#each clip.tagged as u, i (u)}{#if i > 0},{/if}
-                <button class="who-link tagged" use:userHover={u} onclick={() => openProfile(u)}>{clip.taggedNames?.[i] ?? u}</button>{/each}
+              {#each tagged as u, i (u)}{#if i > 0},{/if}
+                <button class="who-link tagged" use:userHover={u} onclick={() => openProfile(u)}>{taggedNames?.[i] ?? u}</button>{/each}
             </div>
+          {/if}
+          {#if hidden}
+            <div class="seen-by hidden-note">{mine ? "An admin hid this clip after a report. Only you and admins see it." : "Hidden by an admin: only its owner and admins see it."}</div>
           {/if}
           {#if viewers}
             <div class="seen-by">{viewers.length > 0 ? `Seen by ${viewers.join(", ")}` : "No friends have watched it yet."}</div>
@@ -316,6 +360,15 @@
             {#if menuOpen}
               <div class="menu" role="menu">
                 <button role="menuitem" onclick={openOnWeb}><Icon name="external" size={15} /> Open on web</button>
+                {#if mine}
+                  <button role="menuitem" onclick={() => openDialog("tag")}><Icon name="users" size={15} /> Tag friends…</button>
+                {:else if me.username}
+                  <button role="menuitem" onclick={() => openDialog("report")}><Icon name="alert" size={15} /> Report…</button>
+                {/if}
+                {#if me.isAdmin && !mine}
+                  <button role="menuitem" onclick={() => setHidden(!hidden)}><Icon name="eye" size={15} /> {hidden ? "Unhide (admin)" : "Hide (admin)"}</button>
+                  <button role="menuitem" class="danger" onclick={() => openDialog("delete")}><Icon name="trash" size={15} /> Delete (admin)</button>
+                {/if}
               </div>
             {/if}
           </div>
@@ -378,6 +431,24 @@
 
 {#if albumOpen}
   <AlbumDialog clipIds={[clip.id]} onclose={() => (albumOpen = false)} />
+{/if}
+
+{#if dialog === "report"}
+  <ReportDialog target={{ clipId: clip.id }} onclose={() => (dialog = null)} />
+{:else if dialog === "tag"}
+  <TagFriendsDialog
+    clip={{ ...clip, tagged }}
+    onclose={() => (dialog = null)}
+    onsaved={(c) => (retagged = { id: clip.id, tagged: c.tagged ?? [], taggedNames: c.taggedNames ?? c.tagged ?? [] })}
+  />
+{:else if dialog === "delete"}
+  <Modal title="Delete “{clip.title}”?" onclose={() => (dialog = null)}>
+    <p>It's deleted from the server for good: its link stops working for everyone. {nameOf(clip.owner)} keeps their own copy, if they have one.</p>
+    {#snippet footer()}
+      <button class="btn" onclick={() => (dialog = null)}>Cancel</button>
+      <button class="btn btn-danger" onclick={adminDelete}>Delete</button>
+    {/snippet}
+  </Modal>
 {/if}
 
 <style>
@@ -643,6 +714,14 @@
     border-radius: 12px;
     background: var(--surface-2);
     box-shadow: var(--shadow);
+  }
+
+  .menu button.danger {
+    color: var(--danger);
+  }
+
+  .hidden-note {
+    color: var(--danger);
   }
 
   .menu button {

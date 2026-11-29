@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, on, onWindowHidden, type Account, type ClipView, type FeedbackKind, type HotkeyStatus, type Settings, type SettingsSaved } from "./lib/api";
   import { menu } from "./lib/a11y";
+  import { setMe } from "./lib/me.svelte";
   import { hotkeyLabel } from "./lib/format";
   import { toast } from "./lib/toasts.svelte";
   import { isBusy, loadPendingUploads, resumeAfterLogin, stopUploadsForLogout, uploads, watchUploads } from "./lib/uploads.svelte";
@@ -20,6 +21,7 @@
   import Feed from "./views/Feed.svelte";
   import Albums from "./views/Albums.svelte";
   import Jobs from "./views/Jobs.svelte";
+  import Admin from "./views/Admin.svelte";
   import Friends from "./views/Friends.svelte";
   import Library from "./views/Library.svelte";
   import Login from "./views/Login.svelte";
@@ -35,13 +37,14 @@
   import { applyLooks } from "./lib/looks";
 
   // The screens. Library is home.
-  type Screen = "library" | "feed" | "albums" | "friends" | "jobs" | "settings" | "achievements" | "appearance";
+  type Screen = "library" | "feed" | "albums" | "friends" | "jobs" | "admin" | "settings" | "achievements" | "appearance";
   type View =
     | { name: "library" }
     | { name: "feed" }
     | { name: "albums" }
     | { name: "friends" }
     | { name: "jobs" }
+    | { name: "admin" }
     | { name: "editor"; clip: ClipView }
     | { name: "settings" }
     | { name: "achievements" }
@@ -74,11 +77,21 @@
   let friendRequests = $state(0);
   function countRequests() {
     api.listFriends().then((l) => (friendRequests = l.incoming.length)).catch(() => {});
+    if (account?.isAdmin) {
+      api
+        .adminGet("queue")
+        .then((q) => (adminQueue = q.filter((i) => !i.resolvedAt).length))
+        .catch(() => {});
+    }
   }
+  /** Admins: reports and big uploads waiting in the queue. */
+  let adminQueue = $state(0);
   let leaving = $state<Leaving | null>(null);
 
   // Your accent and theme, everywhere (the defaults while logged out).
   $effect(() => applyLooks(account?.looks));
+  // Who you are, for the player's and profiles' buttons.
+  $effect(() => setMe(account));
 
   const hotkey = $derived(hotkeyStatus.display ?? (settings ? hotkeyLabel(settings.hotkey) : ""));
 
@@ -444,6 +457,21 @@
           </span>
           Jobs
         </button>
+        {#if account.isAdmin}
+          <button
+            class="item"
+            class:active={view.name === "admin"}
+            aria-current={view.name === "admin" ? "page" : undefined}
+            onclick={() => go({ name: "admin" })}
+            aria-label={adminQueue > 0 ? `Admin, ${adminQueue} waiting` : undefined}
+          >
+            <span class="item-icon">
+              <Icon name="lock" size={20} />
+              {#if adminQueue > 0}<span class="new-count" aria-hidden="true">{adminQueue > 9 ? "9+" : adminQueue}</span>{/if}
+            </span>
+            Admin
+          </button>
+        {/if}
       </div>
 
       <div class="nav bottom">
@@ -572,6 +600,19 @@
             onunauthorized={() => {
               account = null;
               loginNotice = "Your session has expired. Log in again to see your friends.";
+            }}
+          />
+        </main>
+      {/if}
+      {#if visited.has("admin") && account.isAdmin}
+        <main class="screen" class:here={view.name === "admin"} use:keepScroll={view.name === "admin"} inert={view.name !== "admin"}>
+          <Admin
+            active={view.name === "admin"}
+            myUsername={account.username}
+            onqueue={(n) => (adminQueue = n)}
+            onunauthorized={() => {
+              account = null;
+              loginNotice = "Your session has expired. Log in again to see the admin page.";
             }}
           />
         </main>

@@ -85,6 +85,25 @@
     }
   }
 
+  let inviteLink = $state("");
+  let accepting = $state(false);
+  /** A friend's invite link, opened here instead of in the browser: become friends now. */
+  async function acceptLink(e: SubmitEvent) {
+    e.preventDefault();
+    if (!inviteLink.trim()) return;
+    accepting = true;
+    try {
+      const { username } = await api.acceptInvite(inviteLink);
+      toast(`You and ${username} are friends now`, "success");
+      inviteLink = "";
+      await load();
+    } catch (err) {
+      failed(err);
+    } finally {
+      accepting = false;
+    }
+  }
+
   async function makeLink() {
     making = true;
     try {
@@ -170,6 +189,10 @@
     <form class="add" onsubmit={addByName}>
       <input class="input" bind:value={addName} placeholder="Add by username" maxlength="24" autocomplete="off" aria-label="Username" />
       <button class="btn" type="submit" disabled={adding || !addName.trim()}>Send request</button>
+    </form>
+    <form class="add" onsubmit={acceptLink}>
+      <input class="input" bind:value={inviteLink} placeholder="Got an invite link? Paste it here" spellcheck="false" autocomplete="off" aria-label="Invite link" />
+      <button class="btn" type="submit" disabled={accepting || !inviteLink.trim()}>Accept</button>
     </form>
   </section>
 

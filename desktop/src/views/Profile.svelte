@@ -9,6 +9,8 @@
   import Avatar from "../components/Avatar.svelte";
   import ClipPlayer from "../components/ClipPlayer.svelte";
   import FeedCard from "../components/FeedCard.svelte";
+  import Modal from "../components/Modal.svelte";
+  import ReportDialog from "../components/ReportDialog.svelte";
   import GameFilter from "../components/GameFilter.svelte";
   import Icon from "../components/Icon.svelte";
   import SearchInput from "../components/SearchInput.svelte";
@@ -199,18 +201,47 @@
     }
   }
 
+  let menuOpen = $state(false);
+  let menuWrap = $state<HTMLDivElement>();
+  let reporting = $state(false);
+  let confirmBlock = $state(false);
+
+  async function setBlocked(block: boolean) {
+    confirmBlock = false;
+    busy = true;
+    try {
+      await api.setBlocked(username, block);
+      forgetProfiles();
+      await loadHead(true);
+      toast(block ? `You blocked ${name}` : `You unblocked ${name}`, "success");
+      // Blocking hides each other's clips; unblocking shows them again.
+      favClips = null;
+      if (tab === "favorites") void loadFavorites();
+      void loadGames();
+      void load();
+    } catch (e) {
+      toast(failed(e), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
   function openWebsite() {
     if (profile) api.openWebsite(profile.profileUrl).catch((e) => toast(errorMessage(e), "error"));
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!active || playing || e.key !== "Escape") return;
+    if (!active || playing || reporting || confirmBlock || e.key !== "Escape") return;
+    if (menuOpen) {
+      menuOpen = false;
+      return;
+    }
     if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable]")) return;
     onback();
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onclick={(e) => menuOpen && !menuWrap?.contains(e.target as Node) && (menuOpen = false)} />
 
 <section class="page">
   <div class="top">
@@ -237,7 +268,10 @@
       </div>
       {#if profile && profile.friendState !== "self"}
         <div class="actions">
-          {#if profile.friendState === "none"}
+          {#if profile.blockedByMe}
+            <span class="friends-pill blocked">Blocked</span>
+            <button class="btn btn-sm" disabled={busy} onclick={() => setBlocked(false)}>Unblock</button>
+          {:else if profile.friendState === "none"}
             <button class="btn btn-primary" disabled={busy} onclick={() => friend(true)}>Add friend</button>
           {:else if profile.friendState === "outgoing"}
             <button class="btn" disabled={busy} onclick={() => friend(false)}>Requested · Cancel</button>
@@ -248,11 +282,26 @@
             <span class="friends-pill">Friends</span>
             <button class="btn btn-sm btn-ghost" disabled={busy} onclick={() => friend(false)}>Unfriend</button>
           {/if}
+          <div class="menu-wrap" bind:this={menuWrap}>
+            <button class="btn btn-sm btn-ghost btn-icon" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
+              <Icon name="more" size={16} />
+            </button>
+            {#if menuOpen}
+              <div class="menu" role="menu">
+                <button role="menuitem" onclick={() => ((menuOpen = false), (reporting = true))}><Icon name="alert" size={15} /> Report profile…</button>
+                {#if !profile.blockedByMe}
+                  <button role="menuitem" class="danger" onclick={() => ((menuOpen = false), (confirmBlock = true))}><Icon name="close" size={15} /> Block…</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
         </div>
       {/if}
     </header>
 
-    {#if profile && !profile.full}
+    {#if profile?.blockedByMe}
+      <p class="muted private">You blocked {name}. You don't see each other's clips, and they can't add you.</p>
+    {:else if profile && !profile.full}
       <p class="muted private">Only friends see everything {name} posts. These are their public clips.</p>
     {/if}
 
@@ -379,6 +428,20 @@
   {/if}
 </section>
 
+{#if reporting}
+  <ReportDialog target={{ username }} onclose={() => (reporting = false)} />
+{/if}
+
+{#if confirmBlock}
+  <Modal title="Block {name}?" onclose={() => (confirmBlock = false)}>
+    <p>You stop being friends, they can't add you or befriend you through an invite link, and neither of you sees the other's clips. Tags between you are removed.</p>
+    {#snippet footer()}
+      <button class="btn" onclick={() => (confirmBlock = false)}>Cancel</button>
+      <button class="btn btn-danger" onclick={() => setBlocked(true)}>Block</button>
+    {/snippet}
+  </Modal>
+{/if}
+
 {#if playing}
   <ClipPlayer
     clip={playing}
@@ -393,6 +456,53 @@
 {/if}
 
 <style>
+  .menu-wrap {
+    position: relative;
+  }
+
+  .menu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 11rem;
+    padding: 0.35rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--surface-2);
+    box-shadow: var(--shadow);
+  }
+
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.6rem;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.9rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .menu button:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .menu button.danger {
+    color: var(--danger);
+  }
+
+  .friends-pill.blocked {
+    color: var(--danger);
+  }
+
   .tabs {
     display: inline-flex;
     gap: 0.25rem;

@@ -2,6 +2,7 @@
 // `{ code, message }`; the UI branches on `code` but only ever shows `message`.
 
 import type { Looks, MyAchievements } from "@klipt/shared";
+import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -260,6 +261,8 @@ export interface UserProfile {
   profileUrl: string;
   /** When they made their account (ISO); missing from older servers. */
   joinedAt?: string;
+  /** You blocked them (`api.setBlocked`). */
+  blockedByMe?: boolean;
   /** Their Favorites album, when you may see it (`api.userFavorites`); missing from older servers. */
   favorites?: { count: number; coverUrl: string | null; url: string } | null;
 }
@@ -510,6 +513,8 @@ export interface FeedClip {
   kind?: "clip" | "screenshot";
   /** You starred it (on the server, so it follows you everywhere). Missing from older servers. */
   favorite?: boolean;
+  /** An admin hid it after a report: only its owner and admins see it. */
+  hidden?: boolean;
   /** The server is still compressing it (it plays meanwhile): waiting its turn, or being
    * compressed. Null when done; missing from older servers. */
   processing?: "queued" | "running" | null;
@@ -636,6 +641,17 @@ export interface ResourceUsage {
   gpuNote: string | null;
   gpuName: string | null;
   totalVramBytes: number | null;
+}
+
+export type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob };
+
+/** What `api.adminGet` returns for each part of the admin page. */
+export interface AdminParts {
+  stats: AdminStats;
+  users: AdminUser[];
+  queue: QueueItem[];
+  feedback: FeedbackItem[];
+  transcodes: AdminTranscodes;
 }
 
 export const api = {
@@ -781,6 +797,52 @@ export const api = {
   setAlbumClip: (albumId: string, clipId: string, add: boolean) => invoke<void>("set_album_clip", { albumId, clipId, add }),
   /** One album with its clips, in order. */
   getAlbum: (id: string) => invoke<Album>("get_album", { id }),
+  /** Reports a server clip or a profile to the admin. */
+  report: (target: { clipId: string } | { username: string }, reason: ReportReason, message: string) =>
+    invoke<void>("report", {
+      clipId: "clipId" in target ? target.clipId : null,
+      username: "username" in target ? target.username : null,
+      reason,
+      message: message.trim() || null,
+    }),
+  listBlocks: () => invoke<Person[]>("list_blocks"),
+  /** Writes `text` to a .txt file the user picked in a save dialog (recovery codes). */
+  saveTextFile: (path: string, text: string) => invoke<void>("save_text_file", { path, text }),
+  /** Blocks someone (or unblocks them): no friendship, and neither sees the other's clips. */
+  setBlocked: (username: string, block: boolean) => invoke<void>("set_blocked", { username, block }),
+  recoveryCodesLeft: () => invoke<{ left: number }>("recovery_codes_left"),
+  /** A new set of recovery codes (the old ones stop working); needs your password. */
+  makeRecoveryCodes: (password: string) => invoke<{ codes: string[] }>("make_recovery_codes", { password }),
+  listSessions: () => invoke<SessionInfo[]>("list_sessions"),
+  revokeSession: (id: string) => invoke<void>("revoke_session", { id }),
+  /** Becomes friends with whoever sent the invite link (or its code). */
+  acceptInvite: (link: string) => invoke<{ username: string }>("accept_invite", { link }),
+  /** Replaces the friends tagged in your uploaded clip. */
+  setUploadTags: (id: string, tagged: string[]) => invoke<FeedClip>("set_upload_tags", { id, tagged }),
+  /** Makes an account and logs in; the recovery codes are shown once. */
+  signUp: (serverUrl: string, username: string, password: string, invite: string) =>
+    invoke<{ account: Account; recoveryCodes: string[]; inviteFailed: boolean }>("sign_up", {
+      serverUrl,
+      username,
+      password,
+      invite: invite.trim() || null,
+    }),
+  /** Sets a new password with a recovery code and logs in. */
+  recoverPassword: (serverUrl: string, username: string, code: string, newPassword: string) =>
+    invoke<{ account: Account; codesLeft: number }>("recover_password", { serverUrl, username, code, newPassword }),
+  /** One part of the admin page. */
+  adminGet: <K extends keyof AdminParts>(part: K) => invoke<AdminParts[K]>("admin_get", { part }),
+  adminQueueAction: (id: string, action: QueueAction) => invoke<void>("admin_queue_action", { id, action }),
+  adminSetClipHidden: (id: string, hidden: boolean) => invoke<void>("admin_set_clip_hidden", { id, hidden }),
+  /** Deletes anyone's clip from the server. */
+  adminDeleteClip: (id: string) => invoke<void>("admin_delete_clip", { id }),
+  adminSetUserDisabled: (id: string, disabled: boolean) => invoke<void>("admin_set_user_disabled", { id, disabled }),
+  adminPasswordLink: (id: string) => invoke<{ url: string; expiresAt: string }>("admin_password_link", { id }),
+  adminResolveFeedback: (id: string, resolved: boolean) => invoke<void>("admin_resolve_feedback", { id, resolved }),
+  adminDeleteFeedback: (id: string) => invoke<void>("admin_delete_feedback", { id }),
+  /** Saves a problem report's log and opens it in the text editor. */
+  adminOpenFeedbackLog: (id: string) => invoke<void>("admin_open_feedback_log", { id }),
+  adminRetryTranscode: (clipId: string) => invoke<void>("admin_retry_transcode", { id: clipId }),
   /** Someone's built-in Favorites album (`builtIn`), as far as you may see it; `not_found` when hidden. */
   userFavorites: (username: string) => invoke<Album>("user_favorites", { username }),
   /** Renames your album and/or reorders it (`clipIds`: exactly the clips it holds). */

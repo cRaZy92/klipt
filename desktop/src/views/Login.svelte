@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api, errorMessage, type Account } from "../lib/api";
+  import { toast } from "../lib/toasts.svelte";
   import Icon from "../components/Icon.svelte";
+  import RecoveryCodesDialog from "../components/RecoveryCodesDialog.svelte";
 
   let {
     initialServer = null,
@@ -20,6 +22,20 @@
   let password = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** Log in, make an account, or set a new password with a recovery code. */
+  let mode = $state<"login" | "signup" | "forgot">("login");
+  let again = $state("");
+  let invite = $state("");
+  let code = $state("");
+  /** A new account's recovery codes, shown before the app opens. */
+  let made = $state<{ account: Account; codes: string[] } | null>(null);
+
+  function switchTo(next: typeof mode) {
+    mode = next;
+    error = null;
+    password = "";
+    again = "";
+  }
 
   // There's one Klipt server: no address to type. A login saved for another one keeps it.
   $effect(() => {
@@ -31,8 +47,71 @@
     }
   });
 
-  function signUp() {
-    if (server) api.openSignup(server).catch((e) => (error = errorMessage(e)));
+  async function signUp(e: SubmitEvent) {
+    e.preventDefault();
+    if (!server) return;
+    if (!/^[A-Za-z0-9_]{3,24}$/.test(username.trim())) {
+      error = "Usernames are 3–24 letters, numbers or underscores.";
+      return;
+    }
+    if (password.length < 8) {
+      error = "Passwords need at least 8 characters.";
+      return;
+    }
+    if (password !== again) {
+      error = "The two passwords aren't the same.";
+      return;
+    }
+    busy = true;
+    error = null;
+    try {
+      const result = await api.signUp(server, username, password, invite);
+      password = again = "";
+      if (result.inviteFailed) toast("That invite link was already used or expired. Your account is ready anyway.", "info");
+      made = { account: result.account, codes: result.recoveryCodes };
+    } catch (err) {
+      error = errorMessage(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function recover(e: SubmitEvent) {
+    e.preventDefault();
+    if (!server) return;
+    if (!username.trim() || !code.trim()) {
+      error = "Enter your username and one of your recovery codes.";
+      return;
+    }
+    if (password.length < 8) {
+      error = "Passwords need at least 8 characters.";
+      return;
+    }
+    if (password !== again) {
+      error = "The two passwords aren't the same.";
+      return;
+    }
+    busy = true;
+    error = null;
+    try {
+      const result = await api.recoverPassword(server, username, code, password);
+      password = again = code = "";
+      if (result.codesLeft <= 2) {
+        toast(
+          result.codesLeft === 0
+            ? "That was your last recovery code. Make new ones in Settings → Account."
+            : `Only ${result.codesLeft} recovery codes left. Make new ones in Settings → Account.`,
+          "info",
+        );
+      } else {
+        toast("New password set. You're signed out everywhere else.", "success");
+      }
+      onlogin(result.account);
+    } catch (err) {
+      error = errorMessage(err);
+    } finally {
+      busy = false;
+    }
   }
 
   async function logIn(e: SubmitEvent) {
@@ -85,16 +164,78 @@
   <div class="panel">
     <div class="form-card">
       <div class="head">
-        <h2>Log in</h2>
-        <p class="muted">
-          No account yet? <button class="link-button" type="button" onclick={signUp} disabled={!server}>Create one</button> on the website.
-        </p>
+        {#if mode === "signup"}
+          <h2>Join Klipt</h2>
+          <p class="muted">Already have an account? <button class="link-button" type="button" onclick={() => switchTo("login")}>Log in</button></p>
+        {:else if mode === "forgot"}
+          <h2>Forgot your password?</h2>
+          <p class="muted">Use one of the recovery codes you got when you signed up. Each code works once.</p>
+        {:else}
+          <h2>Log in</h2>
+          <p class="muted">
+            No account yet? <button class="link-button" type="button" onclick={() => switchTo("signup")} disabled={!server}>Create one</button>
+          </p>
+        {/if}
       </div>
 
-      {#if notice}
+      {#if notice && mode === "login"}
         <p class="notice">{notice}</p>
       {/if}
 
+      {#if mode === "signup"}
+      <form onsubmit={signUp}>
+        <label class="field">
+          <span>Username</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="input" bind:value={username} autocomplete="username" spellcheck="false" maxlength="24" autofocus />
+          <small class="muted">3–24 letters, numbers or underscores. Friends find you by it.</small>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input class="input" type="password" bind:value={password} autocomplete="new-password" />
+        </label>
+        <label class="field">
+          <span>Password again</span>
+          <input class="input" type="password" bind:value={again} autocomplete="new-password" />
+        </label>
+        <label class="field">
+          <span>Invite link <span class="muted">(optional)</span></span>
+          <input class="input" bind:value={invite} spellcheck="false" placeholder="https://…/r/…" />
+          <small class="muted">From a friend: you'll be friends as soon as your account is made.</small>
+        </label>
+        {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+        <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
+          {#if busy}<span class="spinner"></span> Making your account…{:else}Create account{/if}
+        </button>
+      </form>
+      {:else if mode === "forgot"}
+      <form onsubmit={recover}>
+        <label class="field">
+          <span>Username</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="input" bind:value={username} autocomplete="username" spellcheck="false" autofocus />
+        </label>
+        <label class="field">
+          <span>Recovery code</span>
+          <input class="input" bind:value={code} spellcheck="false" placeholder="abcde-fghjk" autocomplete="one-time-code" />
+        </label>
+        <label class="field">
+          <span>New password</span>
+          <input class="input" type="password" bind:value={password} autocomplete="new-password" />
+        </label>
+        <label class="field">
+          <span>New password again</span>
+          <input class="input" type="password" bind:value={again} autocomplete="new-password" />
+        </label>
+        {#if error}<p class="form-error" role="alert">{error}</p>{/if}
+        <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
+          {#if busy}<span class="spinner"></span> Setting it…{:else}Set password and log in{/if}
+        </button>
+        <p class="muted small">
+          No codes left? Ask your admin for a password link. · <button class="link-button" type="button" onclick={() => switchTo("login")}>Back to log in</button>
+        </p>
+      </form>
+      {:else}
       <form onsubmit={logIn}>
         <label class="field">
           <span>Username</span>
@@ -109,12 +250,31 @@
         <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
           {#if busy}<span class="spinner"></span> Logging in…{:else}Log in{/if}
         </button>
+        <p class="muted small"><button class="link-button" type="button" onclick={() => switchTo("forgot")}>Forgot your password?</button></p>
       </form>
+      {/if}
     </div>
   </div>
 </div>
 
+{#if made}
+  {@const done = made}
+  <RecoveryCodesDialog
+    codes={done.codes}
+    onclose={() => {
+      made = null;
+      onlogin(done.account);
+    }}
+  />
+{/if}
+
 <style>
+  .small {
+    margin: 0.75rem 0 0;
+    font-size: 0.88rem;
+    text-align: center;
+  }
+
   .screen {
     display: grid;
     grid-template-columns: minmax(20rem, 42%) 1fr;

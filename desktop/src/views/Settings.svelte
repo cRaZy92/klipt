@@ -7,8 +7,11 @@
     errorCode,
     errorFields,
     errorMessage,
+    nameOf,
     type Account,
     type FeedbackKind,
+    type Person,
+    type SessionInfo,
     type ShortcutApp,
     type AudioDevice,
     type Display,
@@ -20,7 +23,7 @@
     type SettingsSaved,
     type UpdateCheck,
   } from "../lib/api";
-  import { bufferLabel, formatSize, hotkeyLabel } from "../lib/format";
+  import { bufferLabel, formatSize, hotkeyLabel, relativeDate } from "../lib/format";
   import { acceleratorFromKeydown } from "../lib/hotkey";
   import {
     BITRATE_KBPS_MAX,
@@ -49,6 +52,7 @@
   import AvatarCropDialog from "../components/AvatarCropDialog.svelte";
   import { pickProfilePicture } from "../lib/thumbnailImage";
   import WhatsNew from "../components/WhatsNew.svelte";
+  import RecoveryCodesDialog from "../components/RecoveryCodesDialog.svelte";
   import { CHANGELOG } from "../lib/changelog";
 
   let {
@@ -246,6 +250,59 @@
       toast(errorMessage(err), "error");
     } finally {
       savingShowFavorites = false;
+    }
+  }
+
+  let codesLeft = $state<number | null>(null);
+  let codesPassword = $state("");
+  let makingCodes = $state(false);
+  let codesError = $state<string | null>(null);
+  let newCodes = $state<string[] | null>(null);
+  let sessions = $state<SessionInfo[] | null>(null);
+  let blocked = $state<Person[] | null>(null);
+
+  function loadAccountLists() {
+    api.recoveryCodesLeft().then((r) => (codesLeft = r.left)).catch(() => {});
+    api.listSessions().then((s) => (sessions = s)).catch(() => (sessions = []));
+    api.listBlocks().then((b) => (blocked = b)).catch(() => (blocked = []));
+  }
+
+  $effect(() => {
+    if (tab === "account") untrack(loadAccountLists);
+  });
+
+  async function makeCodes(e: SubmitEvent) {
+    e.preventDefault();
+    makingCodes = true;
+    codesError = null;
+    try {
+      newCodes = (await api.makeRecoveryCodes(codesPassword)).codes;
+      codesPassword = "";
+      codesLeft = newCodes.length;
+    } catch (err) {
+      codesError = errorMessage(err);
+    } finally {
+      makingCodes = false;
+    }
+  }
+
+  async function signOutSession(id: string) {
+    try {
+      await api.revokeSession(id);
+      sessions = (sessions ?? []).filter((s) => s.id !== id);
+      toast("Signed out there", "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    }
+  }
+
+  async function unblock(username: string) {
+    try {
+      await api.setBlocked(username, false);
+      blocked = (blocked ?? []).filter((b) => b.username !== username);
+      toast(`You unblocked ${username}`, "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
     }
   }
 
@@ -1128,7 +1185,69 @@
           </button>
         </div>
       </form>
-      <small class="help">Forgot it? Your admin can send you a link to set a new one.</small>
+      <small class="help">Forgot it? Use a recovery code on the login screen, or ask your admin for a link.</small>
+    </section>
+
+    <section>
+      <h2>Recovery codes</h2>
+      <p class="intro muted">
+        {#if codesLeft === null}
+          Each code sets a new password once, without the admin.
+        {:else if codesLeft > 0}
+          You have {codesLeft} unused {codesLeft === 1 ? "code" : "codes"}. Each one sets a new password once, without the admin.
+        {:else}
+          You have no recovery codes. Make some, so a forgotten password doesn't need the admin.
+        {/if}
+        Making new ones stops the old ones working.
+      </p>
+      <form class="inline-form" onsubmit={makeCodes}>
+        <input type="text" class="sr-only" autocomplete="username" value={account.username} tabindex="-1" aria-hidden="true" readonly />
+        <input class="input" type="password" autocomplete="current-password" placeholder="Your password" aria-label="Your password" bind:value={codesPassword} />
+        <button class="btn" type="submit" disabled={makingCodes || !codesPassword}>
+          {#if makingCodes}<span class="spinner"></span>{/if} Make new codes
+        </button>
+      </form>
+      {#if codesError}<small class="error">{codesError}</small>{/if}
+    </section>
+
+    <section>
+      <h2>Signed in on</h2>
+      {#if sessions === null}
+        <p class="muted"><span class="spinner"></span> Loading…</p>
+      {:else}
+        <ul class="plain-rows">
+          {#each sessions as s (s.id)}
+            <li>
+              <span class="row-text">
+                <strong>{s.label ?? (s.kind === "web" ? "Web" : "Desktop")}</strong>
+                <small class="muted">{s.kind === "web" ? "website" : "app"} · last used {relativeDate(new Date(s.lastUsedAt), Date.now())}{s.current ? " · this app" : ""}</small>
+              </span>
+              {#if !s.current}
+                <button class="btn btn-sm btn-ghost danger" onclick={() => signOutSession(s.id)}>Sign out</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section>
+      <h2>Blocked</h2>
+      {#if blocked === null}
+        <p class="muted"><span class="spinner"></span> Loading…</p>
+      {:else if blocked.length === 0}
+        <p class="intro muted">Nobody. Block someone from the ••• menu on their profile.</p>
+      {:else}
+        <ul class="plain-rows">
+          {#each blocked as b (b.username)}
+            <li>
+              <Avatar name={nameOf(b)} url={b.avatarUrl ?? null} size={28} />
+              <span class="row-text"><strong>{nameOf(b)}</strong><small class="muted">@{b.username}</small></span>
+              <button class="btn btn-sm" onclick={() => unblock(b.username)}>Unblock</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
 
     {:else if tab === "about"}
@@ -1221,11 +1340,41 @@
   />
 {/if}
 
+{#if newCodes}
+  <RecoveryCodesDialog codes={newCodes} onclose={() => (newCodes = null)} />
+{/if}
+
 {#if notesOpen}
   <WhatsNew entries={CHANGELOG} title="What's new" onclose={() => (notesOpen = false)} />
 {/if}
 
 <style>
+  .plain-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .plain-rows li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
   .favorites-pick {
     margin-top: 0.6rem;
   }

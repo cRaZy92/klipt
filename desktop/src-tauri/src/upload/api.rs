@@ -343,6 +343,21 @@ impl ApiClient {
         }
     }
 
+    /// An authenticated GET of a plain-text API path (a problem report's log).
+    pub async fn get_text(&self, token: &str, path: &str) -> Result<String, ApiError> {
+        let resp = self.http.get(self.url(path)).bearer_auth(token).send().await.map_err(network)?;
+        if !resp.status().is_success() {
+            return Err(error_from(resp).await);
+        }
+        resp.text().await.map_err(network)
+    }
+
+    /// An unauthenticated POST of JSON (signing up, a recovery code); returns the answer.
+    pub async fn post_public(&self, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
+        let resp = self.http.post(self.url(path)).json(body).send().await.map_err(network)?;
+        parse_json(resp).await
+    }
+
     /// An authenticated DELETE of an API path.
     pub async fn delete(&self, token: &str, path: &str) -> Result<(), ApiError> {
         let resp = self.http.delete(self.url(path)).bearer_auth(token).send().await.map_err(network)?;

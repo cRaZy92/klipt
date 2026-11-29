@@ -10,6 +10,7 @@
     footer,
     width = "28rem",
     closeOnBackdrop = true,
+    closable = true,
   }: {
     title: string;
     onclose: () => void;
@@ -18,10 +19,12 @@
     width?: string;
     /** Clicking outside closes it. Off where a stray click would lose typing (Escape and × still close). */
     closeOnBackdrop?: boolean;
+    /** False: no × and Escape does nothing; only the footer's buttons close it. */
+    closable?: boolean;
   } = $props();
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") onclose();
+    if (e.key === "Escape" && closable) onclose();
   }
 </script>
 
@@ -32,7 +35,9 @@
   <div class="modal" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" style:width use:trapFocus>
     <header>
       <h2>{title}</h2>
-      <button class="btn btn-ghost btn-icon" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+      {#if closable}
+        <button class="btn btn-ghost btn-icon" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+      {/if}
     </header>
     <div class="body">{@render children()}</div>
     {#if footer}

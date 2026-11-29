@@ -37,6 +37,7 @@ pub mod screenshot;
 pub mod subtitles;
 pub mod server_clips;
 pub mod settings;
+pub mod site;
 pub mod smoke;
 pub mod sound;
 pub mod state;
@@ -238,6 +239,28 @@ pub fn run() {
             account::update_profile,
             account::set_profile_visibility,
             account::set_show_favorites,
+            site::report,
+            site::save_text_file,
+            site::list_blocks,
+            site::set_blocked,
+            site::recovery_codes_left,
+            site::make_recovery_codes,
+            site::list_sessions,
+            site::revoke_session,
+            site::accept_invite,
+            site::set_upload_tags,
+            site::sign_up,
+            site::recover_password,
+            site::admin_get,
+            site::admin_queue_action,
+            site::admin_set_clip_hidden,
+            site::admin_delete_clip,
+            site::admin_set_user_disabled,
+            site::admin_password_link,
+            site::admin_resolve_feedback,
+            site::admin_delete_feedback,
+            site::admin_open_feedback_log,
+            site::admin_retry_transcode,
             friends::list_friends,
             friends::add_friend,
             friends::remove_friend,

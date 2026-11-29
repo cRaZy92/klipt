@@ -505,13 +505,20 @@ pub async fn login(app: AppHandle, server_url: String, username: String, passwor
     let base = normalize_server_url(&server_url)?;
     let client = ApiClient::new(&base).map_err(|_| AppError::InvalidServerAddress)?;
     let session = client.login(username.trim(), &password, &device_name()).await.map_err(login_error)?;
-    let Me { username, custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites, .. } = session.me;
+    save_login(&app, &base, session.token, session.me).await
+}
+
+/// Keeps a new login (`token` for `me` on server `base`): what logging in, signing up and a
+/// recovery code all end with.
+pub async fn save_login(app: &AppHandle, base: &str, token: String, me: Me) -> Result<Account> {
+    let base = base.to_string();
+    let Me { username, custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites, .. } = me;
     let state = app.state::<AppState>();
-    let saved = Auth { server_url: base.clone(), token: session.token, username, display_name: custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites };
+    let saved = Auth { server_url: base.clone(), token, username, display_name: custom_name, is_admin, avatar_url, looks, profile_visibility, show_favorites };
     auth::save(&state.data_dir, &saved)?;
-    crate::account::report_device(&app, &saved);
+    crate::account::report_device(app, &saved);
     // Activity saved while logged out, or the first report from this account.
-    crate::activity::changed(&app);
+    crate::activity::changed(app);
     // The same lock as Settings saves, and the change made to the current settings, so a save
     // finishing meanwhile isn't overwritten.
     let _saving = SAVING_SETTINGS.lock().await;

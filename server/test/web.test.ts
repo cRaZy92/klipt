@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { clips, invites, users } from '../src/db/schema.js';
+import { clips, invites, userAchievements, users } from '../src/db/schema.js';
 import { createUser, makeTestApp, sessionFor, type TestApp, befriendAll } from './helpers.js';
 import { safeNext } from '../src/web/routes.js';
 import { getActivity, getGameShares, lastMondays } from '../src/admin/queries.js';
@@ -143,7 +143,13 @@ describe('web pages', () => {
     const a = await mk('alice');
     await addClip(a.u.id, { title: 'Clutch ace', gameName: 'CS2' });
     await addClip(a.u.id, { title: 'Team wipe', gameName: 'CS2' });
-    for (const path of ['/', '/me', '/u/alice']) {
+    // A profile keeps the search in its one form (game and order are dropdowns in it).
+    const profile = (await get('/u/alice?q=ace&game=CS2', a.cookie)).body;
+    expect(profile).toContain('Clutch ace');
+    expect(profile).not.toContain('Team wipe');
+    expect(profile).toMatch(/<input[^>]*type="search"[^>]*name="q"[^>]*value="ace"/);
+    expect(profile).toMatch(/<option value="CS2" selected>CS2 · 2<\/option>/);
+    for (const path of ['/', '/me']) {
       const body = (await get(`${path}?q=ace`, a.cookie)).body;
       expect(body, path).toContain('Clutch ace');
       expect(body, path).not.toContain('Team wipe');
@@ -163,12 +169,12 @@ describe('web pages', () => {
     const theirs = (await get('/u/alice', b.cookie)).body;
     expect(theirs).toMatch(/data-stat="clips"><b>2</);
     expect(theirs).toMatch(/data-stat="views"><b>6</);
-    expect(theirs).toMatch(new RegExp(`data-stat="top"><a href="/c/${pub}"><b>Popular</b></a><span>most watched · 5 views<`));
+    expect(theirs).toMatch(new RegExp(`data-stat="top"><span>Most watched</span><a href="/c/${pub}">Popular</a><span>5 views<`));
     expect(theirs).not.toContain('Secret');
     const own = (await get('/u/alice', a.cookie)).body;
     expect(own).toMatch(/data-stat="clips"><b>3</);
     expect(own).toMatch(/data-stat="views"><b>56</);
-    expect(own).toContain('<b>Secret</b>');
+    expect(own).toContain('>Secret</a>');
     await mk('carol');
     expect((await get('/u/carol', b.cookie)).body).not.toContain('data-stat=');
   });
@@ -269,6 +275,54 @@ describe('web pages', () => {
     const evil = await get('/get-app?next=%2F%2Fevil.com', a.cookie);
     expect(evil.body).toContain('href="/">Go to the feed');
     expect(evil.body).not.toContain('Welcome');
+  });
+
+  it('orders a profile newest, oldest or most viewed first, and pages through each', async () => {
+    const a = await mk('alice');
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push(await addClip(a.u.id, { title: `T${i}`, anonViews: [3, 9, 1, 9, 0][i] }));
+    const page = async (sort: string, cursor?: string) =>
+      (await t.app.inject({ url: `/api/clips?scope=user&username=alice&sort=${sort}&limit=2${cursor ? `&cursor=${cursor}` : ''}`, headers: { cookie: a.cookie } })).json() as {
+        items: { id: string }[];
+        nextCursor: string | null;
+      };
+    const all = async (sort: string) => {
+      const out: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const p = await page(sort, cursor);
+        out.push(...p.items.map((c) => c.id));
+        cursor = p.nextCursor ?? undefined;
+      } while (cursor);
+      return out;
+    };
+    expect(await all('new')).toEqual([...ids].reverse());
+    expect(await all('old')).toEqual(ids);
+    // Ties (9 views) go newest first.
+    expect(await all('views')).toEqual([ids[3], ids[1], ids[0], ids[2], ids[4]]);
+    const web = (await get('/u/alice?sort=views', a.cookie)).body;
+    expect(web).toMatch(/<option value="views" selected>Most viewed</);
+    expect(web.indexOf('>T3<')).toBeLessThan(web.indexOf('>T0<'));
+    expect((await get('/u/alice?sort=views&cursor=nonsense', a.cookie)).statusCode).toBe(200);
+  });
+
+  it('shows the rarest badges first, four up front and the rest behind +N', async () => {
+    const a = await mk('alice');
+    const others = [await mk('bob'), await mk('carol'), await mk('dave')];
+    const common = ['first-clip', 'first-upload', 'clips-10', 'first-cut'];
+    await t.db.insert(userAchievements).values([...common, 'night-owl', 'blink'].map((achievementId) => ({ userId: a.u.id, achievementId })));
+    // Everyone has the common ones; only alice has the night owl and blink.
+    for (const o of others) await t.db.insert(userAchievements).values(common.map((achievementId) => ({ userId: o.u.id, achievementId })));
+    const profile = (await t.app.inject({ url: '/api/users/alice/profile', headers: { cookie: others[0]!.cookie } })).json();
+    expect(profile.badges.slice(0, 2).map((b: { id: string }) => b.id).sort()).toEqual(['blink', 'night-owl']);
+    expect(profile.badges[0].rarity).toBe(0.25);
+    expect(profile.badges[5].rarity).toBe(1);
+    const page = (await get('/u/alice', others[0]!.cookie)).body;
+    const upFront = page.slice(page.indexOf('class="medals"'), page.indexOf('class="badge-more"'));
+    expect(upFront.match(/class="medal rarity-/g)).toHaveLength(4);
+    expect(upFront).toContain('Night owl');
+    expect(upFront).toContain('rarity-rare');
+    expect(page).toContain('>+2</summary>');
   });
 
   it('renders HTML 404 for unknown pages and JSON for api', async () => {

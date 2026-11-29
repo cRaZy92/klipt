@@ -255,7 +255,8 @@ export interface UserProfile {
   full: boolean;
   banner: string | null;
   stats: { clips: number; views: number; top: { id: string; title: string; views: number } | null } | null;
-  badges: { id: string; name: string; description: string; icon: string }[];
+  /** Rarest first; `earnedAt` and `rarity` (share of players, 0–1) are missing from older servers. */
+  badges: { id: string; name: string; description: string; icon: string; earnedAt?: string; rarity?: number }[];
   friendState: FriendState | null;
   /** Their profile page on the website. */
   profileUrl: string;
@@ -767,7 +768,9 @@ export const api = {
     favorites = false,
     /** Only this person's clips (their profile), as far as you may see them. */
     username: string | null = null,
-  ) => invoke<FeedPage>("feed_clips", { game, cursor, search, withMe, kind, favorites, username }),
+    /** Newest first (null), oldest first or most viewed first. */
+    sort: "old" | "views" | null = null,
+  ) => invoke<FeedPage>("feed_clips", { game, cursor, search, withMe, kind, favorites, username, sort }),
   /** What someone's profile head and hover card show. */
   userProfile: (username: string) => invoke<UserProfile>("user_profile", { username }),
   /** Looks at every file under `folder` (`import-check-progress`) and says what importing it

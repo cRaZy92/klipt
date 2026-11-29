@@ -184,6 +184,52 @@ export function GameFilter(props: { games: GameCount[]; active?: string; basePat
   );
 }
 
+/** How a profile's clips can be ordered; the first is the default. */
+export const SORT_LABELS = { new: 'Newest', old: 'Oldest', views: 'Most viewed' } as const;
+
+/**
+ * One row over a list: search, a game dropdown and the order. Picking a game or an order applies
+ * it at once (app.js); Enter in the search does too.
+ */
+export function ListTools(props: { basePath: string; games: GameCount[]; game?: string; search?: string; sort?: string; placeholder: string }): JSX.Element {
+  const total = props.games.reduce((n, g) => n + g.count, 0);
+  return (
+    <form class="list-tools" method="get" action={e(props.basePath)} role="search">
+      <label class="search-field">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input type="search" name="q" value={e(props.search ?? '')} placeholder={e(props.placeholder)} aria-label="Search clips" maxlength="100" />
+      </label>
+      {props.games.length > 0 ? (
+        <label class="tool-select">
+          <select name="game" class="select" data-autosubmit aria-label="Game">
+            <option value="">All games · {String(total)}</option>
+            {props.games.map((g) => (
+              <option value={e(g.gameName)} selected={props.game === g.gameName}>
+                {e(g.gameName)} · {String(g.count)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : props.game ? (
+        <input type="hidden" name="game" value={e(props.game)} />
+      ) : (
+        ''
+      )}
+      <label class="tool-select">
+        <select name="sort" class="select" data-autosubmit aria-label="Sort by">
+          {(Object.keys(SORT_LABELS) as (keyof typeof SORT_LABELS)[]).map((k) => (
+            <option value={k === 'new' ? '' : k} selected={(props.sort ?? 'new') === k}>{SORT_LABELS[k]}</option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" class="btn visually-hidden">Search</button>
+    </form>
+  );
+}
+
 export type KindFilter = 'clip' | 'screenshot' | undefined;
 
 /** The feed's base path for a set of filters ("I'm in it", clips or screenshots, favorites). */
@@ -210,12 +256,12 @@ export function FeedFilters(props: { withMe: boolean; kind: KindFilter; favorite
   );
 }
 
-export function Pager(props: { nextCursor: string | null; basePath: string; game?: string; search?: string }): JSX.Element {
+export function Pager(props: { nextCursor: string | null; basePath: string; game?: string; search?: string; sort?: string }): JSX.Element {
   if (!props.nextCursor) return '';
   return (
     <div class="pager">
-      <a class="btn" href={e(href(props.basePath, { game: props.game, q: props.search, cursor: props.nextCursor }))}>
-        Older clips
+      <a class="btn" href={e(href(props.basePath, { game: props.game, q: props.search, sort: props.sort, cursor: props.nextCursor }))}>
+        {props.sort === 'old' ? 'Newer clips' : props.sort === 'views' ? 'More clips' : 'Older clips'}
       </a>
     </div>
   );

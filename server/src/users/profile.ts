@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { BANNERS, MAX_ALBUM_CLIPS, type EarnedAchievement, type FriendState, type UserProfile } from '@klipt/shared';
+import { BANNERS, byRarity, MAX_ALBUM_CLIPS, type EarnedAchievement, type FriendState, type UserProfile } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
@@ -20,6 +20,7 @@ export interface LoadedProfile {
   favorites: Awaited<ReturnType<typeof favoritesSummaryOf>> | null;
   banner: string | null;
   stats: ProfileStats | null;
+  /** Rarest first. */
   badges: EarnedAchievement[];
   friendState: FriendState | null;
   joinedAt: Date;
@@ -58,7 +59,7 @@ export async function loadProfile(db: Db, viewer: AuthUser | null, username: str
     full,
     banner: full && BANNERS.some((b) => b.id === banner) ? banner : null,
     stats,
-    badges: achievements?.earned ?? [],
+    badges: byRarity(achievements?.earned ?? []),
     friendState: state,
     joinedAt,
     blockedByMe,
@@ -72,7 +73,7 @@ export function toUserProfile(p: LoadedProfile, baseUrl: string): UserProfile {
     full: p.full,
     banner: p.banner,
     stats: p.stats,
-    badges: p.badges.map(({ id, name, description, icon }) => ({ id, name, description, icon })),
+    badges: p.badges.map(({ id, name, description, icon, earnedAt, rarity }) => ({ id, name, description, icon, earnedAt, rarity })),
     friendState: p.friendState,
     profileUrl: `${baseUrl}/u/${encodeURIComponent(p.owner.username)}`,
     joinedAt: p.joinedAt.toISOString(),

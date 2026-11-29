@@ -128,3 +128,35 @@ export function unlockedCosmetics(earned: Iterable<string>): Set<CosmeticId> {
   }
   return out;
 }
+
+/** How rare an achievement is, from the share of players who have it (0–1). */
+export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+
+export const RARITY_TIERS: { id: RarityTier; name: string; max: number }[] = [
+  { id: 'legendary', name: 'Legendary', max: 0.05 },
+  { id: 'epic', name: 'Epic', max: 0.15 },
+  { id: 'rare', name: 'Rare', max: 0.35 },
+  { id: 'uncommon', name: 'Uncommon', max: 0.6 },
+  { id: 'common', name: 'Common', max: Infinity },
+];
+
+export function rarityTier(share: number): { id: RarityTier; name: string } {
+  const t = RARITY_TIERS.find((r) => share <= r.max)!;
+  return { id: t.id, name: t.name };
+}
+
+/** "Earned by 12% of players" (never 0%: someone has it; under 1% says so). */
+export function rarityLabel(share: number): string {
+  if (share <= 0) return 'Nobody has it yet';
+  const pct = share * 100;
+  const shown = pct > 0 && pct < 1 ? '<1' : String(Math.round(pct));
+  return `Earned by ${shown}% of players`;
+}
+
+/** Rarest first (ties: the newer one first). */
+export function byRarity<T extends { rarity: number; earnedAt: string }>(list: readonly T[]): T[] {
+  return [...list].sort((a, b) => a.rarity - b.rarity || b.earnedAt.localeCompare(a.earnedAt));
+}
+
+/** How many of someone's rarest badges a profile shows up front. */
+export const PROFILE_BADGES = 4;

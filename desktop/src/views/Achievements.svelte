@@ -75,7 +75,7 @@
         {#each ACHIEVEMENTS.filter((a) => a.category === cat.id && (!a.hidden || earned.has(a.id))) as a (a.id)}
           {@const got = earned.get(a.id)}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (focusable so the card shows from the keyboard too) -->
-          <li class="badge" class:earned={!!got} class:locked={!got} tabindex="0" use:tips.trigger={{ achievement: a, earnedAt: got?.earnedAt }}>
+          <li class="badge" class:earned={!!got} class:locked={!got} tabindex="0" use:tips.trigger={{ achievement: a, earnedAt: got?.earnedAt, rarity: mine?.rarity?.[a.id] ?? (mine?.rarity ? 0 : null) }}>
             <span class="medal" aria-hidden="true">
               <span class="glyph">{a.icon}</span>
               {#if !got}<span class="lock-pin"><Icon name="lock" size={11} /></span>{/if}

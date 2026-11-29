@@ -17,6 +17,7 @@ import { createEmbed, EMBED_THREADS, EMBED_VERSION, embedPlan } from './embed.js
 import { addAlbumClip, AlbumFullError, getAlbum, UnknownClipError } from '../albums/repo.js';
 import { addBigUpload } from '../safety/moderation.js';
 import {
+  CLIP_SORTS,
   getClip,
   mayOpenHidden,
   getUserStorage,
@@ -183,6 +184,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     kind: z.enum(['clip', 'screenshot']).optional(),
     /** `1`: only clips you starred. */
     favorites: z.enum(['1']).optional(),
+    /** `new` (default), `old` or `views` (most viewed first). */
+    sort: z.enum(CLIP_SORTS).optional(),
     cursor: z.string().max(512).optional(),
     limit: z.coerce.number().int().min(1).max(60).optional(),
   });

@@ -906,4 +906,50 @@
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') hide(); });
     window.addEventListener('scroll', function () { if (card) hide(); }, { passive: true });
   })();
+  // ── List tools: a game or an order applies at once; empty fields stay out of the URL ──
+  document.addEventListener('change', function (ev) {
+    var select = ev.target;
+    if (select.matches && select.matches('select[data-autosubmit]') && select.form) select.form.requestSubmit();
+  });
+  document.addEventListener('submit', function (ev) {
+    var form = ev.target;
+    if (!form.matches || !form.matches('form.list-tools')) return;
+    form.querySelectorAll('input[name], select[name]').forEach(function (f) {
+      if (!f.value.trim()) f.disabled = true;
+    });
+  });
+  // Coming back (bfcache), the fields must work again.
+  window.addEventListener('pageshow', function () {
+    document.querySelectorAll('form.list-tools [disabled]').forEach(function (f) { f.disabled = false; });
+  });
+
+  // ── Achievement cards: open under their medal, flipped left or up to stay on screen ──
+  function placeCard(medal) {
+    var card = medal.querySelector(':scope > .ach-card');
+    if (!card) return;
+    card.classList.remove('flip', 'up');
+    requestAnimationFrame(function () {
+      var r = card.getBoundingClientRect();
+      if (r.right > document.documentElement.clientWidth - 8) card.classList.add('flip');
+      if (r.bottom > window.innerHeight - 8 && medal.getBoundingClientRect().top > r.height + 16) card.classList.add('up');
+    });
+  }
+  document.addEventListener('pointerover', function (ev) {
+    var medal = ev.target.closest && ev.target.closest('.medal');
+    if (medal && !medal.contains(ev.relatedTarget)) placeCard(medal);
+  });
+  document.addEventListener('focusin', function (ev) {
+    var medal = ev.target.closest && ev.target.closest('.medal');
+    if (medal) placeCard(medal);
+  });
+  // "+N" closes when you click elsewhere or press Escape.
+  document.addEventListener('click', function (ev) {
+    document.querySelectorAll('details.badge-more[open]').forEach(function (d) {
+      if (!d.contains(ev.target)) d.removeAttribute('open');
+    });
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    document.querySelectorAll('details.badge-more[open]').forEach(function (d) { d.removeAttribute('open'); });
+  });
 })();

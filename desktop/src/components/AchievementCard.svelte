@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ACCENTS, BANNERS, FRAMES, THEMES, type CosmeticKind } from "@klipt/shared";
+  import { ACCENTS, BANNERS, FRAMES, rarityLabel, rarityTier, THEMES, type CosmeticKind } from "@klipt/shared";
   import { TIP_ID, type Tip } from "../lib/achievementTip.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -13,6 +13,7 @@
 
   const a = $derived(tip?.achievement);
   const secret = $derived(!!a?.hidden && !tip?.earnedAt);
+  const tier = $derived(tip && tip.rarity !== null ? rarityTier(tip.rarity) : null);
   const reward = $derived.by(() => {
     if (!a?.reward) return null;
     const [kind, id] = a.reward.split(":") as [CosmeticKind, string];
@@ -52,7 +53,7 @@
 
 {#if tip && a}
   <div
-    class="card"
+    class="card rarity-{tier?.id ?? 'none'}"
     class:earned={!!tip.earnedAt}
     class:below={place && !place.above}
     class:shown={!!place}
@@ -75,6 +76,10 @@
 
     <div class="body">
       <p>{secret ? "Nobody's saying how. Keep clipping." : `${a.description}.`}</p>
+
+      {#if tier && tip.rarity !== null}
+        <div class="rarity"><b>{tier.name}</b><span>{rarityLabel(tip.rarity)}</span></div>
+      {/if}
 
       {#if reward}
         <div class="reward">
@@ -152,7 +157,7 @@
     background: radial-gradient(14rem 7rem at 0% 0%, color-mix(in srgb, var(--text-faint) 14%, transparent), transparent 75%), var(--surface);
   }
   .earned .top {
-    background: radial-gradient(14rem 7rem at 0% 0%, var(--accent-soft), transparent 75%), var(--surface);
+    background: radial-gradient(14rem 7rem at 0% 0%, color-mix(in srgb, var(--tier) 22%, transparent), transparent 75%), var(--surface);
   }
   .medal {
     display: grid;
@@ -168,8 +173,8 @@
   }
   .earned .medal {
     box-shadow:
-      inset 0 0 0 2px var(--accent),
-      0 0 18px -4px var(--accent-glow);
+      inset 0 0 0 2px var(--tier),
+      0 0 18px -4px var(--tier);
   }
   .title {
     display: flex;
@@ -198,6 +203,41 @@
   .body p {
     margin: 0;
     color: var(--text-muted);
+  }
+  .rarity-none {
+    --tier: var(--accent);
+  }
+  .rarity-common {
+    --tier: #8e8aa3;
+  }
+  .rarity-uncommon {
+    --tier: #3ccf8e;
+  }
+  .rarity-rare {
+    --tier: #4dabff;
+  }
+  .rarity-epic {
+    --tier: #b57bff;
+  }
+  .rarity-legendary {
+    --tier: #ffc94d;
+  }
+  .rarity {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .rarity b {
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--tier) 16%, transparent);
+    color: var(--tier);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
   }
   .reward {
     display: flex;

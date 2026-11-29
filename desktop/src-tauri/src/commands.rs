@@ -2184,8 +2184,10 @@ pub async fn feed_clips(
     kind: Option<String>,
     favorites: Option<bool>,
     username: Option<String>,
+    sort: Option<String>,
 ) -> Result<serde_json::Value> {
     let mut query = scope_query(username)?;
+    query.extend(sort.filter(|s| s == "old" || s == "views").map(|s| ("sort", s)));
     if favorites == Some(true) {
         query.push(("favorites", "1".to_string()));
     }

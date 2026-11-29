@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { achievementById, cosmeticName, earnedIds, sanitizeLooks, unlockedCosmetics, type MyAchievements } from '@klipt/shared';
 import type { Db } from '../db/client.js';
@@ -31,13 +31,28 @@ export async function evaluateAll(db: Db): Promise<number> {
   return n;
 }
 
+/** Each achievement's share of active players who have it (0–1), by id. */
+export async function achievementRarity(db: Db): Promise<Record<string, number>> {
+  const active = isNull(users.disabledAt);
+  const [players, rows] = await Promise.all([
+    db.select({ n: count() }).from(users).where(active),
+    db
+      .select({ id: userAchievements.achievementId, n: count() })
+      .from(userAchievements)
+      .innerJoin(users, eq(users.id, userAchievements.userId))
+      .where(active)
+      .groupBy(userAchievements.achievementId),
+  ]);
+  const total = Math.max(Number(players[0]?.n ?? 0), 1);
+  return Object.fromEntries(rows.map((r) => [r.id, Math.min(Number(r.n) / total, 1)]));
+}
+
 export async function myAchievements(db: Db, userId: string): Promise<MyAchievements> {
-  const rows = await db
-    .select()
-    .from(userAchievements)
-    .where(eq(userAchievements.userId, userId))
-    .orderBy(desc(userAchievements.earnedAt));
-  const [user] = await db.select({ looks: users.looks }).from(users).where(eq(users.id, userId));
+  const [rows, [user], rarity] = await Promise.all([
+    db.select().from(userAchievements).where(eq(userAchievements.userId, userId)).orderBy(desc(userAchievements.earnedAt)),
+    db.select({ looks: users.looks }).from(users).where(eq(users.id, userId)),
+    achievementRarity(db),
+  ]);
   const earned = rows.flatMap((r) => {
     const def = achievementById(r.achievementId);
     if (!def) return [];
@@ -52,10 +67,12 @@ export async function myAchievements(db: Db, userId: string): Promise<MyAchievem
         quiet: r.quiet,
         reward: def.reward ?? null,
         rewardName: def.reward ? cosmeticName(def.reward) : null,
+        // A disabled owner isn't counted, but their own badge still exists.
+        rarity: rarity[def.id] ?? 0,
       },
     ];
   });
-  return { earned, looks: sanitizeLooks(user?.looks), unlocked: [...unlockedCosmetics(rows.map((r) => r.achievementId))] };
+  return { earned, looks: sanitizeLooks(user?.looks), unlocked: [...unlockedCosmetics(rows.map((r) => r.achievementId))], rarity };
 }
 
 /** Marks `ids` (all when absent) seen for `userId`. */

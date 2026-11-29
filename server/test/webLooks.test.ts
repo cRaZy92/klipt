@@ -40,8 +40,11 @@ describe('website looks and achievements', () => {
     expect(page).toContain(`src="/avatars/${a.u.id}.jpg?v=1"`);
     expect(page).toContain('frame-bronze');
     expect(page).toContain('banner-curator');
-    expect(page).toMatch(/class="badge-medal"[^>]*title="Going live: Uploaded your first clip"/);
+    expect(page).toMatch(/class="medal rarity-\w+"[^>]*aria-label="Going live, \w+: Uploaded your first clip"/);
     expect(page).toContain('Night owl');
+    // Its full card: what it unlocked and how rare it is.
+    expect(page).toContain('<small>Unlocked · Theme</small><strong>Midnight</strong>');
+    expect(page).toContain('Earned by 50% of players');
   });
 
   it('feed cards and the share page draw the owner with picture and frame', async () => {

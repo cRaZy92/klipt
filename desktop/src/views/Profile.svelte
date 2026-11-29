@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { joinedLabel } from "@klipt/shared";
+  import { achievementById, joinedLabel, PROFILE_BADGES, rarityTier } from "@klipt/shared";
   import { api, errorCode, errorMessage, type FeedClip, type GameCount, type UserProfile } from "../lib/api";
   import { neighbors } from "../lib/clipNav";
   import { groupByDay, viewsLabel } from "../lib/format";
@@ -11,7 +11,8 @@
   import FeedCard from "../components/FeedCard.svelte";
   import Modal from "../components/Modal.svelte";
   import ReportDialog from "../components/ReportDialog.svelte";
-  import GameFilter from "../components/GameFilter.svelte";
+  import AchievementCard from "../components/AchievementCard.svelte";
+  import { AchievementTips } from "../lib/achievementTip.svelte";
   import Icon from "../components/Icon.svelte";
   import SearchInput from "../components/SearchInput.svelte";
 
@@ -36,6 +37,18 @@
   let games = $state<GameCount[]>([]);
   let game = $state<string | null>(null);
   let search = $state("");
+  /** Newest first (null), oldest first or most viewed first. */
+  let sort = $state<"old" | "views" | null>(null);
+  let allBadges = $state(false);
+  const tips = new AchievementTips();
+  const badges = $derived.by(() => {
+    const list = (profile?.badges ?? []).flatMap((b) => {
+      const achievement = achievementById(b.id);
+      return achievement ? [{ ...b, achievement, tier: b.rarity === undefined ? null : rarityTier(b.rarity) }] : [];
+    });
+    return { shown: allBadges ? list : list.slice(0, PROFILE_BADGES), more: Math.max(list.length - PROFILE_BADGES, 0) };
+  });
+  const gameTotal = $derived(games.reduce((n, g) => n + g.count, 0));
   let cursor = $state<string | null>(null);
   let loading = $state(false);
   let loaded = $state(false);
@@ -48,7 +61,10 @@
   let favClips = $state<FeedClip[] | null>(null);
   let favError = $state<string | null>(null);
 
-  const groups = $derived(groupByDay(clips, (c) => new Date(c.createdAt), now));
+  // Day headings only make sense newest first.
+  const groups = $derived(
+    sort === null ? groupByDay(clips, (c) => new Date(c.createdAt), now) : [{ key: "all", label: sort === "old" ? "Oldest first" : "Most viewed", items: clips }],
+  );
   /** What the player steps through: the tab that's open. */
   const shown = $derived(tab === "favorites" ? (favClips ?? []) : clips);
   const around = $derived(playing ? neighbors(shown, playing.id) : { prev: null, next: null });
@@ -92,7 +108,7 @@
     loading = true;
     if (!more) loadError = null;
     try {
-      const page = await api.feedClips(game, more ? cursor : null, search.trim() || null, false, null, false, username);
+      const page = await api.feedClips(game, more ? cursor : null, search.trim() || null, false, null, false, username, sort);
       if (id !== request) return;
       clips = more ? [...clips, ...page.items] : page.items;
       cursor = page.nextCursor;
@@ -153,7 +169,10 @@
   }
 
   $effect(() => {
-    if (!active) playing = null;
+    if (!active) {
+      playing = null;
+      tips.hide();
+    }
   });
 
   async function friend(add: boolean) {
@@ -259,13 +278,6 @@
     </div>
   {:else}
     <header class="hero banner-{profile?.banner ?? 'none'}" class:has-banner={!!profile?.banner}>
-      <Avatar name={name} url={profile?.user.avatarUrl ?? null} frame={profile?.user.frame ?? null} size={88} />
-      <div class="names">
-        <h1>{name}</h1>
-        <p class="handle">
-          @{profile?.user.username ?? username}{#if profile?.joinedAt}<span class="joined">{" · "}{joinedLabel(profile.joinedAt)}</span>{/if}
-        </p>
-      </div>
       {#if profile && profile.friendState !== "self"}
         <div class="actions">
           {#if profile.blockedByMe}
@@ -297,39 +309,70 @@
           </div>
         </div>
       {/if}
+      <div class="hero-main">
+        <Avatar name={name} url={profile?.user.avatarUrl ?? null} frame={profile?.user.frame ?? null} size={88} />
+        <div class="names">
+          <h1>{name}</h1>
+          <p class="handle">
+            @{profile?.user.username ?? username}{#if profile?.joinedAt}<span class="joined">{" · "}{joinedLabel(profile.joinedAt)}</span>{/if}
+          </p>
+          {#if badges.shown.length > 0}
+            <ul class="medals" class:all={allBadges} aria-label={allBadges ? "Achievements, rarest first" : "Rarest achievements"}>
+              {#each badges.shown as b (b.id)}
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex (focusable so the card shows from the keyboard too) -->
+                <li
+                  class="medal rarity-{b.tier?.id ?? 'none'}"
+                  tabindex="0"
+                  use:tips.trigger={{ achievement: b.achievement, earnedAt: b.earnedAt ?? null, rarity: b.rarity ?? null }}
+                >
+                  <span class="medal-icon" aria-hidden="true">{b.icon}</span>{#if !allBadges}{b.name}{/if}
+                </li>
+              {/each}
+              {#if badges.more > 0}
+                <li>
+                  <button class="medal more" aria-expanded={allBadges} onclick={() => (allBadges = !allBadges)}>
+                    {allBadges ? "Fewer" : `+${badges.more}`}
+                  </button>
+                </li>
+              {/if}
+            </ul>
+          {/if}
+        </div>
+        {#if (profile?.stats && profile.stats.clips > 0) || hasFavorites}
+          <div class="hero-stats">
+            <div class="numbers">
+              {#if profile?.stats && profile.stats.clips > 0}
+                <div class="num"><b>{profile.stats.clips}</b><span>{profile.stats.clips === 1 ? "clip" : "clips"}</span></div>
+                <div class="num"><b>{profile.stats.views}</b><span>{profile.stats.views === 1 ? "view" : "views"}</span></div>
+              {/if}
+              {#if hasFavorites}
+                <button class="num fav" class:on={tab === "favorites"} onclick={() => showTab(tab === "favorites" ? "clips" : "favorites")}>
+                  <b>{profile?.favorites?.count ?? 0}</b><span><Icon name="starFilled" size={11} /> favorites</span>
+                </button>
+              {/if}
+            </div>
+            {#if profile?.stats?.top}
+              {@const top = profile.stats.top}
+              {@const topClip = clips.find((c) => c.id === top.id)}
+              <p class="top-clip">
+                <span class="faint">Most watched</span>
+                {#if topClip}
+                  <button class="link" onclick={() => (playing = topClip)}>{top.title}</button>
+                {:else}
+                  <b>{top.title}</b>
+                {/if}
+                <span>{viewsLabel(top.views)}</span>
+              </p>
+            {/if}
+          </div>
+        {/if}
+      </div>
     </header>
 
     {#if profile?.blockedByMe}
       <p class="muted private">You blocked {name}. You don't see each other's clips, and they can't add you.</p>
     {:else if profile && !profile.full}
       <p class="muted private">Only friends see everything {name} posts. These are their public clips.</p>
-    {/if}
-
-    {#if profile && profile.badges.length > 0}
-      <ul class="badges" aria-label="Achievements">
-        {#each profile.badges as b (b.id)}
-          <li title={b.description}><span aria-hidden="true">{b.icon}</span>{b.name}</li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if profile?.stats && profile.stats.clips > 0}
-      <div class="stats">
-        <div><b>{profile.stats.clips}</b><span>{profile.stats.clips === 1 ? "clip" : "clips"}</span></div>
-        <div><b>{profile.stats.views}</b><span>{profile.stats.views === 1 ? "view" : "views"}</span></div>
-        {#if profile.stats.top}
-          {@const top = profile.stats.top}
-          {@const topClip = clips.find((c) => c.id === top.id)}
-          <div class="top-clip">
-            {#if topClip}
-              <button class="link" onclick={() => (playing = topClip)}><b>{top.title}</b></button>
-            {:else}
-              <b>{top.title}</b>
-            {/if}
-            <span>most watched · {viewsLabel(top.views)}</span>
-          </div>
-        {/if}
-      </div>
     {/if}
 
     {#if hasFavorites}
@@ -369,18 +412,21 @@
       {/if}
     {:else}
     <div class="filters">
-      <SearchInput bind:value={search} placeholder="Search {name}'s clips" label="Search these clips" delay={300} onsearch={() => void load()} />
+      <div class="search"><SearchInput bind:value={search} placeholder="Search {name}'s clips" label="Search these clips" delay={300} onsearch={() => void load()} /></div>
+      {#if games.length > 0}
+        <select class="input" aria-label="Game" bind:value={game} onchange={() => void load()}>
+          <option value={null}>All games · {gameTotal}</option>
+          {#each games as g (g.name)}
+            <option value={g.name}>{g.name} · {g.count}</option>
+          {/each}
+        </select>
+      {/if}
+      <select class="input" aria-label="Sort by" bind:value={sort} onchange={() => void load()}>
+        <option value={null}>Newest</option>
+        <option value="old">Oldest</option>
+        <option value="views">Most viewed</option>
+      </select>
     </div>
-    {#if games.length > 0}
-      <GameFilter
-        {games}
-        selected={game}
-        onselect={(g) => {
-          game = g;
-          void load();
-        }}
-      />
-    {/if}
 
     {#if loadError}
       <div class="empty">
@@ -441,6 +487,8 @@
     {/snippet}
   </Modal>
 {/if}
+
+<AchievementCard tip={tips.current} name={name} avatarUrl={profile?.user.avatarUrl ?? null} onclose={tips.hide} />
 
 {#if playing}
   <ClipPlayer
@@ -552,9 +600,7 @@
     margin-bottom: 0.75rem;
   }
   .hero {
-    display: flex;
-    align-items: center;
-    gap: 1.25rem;
+    position: relative;
     /* The same height with or without a banner, so picking one doesn't make the header jump. */
     padding: 4.5rem 1.5rem 1.25rem;
     border-radius: var(--radius-lg);
@@ -565,7 +611,28 @@
   .hero.has-banner {
     background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent 70%), var(--banner);
   }
+  /* Friend buttons and ••• in the banner's empty top right. */
+  .actions {
+    position: absolute;
+    top: 0.85rem;
+    right: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  /* Who they are on the left, their numbers on the right, on the banner's bottom edge. */
+  .hero-main {
+    display: flex;
+    align-items: flex-end;
+    gap: 1rem 1.75rem;
+    flex-wrap: wrap;
+  }
+  .hero-main > :global(:first-child) {
+    flex: none;
+    align-self: center;
+  }
   .names {
+    flex: 1 1 14rem;
     min-width: 0;
   }
   .names h1 {
@@ -580,12 +647,6 @@
     margin: 0.2rem 0 0;
     color: var(--text-muted);
   }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-left: auto;
-  }
   .friends-pill {
     padding: 0.25rem 0.75rem;
     border-radius: 999px;
@@ -597,78 +658,206 @@
   .private {
     margin: 1rem 0 0;
   }
-  .badges {
+
+  .rarity-none {
+    --tier: var(--border-strong);
+  }
+  .rarity-common {
+    --tier: #8e8aa3;
+  }
+  .rarity-uncommon {
+    --tier: #3ccf8e;
+  }
+  .rarity-rare {
+    --tier: #4dabff;
+  }
+  .rarity-epic {
+    --tier: #b57bff;
+  }
+  .rarity-legendary {
+    --tier: #ffc94d;
+  }
+  .medals {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin: 1rem 0 0;
+    margin: 0.75rem 0 0;
     padding: 0;
     list-style: none;
   }
-  .badges li {
+  .medal {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.25rem 0.65rem 0.25rem 0.4rem;
+    gap: 0.45rem;
+    height: 2rem;
+    padding: 0 0.75rem 0 0.25rem;
+    border: 0;
     border-radius: 999px;
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--border);
-    color: var(--text-muted);
+    background: rgba(0, 0, 0, 0.28);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tier) 55%, transparent);
+    color: var(--text);
+    font: inherit;
     font-size: 0.85rem;
     font-weight: 600;
     cursor: default;
+    outline: none;
   }
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-top: 1rem;
+  .medal:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent-text);
   }
-  .stats > div {
-    display: flex;
-    flex-direction: column;
-    min-width: 6rem;
-    padding: 0.65rem 1rem;
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--border);
+  .medal.rarity-legendary {
+    box-shadow:
+      inset 0 0 0 1px var(--tier),
+      0 0 14px -4px var(--tier);
   }
-  .stats b {
-    font-family: var(--font-display);
-    font-size: 1.25rem;
+  .medal-icon {
+    display: grid;
+    place-items: center;
+    width: 1.55rem;
+    height: 1.55rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--tier) 22%, transparent);
+    font-size: 0.95rem;
+    line-height: 1;
   }
-  .stats span {
+  .medals.all .medal:not(.more) {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .medals.all .medal-icon {
+    width: 1.85rem;
+    height: 1.85rem;
+    font-size: 1.1rem;
+  }
+  .medal.more {
+    height: 100%;
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
     color: var(--text-muted);
-    font-size: 0.82rem;
+    cursor: pointer;
   }
-  .stats .top-clip {
-    flex: 1;
-    min-width: 12rem;
-    max-width: 24rem;
+  .medal.more:hover {
+    background: rgba(0, 0, 0, 0.4);
+    color: var(--text);
   }
-  .top-clip b {
-    display: block;
+
+  .hero-stats {
+    display: grid;
+    justify-items: end;
+    gap: 0.6rem;
+    max-width: 45%;
+    margin-left: auto;
+    text-align: right;
+  }
+  .numbers {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .num {
+    display: grid;
+    gap: 0.05rem;
+    min-width: 4.75rem;
+    padding: 0.5rem 0.85rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.22);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    font: inherit;
+    text-align: right;
+  }
+  .num b {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .num span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+  }
+  .num.fav {
+    cursor: pointer;
+  }
+  .num.fav:hover,
+  .num.fav.on {
+    box-shadow: inset 0 0 0 1px var(--gold, #ffc94d);
+  }
+  .num.fav:hover span,
+  .num.fav.on span {
+    color: var(--gold, #ffc94d);
+  }
+  .top-clip {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+  .top-clip span {
+    white-space: nowrap;
+  }
+  .faint {
+    color: var(--text-faint);
+  }
+  .top-clip b,
+  .link {
+    min-width: 0;
     overflow: hidden;
-    font-size: 1rem;
+    color: var(--text);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .link {
-    min-width: 0;
     padding: 0;
     border: 0;
     background: none;
-    color: inherit;
     font: inherit;
-    text-align: left;
+    font-weight: 600;
     cursor: pointer;
   }
-  .link:hover b {
+  .link:hover {
     color: var(--accent-text);
   }
+  @media (max-width: 760px) {
+    .hero-stats {
+      justify-items: start;
+      max-width: 100%;
+      margin-left: 0;
+      text-align: left;
+    }
+  }
+
+  /* One row: search, game, order. */
   .filters {
     display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin: 1.25rem 0 0.75rem;
+  }
+  .filters .search {
+    display: flex;
+    flex: 1 1 16rem;
+    min-width: 0;
+    max-width: 32rem;
+  }
+  .filters .search > :global(*) {
+    flex: 1;
+  }
+  .filters select {
+    width: auto;
+    max-width: 16rem;
   }
   .more {
     display: flex;

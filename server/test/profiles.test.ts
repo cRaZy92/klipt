@@ -46,7 +46,7 @@ describe('profile pages', () => {
     expect(res.body).toContain('Title public clip');
     expect(res.body).not.toContain('Title friends clip');
     expect(res.body).not.toContain('Title link clip');
-    expect(res.body).not.toContain('profile-stats');
+    expect(res.body).not.toContain('ph-stats');
     expect(res.body).toContain('Log in to add');
   });
 
@@ -55,13 +55,13 @@ describe('profile pages', () => {
     expect(res.body).toContain('Title public clip');
     expect(res.body).not.toContain('Title friends clip');
     expect(res.body).toContain('data-action="friend-add"');
-    expect(res.body).not.toContain('profile-stats');
+    expect(res.body).not.toContain('ph-stats');
   });
 
   it('a Public profile, logged out: stats too', async () => {
     await t.db.update(users).set({ profileVisibility: 'public' }).where(eq(users.id, me.id));
     const res = await get('/u/me');
-    expect(res.body).toContain('profile-stats');
+    expect(res.body).toContain('ph-stats');
     expect(res.body).toContain('Title public clip');
     expect(res.body).not.toContain('Title friends clip');
   });

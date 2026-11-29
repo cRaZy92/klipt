@@ -18,7 +18,7 @@ import { FriendsPage } from './pages/friends.js';
 import { HomePage } from './pages/home.js';
 import { listReferrals, referrerOf, REF_COOKIE } from '../referrals/routes.js';
 import { ResetPage } from './pages/reset.js';
-import { displayNameOf, getClip, mayOpenHidden, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type Scope } from '../clips/repo.js';
+import { displayNameOf, getClip, mayOpenHidden, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type ClipSort, type Scope } from '../clips/repo.js';
 import { AdminPage, TranscodeSection } from './pages/admin.js';
 import { FeedPage } from './pages/feed.js';
 import { GetAppPage } from './pages/getApp.js';
@@ -90,8 +90,9 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   };
 
   const listQuery = (req: FastifyRequest) => {
-    const q = req.query as { game?: unknown; q?: unknown; with?: unknown; kind?: unknown; fav?: unknown; cursor?: unknown };
+    const q = req.query as { game?: unknown; q?: unknown; with?: unknown; kind?: unknown; fav?: unknown; sort?: unknown; cursor?: unknown };
     return {
+      sort: q.sort === 'old' || q.sort === 'views' ? (q.sort as ClipSort) : undefined,
       withMe: q.with === 'me',
       favorites: q.fav === '1',
       kind: q.kind === 'clip' || q.kind === 'screenshot' ? (q.kind as 'clip' | 'screenshot') : undefined,
@@ -103,16 +104,16 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
 
   /** Shared list loading; an invalid cursor falls back to the first page. */
   async function load(req: FastifyRequest, scope: Scope, username?: string) {
-    const { game, search, withMe, kind, cursor } = listQuery(req);
+    const { game, search, withMe, kind, sort, cursor } = listQuery(req);
     // Favorites is a feed filter only.
     const favorites = scope === 'feed' && listQuery(req).favorites;
     const user = req.user ?? null;
-    const run = (c?: string) => listClips(db, user, { scope, username, game, search, withMe, kind, favorites, cursor: c });
+    const run = (c?: string) => listClips(db, user, { scope, username, game, search, withMe, kind, favorites, sort, cursor: c });
     const [page, games] = await Promise.all([
       run(cursor).catch((err) => (err instanceof InvalidCursorError ? run() : Promise.reject(err))),
       listGames(db, user, scope, username),
     ]);
-    return { ...page, games, game, search, withMe, kind, favorites };
+    return { ...page, games, game, search, withMe, kind, favorites, sort };
   }
 
   app.get('/login', async (req, reply) => {

@@ -66,8 +66,11 @@ export interface UserProfile {
   banner: string | null;
   /** Totals over the clips you may see there; null when not `full`. */
   stats: { clips: number; views: number; top: { id: string; title: string; views: number } | null } | null;
-  /** Earned badges, newest first (empty when not `full`). */
-  badges: { id: string; name: string; description: string; icon: string }[];
+  /**
+   * Earned badges, rarest first (empty when not `full`). `rarity`: the share of players who have
+   * it (0–1); the profile shows the first PROFILE_BADGES up front.
+   */
+  badges: { id: string; name: string; description: string; icon: string; earnedAt: string; rarity: number }[];
   /** Where you stand with them; null when logged out. */
   friendState: FriendState | null;
   /** Their profile page on the website. */
@@ -114,6 +117,8 @@ export interface EarnedAchievement {
   quiet: boolean;
   reward: CosmeticId | null;
   rewardName: string | null;
+  /** The share of players who have it (0–1). */
+  rarity: number;
 }
 
 /** `GET /api/me/achievements` (also the answer to an activity report). */
@@ -122,6 +127,8 @@ export interface MyAchievements {
   earned: EarnedAchievement[];
   looks: Looks;
   unlocked: CosmeticId[];
+  /** Every achievement's share of players who have it (0–1), by id; missing means nobody yet. */
+  rarity: Record<string, number>;
 }
 
 /** `PATCH /api/me`: a blank or null display name clears it. */

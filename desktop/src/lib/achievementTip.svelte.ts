@@ -5,6 +5,8 @@ export interface Tip {
   achievement: AchievementDef;
   /** When it was earned; null while locked. */
   earnedAt: string | null;
+  /** The share of players who have it (0–1); null when the server doesn't say. */
+  rarity: number | null;
   /** The hovered element's box, to place the card next to. */
   anchor: DOMRect;
 }
@@ -28,7 +30,7 @@ export class AchievementTips {
     this.current = null;
   };
 
-  trigger = (node: HTMLElement, initial: { achievement: AchievementDef; earnedAt?: string | null } | null) => {
+  trigger = (node: HTMLElement, initial: { achievement: AchievementDef; earnedAt?: string | null; rarity?: number | null } | null) => {
     let value = initial;
     const open = (delay: number) => {
       clearTimeout(this.#timer);
@@ -38,7 +40,7 @@ export class AchievementTips {
         this.#owner?.removeAttribute("aria-describedby");
         this.#owner = node;
         node.setAttribute("aria-describedby", TIP_ID);
-        this.current = { achievement: value.achievement, earnedAt: value.earnedAt ?? null, anchor: node.getBoundingClientRect() };
+        this.current = { achievement: value.achievement, earnedAt: value.earnedAt ?? null, rarity: value.rarity ?? null, anchor: node.getBoundingClientRect() };
       }, delay);
     };
     const close = () => {

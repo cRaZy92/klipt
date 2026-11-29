@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
@@ -45,6 +45,22 @@ function taggedIn(usernameKey: string): SQL {
 const viewsExpr = sql<number>`(${clips.anonViews} + (select count(*) from ${clipViews} where ${clipViews.clipId} = ${clips.id}))::int`;
 
 export class InvalidCursorError extends Error {}
+
+/** A list's order: newest first (the default), oldest first, or most viewed first. */
+export const CLIP_SORTS = ['new', 'old', 'views'] as const;
+export type ClipSort = (typeof CLIP_SORTS)[number];
+
+/** Most viewed pages by position (views keep changing, so there's no stable key to resume from). */
+function encodeOffset(offset: number): string {
+  return Buffer.from(`#${offset}`).toString('base64url');
+}
+
+function decodeOffset(cursor: string): number {
+  const raw = Buffer.from(cursor, 'base64url').toString('utf8');
+  const n = Number(raw.slice(1));
+  if (!raw.startsWith('#') || !Number.isInteger(n) || n < 0 || n > 100_000) throw new InvalidCursorError('invalid cursor');
+  return n;
+}
 
 const DEFAULT_LIMIT = 24;
 const MAX_LIMIT = 60;
@@ -147,10 +163,12 @@ export async function listClips(
     kind?: 'clip' | 'screenshot';
     /** Only clips the viewer starred that they may still see (link-only ones included: starring needed the link). */
     favorites?: boolean;
+    sort?: ClipSort;
     cursor?: string;
     limit?: number;
   },
 ): Promise<{ items: ClipWithOwner[]; nextCursor: string | null }> {
+  const sort = q.sort ?? 'new';
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
   const conds: (SQL | undefined)[] = [
     q.favorites ? and(favoriteExpr(viewer?.id), or(canSee(viewer?.id ?? null), eq(clips.visibility, 'link'))) : scopeCondition(viewer, q.scope, q.username),
@@ -160,20 +178,29 @@ export async function listClips(
   conds.push(searchCondition(q.search));
   if (q.withMe) conds.push(viewer ? taggedIn(viewer.username.toLowerCase()) : sql`false`);
   if (q.kind) conds.push(eq(clips.kind, q.kind));
-  if (q.cursor) {
+  let offset = 0;
+  if (q.cursor && sort === 'views') offset = decodeOffset(q.cursor);
+  else if (q.cursor) {
     const c = decodeCursor(q.cursor);
-    conds.push(or(lt(clips.createdAt, c.createdAt), and(eq(clips.createdAt, c.createdAt), lt(clips.id, c.id))));
+    const after = sort === 'old' ? gt : lt;
+    conds.push(or(after(clips.createdAt, c.createdAt), and(eq(clips.createdAt, c.createdAt), after(clips.id, c.id))));
   }
+  const order =
+    sort === 'old' ? [asc(clips.createdAt), asc(clips.id)]
+    : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
+    : [desc(clips.createdAt), desc(clips.id)];
   const rows = await db
     .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(and(...conds))
-    .orderBy(desc(clips.createdAt), desc(clips.id))
-    .limit(limit + 1);
+    .orderBy(...order)
+    .limit(limit + 1)
+    .offset(offset);
   const items = rows.slice(0, limit).map((r) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], favorite: !!r.favorite }));
   const last = items[items.length - 1];
-  const nextCursor = rows.length > limit && last ? encodeCursor(last.clip.createdAt, last.clip.id) : null;
+  const more = rows.length > limit && last;
+  const nextCursor = !more ? null : sort === 'views' ? encodeOffset(offset + limit) : encodeCursor(last.clip.createdAt, last.clip.id);
   return { items, nextCursor };
 }
 

@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.3.0 — 2026-11-29
+
+### New
+
 - The first-start setup lets you pick which screen to record and try your shortcut: press it and
   Klipt plays back the test clip it saved.
 - Favorites: the clips you star make a built-in album, first in Albums and on your profile, so

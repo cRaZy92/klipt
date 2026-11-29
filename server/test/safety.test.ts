@@ -211,3 +211,30 @@ describe('pages', () => {
     expect((await t.app.inject({ url: '/u/bob', headers: h.alice })).body).toContain('data-action="block"');
   });
 });
+
+describe('the desktop app signing up and recovering', () => {
+  it('gets a token instead of a cookie', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/register',
+      payload: { username: 'appuser', password: 'password123', client: 'desktop', deviceName: 'Gaming PC' },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(res.cookies.some((c) => c.name === 'klipt_session')).toBe(false);
+    expect(body).toMatchObject({ me: { username: 'appuser' } });
+    expect(body.recoveryCodes).toHaveLength(8);
+    expect((await t.app.inject({ url: '/api/me', headers: { authorization: `Bearer ${body.token}` } })).statusCode).toBe(200);
+
+    const rec = await t.app.inject({
+      method: 'POST',
+      url: '/api/password-recovery',
+      payload: { username: 'appuser', code: body.recoveryCodes[0], newPassword: 'another-pass', client: 'desktop' },
+    });
+    expect(rec.statusCode).toBe(200);
+    expect(rec.json()).toMatchObject({ me: { username: 'appuser' }, codesLeft: 7 });
+    // The old token is signed out, the new one works.
+    expect((await t.app.inject({ url: '/api/me', headers: { authorization: `Bearer ${body.token}` } })).statusCode).toBe(401);
+    expect((await t.app.inject({ url: '/api/me', headers: { authorization: `Bearer ${rec.json().token}` } })).statusCode).toBe(200);
+  });
+});

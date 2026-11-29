@@ -27,6 +27,9 @@ const recoveryBody = z.object({
   username: z.string().min(1).max(100),
   code: z.string().min(1).max(100),
   newPassword: z.string().max(1024),
+  /** `desktop`: the app gets a token for the new login instead of a cookie. */
+  client: z.enum(['web', 'desktop']).optional(),
+  deviceName: z.string().trim().max(100).optional(),
 });
 
 /** Reports, blocking and recovery codes: what lets strangers share a server safely. */
@@ -123,9 +126,14 @@ export async function safetyRoutes(app: FastifyInstance): Promise<void> {
         return true;
       }));
     if (!ok) return reply.code(400).send({ error: 'invalid_recovery' });
+    const codesLeft = await recoveryCodesLeft(db, user!.id);
+    const me: Me = (await meOf(db, user!.id, config.baseUrl))!;
+    if (parsed.data.client === 'desktop') {
+      const { token } = await createSession(db, user!.id, 'desktop', parsed.data.deviceName);
+      return { token, me, codesLeft };
+    }
     const { token } = await createSession(db, user!.id, 'web', 'Web');
     setSessionCookie(reply, token, config);
-    const me: Me = (await meOf(db, user!.id, config.baseUrl))!;
-    return { ...me, codesLeft: await recoveryCodesLeft(db, user!.id) };
+    return { ...me, codesLeft };
   });
 }

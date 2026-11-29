@@ -18,6 +18,9 @@ const registerBody = z.object({
   clipId: z.string().max(100).optional(),
   username: z.string(),
   password: z.string().max(1024),
+  /** `desktop`: the app signs up, and gets a token instead of a cookie. */
+  client: z.enum(['web', 'desktop']).optional(),
+  deviceName: z.string().trim().max(100).optional(),
 });
 const USERNAME_RE = /^[A-Za-z0-9_]{3,24}$/;
 
@@ -116,11 +119,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       throw e;
     }
 
+    const referral = code && !result.referred ? { referral: 'invalid' as const } : {};
+    if (parsed.data.client === 'desktop') {
+      const { token } = await createSession(db, result.user.id, 'desktop', parsed.data.deviceName);
+      const me = (await meOf(db, result.user.id, config.baseUrl))!;
+      return { token, me, recoveryCodes: result.recoveryCodes, ...referral };
+    }
     if (code) clearRefCookie(reply, config.secureCookies);
     const { token } = await createSession(db, result.user.id, 'web', 'Web');
     setSessionCookie(reply, token, config);
     const me = { ...(await meOf(db, result.user.id, config.baseUrl))!, recoveryCodes: result.recoveryCodes };
-    return code && !result.referred ? { ...me, referral: 'invalid' as const } : me;
+    return { ...me, ...referral };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {

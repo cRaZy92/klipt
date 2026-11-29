@@ -691,6 +691,8 @@ export const api = {
   showInFolder: (id: string) => invoke<void>("show_in_folder", { id }),
   /** Plays the clip's picture with no sound (the card's hover preview). */
   clipPreviewUrl: (id: string) => invoke<string>("clip_preview_url", { id }),
+  /** A local URL that plays a saved clip with sound. */
+  clipPlayUrl: (id: string) => invoke<string>("clip_play_url", { id }),
   /** All your uploads, newest first; null when not logged in. */
   myUploads: () => invoke<MyUpload[] | null>("my_uploads"),
   /** How much server storage your uploads use. */

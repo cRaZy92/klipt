@@ -689,6 +689,19 @@ pub async fn clip_preview_url(app: AppHandle, id: String) -> Result<String> {
     .await?
 }
 
+/// A local URL that plays a saved clip with its sound (the first-start shortcut test).
+#[tauri::command]
+pub async fn clip_play_url(app: AppHandle, id: String) -> Result<String> {
+    off_main(move || {
+        let clip = lock(&app.state::<AppState>().library).get(&id)?;
+        if !clip.path.is_file() {
+            return Err(AppError::FileMissing);
+        }
+        Ok(app.state::<crate::media_server::MediaServer>().url_for(&clip.path))
+    })
+    .await?
+}
+
 /// Whether `url` is a video on the server at `server_url` (same origin, under `/media/`).
 fn is_server_media(server_url: &str, url: &str) -> bool {
     match (reqwest::Url::parse(server_url.trim()), reqwest::Url::parse(url)) {

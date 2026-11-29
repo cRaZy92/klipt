@@ -1,15 +1,29 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { api, errorCode, errorFields, errorMessage, type HotkeyStatus, type Settings, type SettingsSaved } from "../lib/api";
+  import {
+    api,
+    errorCode,
+    errorFields,
+    errorMessage,
+    on,
+    type ClipView,
+    type Display,
+    type HotkeyStatus,
+    type Settings,
+    type SettingsSaved,
+  } from "../lib/api";
   import { bufferLabel, hotkeyLabel } from "../lib/format";
   import { acceleratorFromKeydown } from "../lib/hotkey";
   import { bitrateKbps, estimateRamMb } from "../lib/settings";
+  import { releaseVideo } from "../lib/releaseVideo";
   import Icon from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
 
-  // The first-start setup: the save-clip shortcut, the clip length and the clips folder. Each step
-  // starts on the current (default) value; Skip keeps it, Skip setup keeps all of them.
+  // The first-start setup: which screen to record, the save-clip shortcut (tried out with a test
+  // clip), the clip length and the clips folder. Each step starts on the current (default) value;
+  // Skip keeps it, Skip setup keeps all of them. The screen and the shortcut are applied as soon as
+  // they're picked, so the test clip uses them.
   let {
     settings,
     hotkeyStatus,
@@ -20,33 +34,136 @@
     ondone: (saved: Settings, result: SettingsSaved) => void;
   } = $props();
 
+  type StepId = "screen" | "shortcut" | "length" | "folder";
   const LENGTHS = [15, 30, 60, 120, 300];
   const TAKEN =
     "That shortcut is already used by another app (often an NVIDIA, AMD, Discord or Steam overlay). Pick a different one.";
 
   // svelte-ignore state_referenced_locally
-  const initial = { hotkey: settings.hotkey, bufferSeconds: settings.bufferSeconds, outputDir: settings.outputDir };
+  const initial = {
+    hotkey: settings.hotkey,
+    bufferSeconds: settings.bufferSeconds,
+    outputDir: settings.outputDir,
+    displayId: settings.displayId,
+  };
   let hotkey = $state(initial.hotkey);
   let bufferSeconds = $state(initial.bufferSeconds);
   let outputDir = $state(initial.outputDir);
+  let displayId = $state(initial.displayId);
+  /** What the recorder runs with now: changes on the screen and shortcut steps are applied right away. */
+  // svelte-ignore state_referenced_locally
+  let applied = $state({ hotkey: initial.hotkey, displayId: initial.displayId });
+  /** What the system bound the shortcut as, once Klipt applied a new one. */
+  let boundDisplay = $state<string | null>(null);
 
-  let step = $state(0);
+  let displays = $state<Display[] | null>(null);
+  let stepIndex = $state(0);
   let saving = $state(false);
+  let applying = $state(false);
   let capturing = $state(false);
   let captureHint = $state<string | null>(null);
   let captureBox = $state<HTMLElement>();
   /** A problem from saving, shown on the step it belongs to. */
-  let problem = $state<{ step: number; message: string } | null>(null);
+  let problem = $state<{ step: StepId; message: string } | null>(null);
 
-  const steps = ["Shortcut", "Clip length", "Folder"];
-  const last = steps.length - 1;
+  /** The test clip: waiting for the shortcut, or the clip it saved (and a URL to play it). */
+  let test = $state<{ clip: ClipView; url: string } | null>(null);
+  let testNote = $state<string | null>(null);
+  let testVideo = $state<HTMLVideoElement>();
+
+  // One display: nothing to pick.
+  const steps = $derived<{ id: StepId; name: string }[]>([
+    ...(displays && displays.length > 1 ? [{ id: "screen" as const, name: "Screen" }] : []),
+    { id: "shortcut", name: "Shortcut" },
+    { id: "length", name: "Clip length" },
+    { id: "folder", name: "Folder" },
+  ]);
+  const step = $derived(steps[Math.min(stepIndex, steps.length - 1)]!.id);
+  const last = $derived(stepIndex >= steps.length - 1);
   // Unchanged, show what the system actually bound (KDE may have let the user pick another key).
-  const hotkeyShown = $derived(hotkey === initial.hotkey ? (hotkeyStatus.display ?? hotkeyLabel(hotkey)) : hotkeyLabel(hotkey));
+  const hotkeyShown = $derived(
+    hotkey === initial.hotkey && !boundDisplay
+      ? (hotkeyStatus.display ?? hotkeyLabel(hotkey))
+      : hotkey === applied.hotkey
+        ? (boundDisplay ?? hotkeyLabel(hotkey))
+        : hotkeyLabel(hotkey),
+  );
   const ramMb = $derived(estimateRamMb(bitrateKbps(settings), bufferSeconds));
   const lengths = $derived(LENGTHS.includes(bufferSeconds) ? LENGTHS : [...LENGTHS, bufferSeconds].sort((a, b) => a - b));
+  const primaryId = $derived(displays?.find((d) => d.primary)?.id ?? null);
+  /** The display that is picked: the main one while "automatic" (null). */
+  const pickedDisplay = $derived(displayId ?? primaryId);
+
+  onMount(() => {
+    api
+      .listDisplays()
+      .then((d) => (displays = d))
+      .catch(() => (displays = []));
+    const stops = [
+      // The shortcut pressed while the shortcut step is open: that's the test clip.
+      on("clip-saved", (clip) => {
+        if (step !== "shortcut" || clip.kind !== "clip" || clip.isRecording) return;
+        void showTest(clip);
+      }),
+      on("save-busy", () => step === "shortcut" && (testNote = "Already saving a clip…")),
+      on("recorder-error", (e) => step === "shortcut" && (testNote = e.message)),
+    ];
+    return () => stops.forEach((stop) => stop());
+  });
+
+  async function showTest(clip: ClipView) {
+    testNote = null;
+    try {
+      const url = await api.clipPlayUrl(clip.id);
+      if (testVideo) releaseVideo(testVideo);
+      test = { clip, url };
+    } catch (e) {
+      testNote = errorMessage(e);
+    }
+  }
+
+  async function deleteTest() {
+    if (!test) return;
+    const { clip } = test;
+    if (testVideo) releaseVideo(testVideo);
+    test = null;
+    try {
+      await api.deleteClip(clip.id, true);
+      testNote = "Test clip deleted. Press the shortcut again to try once more.";
+    } catch (e) {
+      testNote = errorMessage(e);
+    }
+  }
 
   function shortLength(seconds: number): string {
     return seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
+  }
+
+  function displayName(d: Display): string {
+    return `${d.width} × ${d.height}${d.primary ? " · main" : ""}`;
+  }
+
+  /**
+   * Applies the screen and the shortcut now (the rest waits for Finish), so a test clip uses them.
+   * Returns false when it failed; the problem is shown on `at`.
+   */
+  async function apply(at: StepId): Promise<boolean> {
+    if (hotkey === applied.hotkey && displayId === applied.displayId) return true;
+    applying = true;
+    problem = null;
+    try {
+      const result = await api.setSettings({ ...$state.snapshot(settings), hotkey, displayId, onboarded: false });
+      applied = { hotkey: result.settings.hotkey, displayId: result.settings.displayId };
+      if (result.hotkeyDisplay) boundDisplay = result.hotkeyDisplay;
+      if (result.recorderRestarted) testNote = "Klipt restarted recording. Give it a few seconds before you press the shortcut.";
+      return true;
+    } catch (e) {
+      const code = errorCode(e);
+      problem = { step: at, message: code === "hotkey_taken" ? TAKEN : (errorFields(e)[0]?.message ?? errorMessage(e)) };
+      return false;
+    } finally {
+      applying = false;
+    }
   }
 
   async function startCapture() {
@@ -70,6 +187,7 @@
       case "accel":
         hotkey = result.accel;
         stopCapture();
+        void apply("shortcut");
         break;
       case "cancel":
         stopCapture();
@@ -91,25 +209,38 @@
       const picked = await openDialog({ directory: true, multiple: false, defaultPath: outputDir || undefined, title: "Choose a folder for your clips" });
       if (typeof picked === "string" && picked) outputDir = picked;
     } catch (e) {
-      problem = { step: 2, message: errorMessage(e) };
+      problem = { step: "folder", message: errorMessage(e) };
     }
   }
 
-  /** Skip this step: keep its default. */
-  function skip() {
-    if (step === 0) (hotkey = initial.hotkey), stopCapture();
-    if (step === 1) bufferSeconds = initial.bufferSeconds;
-    if (step === 2) outputDir = initial.outputDir;
-    next();
+  function leaveShortcut() {
+    stopCapture();
+    if (testVideo) releaseVideo(testVideo);
   }
 
-  function next() {
+  /** Skip this step: keep its default. */
+  async function skip() {
+    if (step === "screen") displayId = initial.displayId;
+    if (step === "shortcut") (hotkey = initial.hotkey), leaveShortcut();
+    if (step === "length") bufferSeconds = initial.bufferSeconds;
+    if (step === "folder") outputDir = initial.outputDir;
+    if ((step === "screen" || step === "shortcut") && !(await apply(step))) return;
+    goTo(stepIndex + 1);
+  }
+
+  async function next() {
+    if ((step === "screen" || step === "shortcut") && !(await apply(step))) return;
+    if (step === "shortcut") leaveShortcut();
+    goTo(stepIndex + 1);
+  }
+
+  function goTo(index: number) {
     problem = null;
-    if (step < last) step += 1;
+    if (index < steps.length) stepIndex = index;
     else void finish();
   }
 
-  async function finish(all = { hotkey, bufferSeconds, outputDir }) {
+  async function finish(all = { hotkey, bufferSeconds, outputDir, displayId }) {
     saving = true;
     problem = null;
     try {
@@ -117,13 +248,15 @@
       ondone(result.settings, result);
     } catch (e) {
       const code = errorCode(e);
+      const go = (id: StepId) => (stepIndex = Math.max(0, steps.findIndex((s) => s.id === id)));
       if (code === "hotkey_taken" || code === "hotkey_unavailable") {
-        step = 0;
-        problem = { step: 0, message: code === "hotkey_taken" ? TAKEN : errorMessage(e) };
+        go("shortcut");
+        problem = { step: "shortcut", message: code === "hotkey_taken" ? TAKEN : errorMessage(e) };
       } else if (code === "invalid_settings") {
         const field = errorFields(e)[0];
-        const at = field?.field === "hotkey" ? 0 : field?.field === "bufferSeconds" ? 1 : 2;
-        step = at;
+        const at: StepId =
+          field?.field === "hotkey" ? "shortcut" : field?.field === "bufferSeconds" ? "length" : field?.field === "displayId" ? "screen" : "folder";
+        go(at);
         problem = { step: at, message: field?.message ?? errorMessage(e) };
       } else {
         problem = { step, message: errorMessage(e) };
@@ -135,7 +268,7 @@
 
   /** Skip setup: every default, saved so the setup doesn't come back. */
   function skipAll() {
-    stopCapture();
+    leaveShortcut();
     void finish({ ...initial });
   }
 </script>
@@ -148,15 +281,39 @@
     </header>
 
     <ol class="steps" aria-label="Setup steps">
-      {#each steps as name, i (name)}
-        <li class:done={i < step} class:current={i === step} aria-current={i === step ? "step" : undefined}>
-          <span class="num">{i + 1}</span>{name}
+      {#each steps as s, i (s.id)}
+        <li class:done={i < stepIndex} class:current={i === stepIndex} aria-current={i === stepIndex ? "step" : undefined}>
+          <span class="num">{i + 1}</span>{s.name}
         </li>
       {/each}
     </ol>
 
     <section class="body">
-      {#if step === 0}
+      {#if step === "screen"}
+        <h1>Which screen do you play on?</h1>
+        <p class="muted">Klipt records one screen. Pick the one your games run on.</p>
+        <div class="displays" role="radiogroup" aria-label="Screen">
+          {#each displays ?? [] as d (d.id)}
+            {@const value = d.primary && initial.displayId === null ? null : d.id}
+            <button
+              class="display"
+              class:on={pickedDisplay === d.id}
+              role="radio"
+              aria-checked={pickedDisplay === d.id}
+              onclick={() => (displayId = value)}
+            >
+              <span class="display-shape" style={`aspect-ratio:${d.width}/${d.height}`}><Icon name="pc" size={18} /></span>
+              <strong>{d.name}</strong>
+              <small>{displayName(d)}</small>
+            </button>
+          {/each}
+        </div>
+        {#if problem?.step === "screen"}
+          <small class="error">{problem.message}</small>
+        {:else}
+          <small class="help">You can change it later in Settings.</small>
+        {/if}
+      {:else if step === "shortcut"}
         <h1>Your clip shortcut</h1>
         <p class="muted">Press it anytime, even in a game, to save what just happened.</p>
         <div class="hotkey">
@@ -175,17 +332,36 @@
             <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>Cancel</button>
           {:else}
             <span class="keycaps"><Keys shortcut={hotkeyShown} size="lg" /></span>
-            <button class="btn" onclick={startCapture}>Change</button>
+            <button class="btn" onclick={startCapture} disabled={applying}>Change</button>
           {/if}
         </div>
         {#if capturing}
           <small class={captureHint ? "error" : "help"}>{captureHint ?? "Hold Ctrl, Alt, Shift or Super and press a key. Esc cancels."}</small>
-        {:else if problem?.step === 0}
+        {:else if problem?.step === "shortcut"}
           <small class="error">{problem.message}</small>
-        {:else if hotkey === initial.hotkey}
-          <small class="help">This is the default. You can change it later in Settings.</small>
+        {:else if hotkeyStatus.error && hotkey === initial.hotkey && !boundDisplay}
+          <small class="error">{hotkeyStatus.error}</small>
         {/if}
-      {:else if step === 1}
+
+        <div class="test" aria-live="polite">
+          {#if applying}
+            <p class="test-wait"><span class="spinner"></span> Setting up the shortcut…</p>
+          {:else if test}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video bind:this={testVideo} src={test.url} controls autoplay playsinline></video>
+            <div class="test-row">
+              <small class="help">Your test clip ({bufferLabel(Math.round(test.clip.durationMs / 1000))}). Does it look right?</small>
+              <button class="btn btn-ghost btn-sm" onclick={deleteTest}>Delete it</button>
+            </div>
+          {:else}
+            <p class="test-wait">
+              <Icon name="play" size={16} />
+              <span>Try it: move a window around for a few seconds, then press <Keys shortcut={hotkeyShown} /> (the window can stay open).</span>
+            </p>
+          {/if}
+          {#if testNote}<small class="help">{testNote}</small>{/if}
+        </div>
+      {:else if step === "length"}
         <h1>How long is a clip?</h1>
         <p class="muted">When you press the shortcut, Klipt saves this much of what just happened.</p>
         <div class="choices" role="radiogroup" aria-label="Clip length">
@@ -195,7 +371,7 @@
             </button>
           {/each}
         </div>
-        {#if problem?.step === 1}
+        {#if problem?.step === "length"}
           <small class="error">{problem.message}</small>
         {:else}
           <small class="help">
@@ -210,7 +386,7 @@
           <code class="path" title={outputDir}>{outputDir}</code>
           <button class="btn" onclick={chooseFolder}>Change…</button>
         </div>
-        {#if problem?.step === 2}
+        {#if problem?.step === "folder"}
           <small class="error">{problem.message}</small>
         {:else if outputDir === initial.outputDir}
           <small class="help">This is the default. You can change it later in Settings.</small>
@@ -219,13 +395,17 @@
     </section>
 
     <footer>
-      <button class="btn btn-ghost" onclick={() => ((problem = null), (step -= 1), stopCapture())} disabled={step === 0 || saving}>
+      <button
+        class="btn btn-ghost"
+        onclick={() => (step === "shortcut" && leaveShortcut(), goTo(stepIndex - 1))}
+        disabled={stepIndex === 0 || saving || applying}
+      >
         Back
       </button>
       <span class="spacer"></span>
-      <button class="btn" onclick={skip} disabled={saving}>Skip</button>
-      <button class="btn btn-primary" onclick={next} disabled={saving || capturing}>
-        {#if saving}<span class="spinner"></span> Saving…{:else if step === last}Finish{:else}Next{/if}
+      <button class="btn" onclick={skip} disabled={saving || applying}>Skip</button>
+      <button class="btn btn-primary" onclick={next} disabled={saving || capturing || applying}>
+        {#if saving}<span class="spinner"></span> Saving…{:else if last}Finish{:else}Next{/if}
       </button>
     </footer>
   </div>
@@ -423,5 +603,88 @@
 
   .spacer {
     flex: 1;
+  }
+
+  .displays {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .display {
+    display: flex;
+    flex: 1 1 9rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .display:hover {
+    background: var(--surface-3);
+  }
+
+  .display.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .display small {
+    color: var(--text-muted);
+  }
+
+  .display-shape {
+    display: grid;
+    place-items: center;
+    width: 4.5rem;
+    max-height: 3.2rem;
+    margin-bottom: 0.35rem;
+    border: 2px solid var(--border-strong, var(--border));
+    border-radius: 6px;
+    color: var(--text-faint);
+  }
+
+  .display.on .display-shape {
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .test {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.8rem;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+  }
+
+  .test video {
+    width: 100%;
+    max-height: 14rem;
+    border-radius: 8px;
+    background: #000;
+  }
+
+  .test-wait {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .test-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
   }
 </style>

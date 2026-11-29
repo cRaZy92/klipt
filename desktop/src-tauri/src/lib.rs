@@ -37,6 +37,7 @@ pub mod screenshot;
 pub mod subtitles;
 pub mod server_clips;
 pub mod settings;
+pub mod smoke;
 pub mod sound;
 pub mod state;
 pub mod thumb_image;
@@ -117,6 +118,7 @@ pub fn run() {
             // The tray exists before the recorder so its first events reach the icon.
             tray::create(app.handle())?;
             app.manage(recorder::spawn_for_app(app.handle(), data_dir, &settings));
+            smoke::start(app.handle());
             apply_autostart(app.handle(), settings.start_with_os);
             // The window starts hidden (tauri.conf.json); an autostart launch stays in the tray.
             app.manage(tray::WindowRelease::default());

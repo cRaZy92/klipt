@@ -155,6 +155,35 @@ jobs:
           } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM desktop/target/release/bundle/nsis/latest.json
           Get-Content desktop/target/release/bundle/nsis/latest.json
 
+      # Installs the built app and runs it with KLIPT_SMOKE_TEST (desktop/src-tauri/src/smoke.rs):
+      # it waits for the recorder, records a few seconds, saves a clip like the shortcut does,
+      # checks the file and quits. Runners have no GPU, so libobs may need software rendering; until
+      # this has passed on CI a few times, a failure is reported here but doesn't fail the build.
+      - name: Smoke test the app (record and save a clip)
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Klipt'
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object { $_.Name -notmatch '^uninstall' } | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem $dir -ErrorAction SilentlyContinue; throw "the installed app isn't in $dir" }
+          $report = Join-Path $env:RUNNER_TEMP 'klipt-smoke.json'
+          $env:KLIPT_SMOKE_TEST = '5'
+          $env:KLIPT_SMOKE_OUT = $report
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $null = $p.Handle # keeps the exit code readable after WaitForExit
+          $quit = $p.WaitForExit(300000)
+          if (-not $quit) { $p.Kill() }
+          $log = Join-Path $env:APPDATA 'app.klipt.desktop\logs\klipt.log'
+          if (Test-Path $log) { Write-Host '--- klipt.log (end) ---'; Get-Content $log -Tail 100 }
+          if (Test-Path $report) { Write-Host '--- smoke test report ---'; Get-Content $report }
+          if (-not $quit) { throw 'the app did not finish within 5 minutes' }
+          if (-not (Test-Path $report)) { throw "no smoke test report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { throw "the smoke test failed (exit code $($p.ExitCode))" }
+          & "$dir\uninstall.exe" /S
+
       - uses: actions/upload-artifact@v7
         with:
           name: klipt-windows-installer

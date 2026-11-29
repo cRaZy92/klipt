@@ -1,0 +1,52 @@
+# What's new in Klipt
+
+Notes for people using the app: what changed, in plain words, no commit jargon. Klipt shows the
+newest section after an update, and Settings → Account → What's new shows them all.
+
+Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm release` turns
+`## Next` into the new version's section and refuses to release while it's empty.
+
+## Next
+
+### New
+
+- The first-start setup lets you pick which screen to record and try your shortcut: press it and
+  Klipt plays back the test clip it saved.
+- After an update, Klipt shows what changed (like this). Settings → Account → What's new has
+  the notes of every version.
+
+### Fixed
+
+- My uploads and the update check try again when Klipt started before the network was up.
+
+## 1.2.2 — 2026-11-29
+
+### Fixed
+
+- The spinners on the Jobs screen keep turning when a job started while the window was hidden.
+- The little counters on the side bar sit on the icon's corner instead of covering it.
+
+## 1.2.1 — 2026-11-28
+
+### New
+
+- Jobs: one screen lists everything Klipt does in the background (uploads, exports, imports,
+  compression on the server) with progress and time left.
+- Changing the clips folder offers to move your clips along.
+
+### Fixed
+
+- A clip too big for the server says so before it's prepared, instead of failing at the end.
+
+## 1.1.0 — 2026-11-28
+
+### New
+
+- Settings lets you pick which kinds of clips the cleanup deletes.
+- Clips dropped from a network share can be imported (they're always copied).
+
+### Fixed
+
+- The cleanup deletes an uploaded clip only once the server confirmed it has its copy.
+- My clips no longer freezes for a moment while you move the mouse over many clips.
+- Discord embeds of your clips say who clipped them.

@@ -42,15 +42,18 @@ pnpm release patch   # or minor, major, or an exact X.Y.Z
 git push --atomic origin main vX.Y.Z   # or: pnpm release patch --push
 ```
 
-`scripts/release.mjs` (run on a clean `main`) bumps the version in the files above, commits
-`release: vX.Y.Z` and creates an annotated tag listing the commits since the previous release. It
+Before releasing, write what changed for users under `## Next` in `desktop/CHANGELOG.md` (plain
+words, grouped `### New` / `### Fixed`). `scripts/release.mjs` (run on a clean `main`) refuses to
+release while that section is empty; it bumps the version in the files above, turns `## Next` into
+`## X.Y.Z — date`, commits `release: vX.Y.Z` and creates an annotated tag with those notes. The app
+shows the new version's notes the first time it opens after the update. It
 refuses a version that isn't higher than every existing release tag (the updater only moves up).
 
 When CI sees the tag it:
 
 1. Checks the tag matches `tauri.conf.json`'s version.
 2. Builds the installer signed with the updater key.
-3. Writes `latest.json` (with the commit list as notes) and publishes both as GitHub Release
+3. Writes `latest.json` (with the version's `desktop/CHANGELOG.md` section as notes) and publishes both as GitHub Release
    `vX.Y.Z` (marked latest, same notes).
 
 Installed copies check `releases/latest/download/latest.json` at start and every 6 hours, then show

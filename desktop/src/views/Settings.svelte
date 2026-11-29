@@ -48,6 +48,8 @@
   import Avatar from "../components/Avatar.svelte";
   import AvatarCropDialog from "../components/AvatarCropDialog.svelte";
   import { pickProfilePicture } from "../lib/thumbnailImage";
+  import WhatsNew from "../components/WhatsNew.svelte";
+  import { CHANGELOG } from "../lib/changelog";
 
   let {
     active = true,
@@ -122,6 +124,8 @@
   // refreshed quietly whenever this screen is shown. A "failed" note shows only with no answer at all.
   type AppInfo = Awaited<ReturnType<typeof api.appInfo>>;
   let info = $state(cached<AppInfo>("appInfo"));
+  /** Settings → About → What's new: every version's patch notes. */
+  let notesOpen = $state(false);
   let displays = $state<Display[] | null>(cached<Display[]>("displays") ?? null);
   let displaysFailed = $state(false);
   let mics = $state<AudioDevice[] | null>(cached<AudioDevice[]>("mics") ?? null);
@@ -1136,6 +1140,7 @@
         </p>
       {/if}
       <div class="update-check">
+        <button class="btn" onclick={() => (notesOpen = true)}><Icon name="info" size={16} /> What's new</button>
         <button class="btn" onclick={checkForUpdate} disabled={updateCheck.checking || updateCheck.installing}>
           {#if updateCheck.checking}<span class="spinner"></span> Checking…{:else}<Icon name="retry" size={16} /> Check for updates{/if}
         </button>
@@ -1197,6 +1202,10 @@
       toast("Picture saved", "success");
     }}
   />
+{/if}
+
+{#if notesOpen}
+  <WhatsNew entries={CHANGELOG} title="What's new" onclose={() => (notesOpen = false)} />
 {/if}
 
 <style>

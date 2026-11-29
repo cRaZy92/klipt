@@ -6,10 +6,14 @@
 //
 // patch = only fixes, minor = new features (backwards compatible), major = breaking changes
 // (e.g. the app needs a newer server, or settings/library can't be read by older versions).
+//
+// The release's patch notes come from the `## Next` section of desktop/CHANGELOG.md (the app shows
+// them after the update); the script refuses to release while it lists nothing.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CHANGELOG, release as releaseChangelog, sectionFor } from './changelog.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -75,15 +79,19 @@ function main() {
     fail(`${version} isn't higher than the newest release v${released.join('.')}`);
   }
 
-  let previous = '';
+  // The Slovak date: releases are cut here.
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bratislava' }).format(new Date());
+  let changelog;
   try {
-    previous = git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*');
-  } catch {} // no release yet
-  const changes = git('log', '--no-merges', '--pretty=- %s', previous ? `${previous}..HEAD` : 'HEAD');
+    changelog = releaseChangelog(readFileSync(CHANGELOG, 'utf8'), version, date);
+  } catch (e) {
+    fail(e.message);
+  }
 
   setVersion(version);
-  git('commit', '--quiet', '-m', `release: ${tag}`, ...FILES.map(([f]) => f));
-  git('tag', '--annotate', tag, '-m', `Klipt ${version}\n\n${changes}`);
+  writeFileSync(CHANGELOG, changelog);
+  git('commit', '--quiet', '-m', `release: ${tag}`, ...FILES.map(([f]) => f), 'desktop/CHANGELOG.md');
+  git('tag', '--annotate', tag, '-m', `Klipt ${version}\n\n${sectionFor(changelog, version)}`);
   console.log(`release: ${conf.version} → ${version}, tagged ${tag}`);
 
   if (push) {

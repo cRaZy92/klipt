@@ -122,11 +122,15 @@ jobs:
           $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           if ($conf -ne $version) { throw "tag v$version doesn't match tauri.conf.json's version $conf (use scripts/release.mjs)" }
           "KLIPT_VERSION=$version" >> $env:GITHUB_ENV
-          # What changed since the previous release, for the release page and the update notes.
-          $previous = git describe --tags --abbrev=0 --match 'v[0-9]*' 'HEAD^' 2>$null
-          $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
-          $notes = (git log --no-merges --pretty='- %s' $range | Where-Object { $_ -notmatch '^- release: v' }) -join "`n"
-          Set-Content -Encoding utf8NoBOM ../release-notes.md $notes
+          # The version's patch notes from desktop/CHANGELOG.md (scripts/release.mjs wrote them), for
+          # the release page and the update notes; the commit list for a release made without them.
+          $notes = node ../scripts/changelog.mjs section $version 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $notes) {
+            $previous = git describe --tags --abbrev=0 --match 'v[0-9]*' 'HEAD^' 2>$null
+            $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
+            $notes = git log --no-merges --pretty='- %s' $range | Where-Object { $_ -notmatch '^- release: v' }
+          }
+          Set-Content -Encoding utf8NoBOM ../release-notes.md ($notes -join "`n")
           @{ bundle = @{ createUpdaterArtifacts = $true } } |
             ConvertTo-Json | Set-Content -Encoding utf8NoBOM src-tauri/tauri.release.conf.json
           pnpm tauri build --config "$PWD/src-tauri/tauri.release.conf.json"

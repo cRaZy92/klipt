@@ -24,6 +24,8 @@
   import Library from "./views/Library.svelte";
   import Login from "./views/Login.svelte";
   import Onboarding from "./views/Onboarding.svelte";
+  import WhatsNew from "./components/WhatsNew.svelte";
+  import { CHANGELOG, markSeen, notesToShow, seenVersion, type ChangelogEntry } from "./lib/changelog";
   import SettingsView from "./views/Settings.svelte";
   import Achievements from "./views/Achievements.svelte";
   import Appearance from "./views/Appearance.svelte";
@@ -51,6 +53,8 @@
 
   let account = $state<Account | null>(null);
   let settings = $state<Settings | null>(null);
+  /** Patch notes of the versions since Klipt last showed them, shown once the main screen is up. */
+  let whatsNew = $state<ChangelogEntry[]>([]);
   let ready = $state(false);
   let startupError = $state<string | null>(null);
   let loginNotice = $state<string | null>(null);
@@ -89,8 +93,21 @@
       if (status.error) toast(status.error, "error");
       ready = true;
       if (a) syncAccount();
+      void checkWhatsNew(s.onboarded);
     } catch (e) {
       startupError = errorMessage(e);
+    }
+  }
+
+  /** Decided at start: a fresh install (setup not done yet) gets no notes. */
+  async function checkWhatsNew(onboarded: boolean) {
+    try {
+      const info = await api.appInfo();
+      if (info.dev) return;
+      whatsNew = notesToShow(CHANGELOG, info.version, seenVersion(), onboarded);
+      markSeen(info.version);
+    } catch {
+      // No version: no notes this time.
     }
   }
 
@@ -639,6 +656,10 @@
 
 {#if feedbackKind}
   <FeedbackDialog kind={feedbackKind} onclose={() => (feedbackKind = null)} />
+{/if}
+
+{#if whatsNew.length > 0 && account && settings?.onboarded}
+  <WhatsNew entries={whatsNew} onclose={() => (whatsNew = [])} />
 {/if}
 
 {#if leaving}

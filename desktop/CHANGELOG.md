@@ -13,6 +13,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Export a copy lets you pick the video quality: Original (as recorded), High (up to 1440p),
   Normal (up to 1080p, 60 fps) or Low (720p, 30 fps) for chat apps with small upload limits.
   The sound stays the same, and Klipt remembers your pick.
+- A redesigned profile: your stats sit in the banner, your rarest badges show how rare they are
+  (hover one for details), and search, game and sort are together in one row.
 
 ### Fixed
 

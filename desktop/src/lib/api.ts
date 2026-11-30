@@ -6,6 +6,7 @@ import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction,
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ExportQuality } from "./exportQuality";
 
 /** Where a clip is listed; its link works for anyone in all three. */
 export type Visibility = "link" | "friends" | "public";
@@ -878,8 +879,8 @@ export const api = {
   saveEdit: (id: string, edit: EditInput, thumbnailMs: number | null) =>
     invoke<void>("save_edit", { id, ...edit, thumbnailMs }),
   /** Resolves once the copy is written; progress arrives as `export-progress`. */
-  exportCopy: (id: string, destPath: string, edit: EditInput) =>
-    invoke<void>("export_copy", { id, destPath, ...edit }),
+  exportCopy: (id: string, destPath: string, edit: EditInput, quality: ExportQuality) =>
+    invoke<void>("export_copy", { id, destPath, ...edit, quality }),
   /**
    * "New clip from this part": the trim of `edit` (with what's inside it) becomes a new clip
    * titled `title`; the source stays as it is. The new clip also arrives as `clip-imported`.

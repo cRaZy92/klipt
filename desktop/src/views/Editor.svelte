@@ -18,6 +18,7 @@
     videoStarted,
   } from "../lib/playSchedule";
   import { exportFileName, formatSize, hueOf } from "../lib/format";
+  import { EXPORT_QUALITIES, loadExportQuality, saveExportQuality, type ExportQuality } from "../lib/exportQuality";
   import { editorStep, type EditorProgress } from "../lib/progress";
   import { frameUrl, previewIndex } from "../lib/filmstrip";
   import { clampTrim, formatClock, markIn, markOut, savedTrim, type TrimRange } from "../lib/trim";
@@ -227,6 +228,8 @@
   let removing = $state<ClipView | null>(null);
   let deleting = $state(false);
   let exportProgress = $state<number | null>(null);
+  /** The "Export a copy" quality picker, open before the save dialog (null = closed). */
+  let exportChoice = $state<{ quality: ExportQuality } | null>(null);
   /** "New clip from this part": the title being typed, while its dialog is open. */
   let parting = $state<{ title: string; making: boolean } | null>(null);
   /** Clips made from parts of this one since the editor opened (numbers the suggested titles). */
@@ -1258,8 +1261,20 @@
     }
   }
 
-  async function onexport() {
-    if (!data) return;
+  /** Opens the quality picker at the quality used last time. */
+  function askExport() {
+    if (!data || busy || !kept.length) return;
+    pause();
+    exportChoice = { quality: loadExportQuality() };
+  }
+
+  /** The quality is picked: asks where to save, then exports. */
+  async function onexport(e: SubmitEvent) {
+    e.preventDefault();
+    if (!data || !exportChoice) return;
+    const quality = exportChoice.quality;
+    saveExportQuality(quality);
+    exportChoice = null;
     let dest: string | null;
     try {
       dest = await saveDialog({
@@ -1275,7 +1290,7 @@
     if (!/\.mp4$/i.test(dest)) dest += ".mp4";
     exportProgress = 0;
     try {
-      await api.exportCopy(clip.id, dest, edit);
+      await api.exportCopy(clip.id, dest, edit, quality);
       toast("Copy exported", "success");
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -1471,7 +1486,7 @@
             <button class="btn btn-sm" onclick={() => autosave.flush()}><Icon name="retry" size={14} /> Retry</button>
           </span>
         {/if}
-        <button class="btn" onclick={onexport} disabled={busy || !kept.length} title={kept.length ? "Export a copy of the edited clip" : nothingKept}>
+        <button class="btn" onclick={askExport} disabled={busy || !kept.length} title={kept.length ? "Export a copy of the edited clip" : nothingKept}>
           {#if exporting}
             <span class="spinner"></span> Exporting… {Math.round((exportProgress ?? 0) * 100)}%
           {:else}
@@ -1852,6 +1867,30 @@
   </Modal>
 {/if}
 
+{#if exportChoice}
+  <Modal title="Export a copy" onclose={() => (exportChoice = null)}>
+    <form id="editor-export-form" onsubmit={onexport}>
+      <fieldset class="qualities">
+        <legend>Video quality <span class="optional">the sound is the same in all</span></legend>
+        {#each EXPORT_QUALITIES as q (q.value)}
+          <label class="quality" class:selected={exportChoice.quality === q.value}>
+            <input type="radio" name="export-quality" value={q.value} bind:group={exportChoice.quality} />
+            <span class="q-text">
+              <strong>{q.label}</strong>
+              <small>{q.detail}</small>
+            </span>
+            <span class="ring" aria-hidden="true"></span>
+          </label>
+        {/each}
+      </fieldset>
+    </form>
+    {#snippet footer()}
+      <button class="btn" onclick={() => (exportChoice = null)}>Cancel</button>
+      <button class="btn btn-primary" type="submit" form="editor-export-form"><Icon name="film" size={16} /> Export…</button>
+    {/snippet}
+  </Modal>
+{/if}
+
 {#if tagging}
   <Modal title="Set game" onclose={() => (tagging = null)}>
     <form id="editor-game-form" onsubmit={submitGame}>
@@ -1951,6 +1990,93 @@
 
   .unknown {
     font-style: italic;
+  }
+
+  .qualities {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .qualities legend {
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+  }
+
+  .qualities .optional {
+    margin-left: 0.35rem;
+    color: var(--text-faint);
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+
+  .quality {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg);
+    cursor: pointer;
+    transition:
+      border-color 0.15s,
+      background 0.15s,
+      box-shadow 0.15s;
+  }
+
+  .quality:hover {
+    border-color: var(--border-strong);
+  }
+
+  .quality.selected {
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+    background: var(--accent-softer);
+    box-shadow: 0 0 0 3px var(--accent-softer);
+  }
+
+  /* The radio is drawn by `.ring`; the real one stays for keyboard and screen readers. */
+  .quality input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .quality:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .q-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .q-text small {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+
+  .ring {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    border: 2px solid var(--border-strong);
+    border-radius: 50%;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+
+  .quality.selected .ring {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 10px var(--accent);
   }
 
   .part-info {

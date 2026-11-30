@@ -10,6 +10,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Export a copy lets you pick the video quality: Original (as recorded), High (up to 1440p),
+  Normal (up to 1080p, 60 fps) or Low (720p, 30 fps) for chat apps with small upload limits.
+  The sound stays the same, and Klipt remembers your pick.
+
 ### Fixed
 
 ## 1.3.0 — 2026-11-29

@@ -140,6 +140,77 @@ pub fn high_quality_args(encoder: &Encoder) -> Vec<&'static str> {
     }
 }
 
+/// The smaller picture an exported copy can be made at (the sound is never touched).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preset {
+    /// At most 1440p, frame rate kept, close to the original: for keeping or editing further.
+    High,
+    /// At most 1080p and 60 fps, a good look at a much smaller size: for sharing.
+    Normal,
+    /// At most 720p and 30 fps, small: for chat apps with low upload limits.
+    Low,
+}
+
+impl Preset {
+    /// The tallest picture this preset keeps (a smaller one isn't scaled up).
+    pub fn max_height(self) -> u32 {
+        match self {
+            Preset::High => 1440,
+            Preset::Normal => 1080,
+            Preset::Low => 720,
+        }
+    }
+
+    /// The highest frame rate it keeps, None to keep the source's.
+    pub fn max_fps(self) -> Option<u32> {
+        match self {
+            Preset::High => None,
+            Preset::Normal => Some(60),
+            Preset::Low => Some(30),
+        }
+    }
+
+    /// The highest video bitrate (kbit/s) for a source of `source_kbps` (0 = unknown): a share of
+    /// the source's, so a re-encode never comes out bigger, and at most a fixed cap. The quality
+    /// setting still decides below that, so a calm clip comes out smaller still.
+    pub fn max_kbps(self, source_kbps: u64) -> u64 {
+        let (share, cap) = match self {
+            Preset::High => (0.6, 16_000),
+            Preset::Normal => (0.4, 8_000),
+            Preset::Low => (0.15, 2_500),
+        };
+        if source_kbps == 0 {
+            return cap;
+        }
+        ((source_kbps as f64 * share) as u64).clamp(500, cap)
+    }
+}
+
+/// `encoder` set for `preset`: the same encoder, quantizers matching how much the preset keeps.
+/// Same keyframes as the usual args.
+pub fn preset_args(encoder: &Encoder, preset: Preset) -> Vec<&'static str> {
+    match (encoder.args.get(1).copied(), preset) {
+        (Some("h264_nvenc"), Preset::High) => {
+            vec!["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-forced-idr", "1"]
+        }
+        (Some("h264_nvenc"), Preset::Normal) => {
+            vec!["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "24", "-b:v", "0", "-forced-idr", "1"]
+        }
+        (Some("h264_nvenc"), Preset::Low) => {
+            vec!["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "29", "-b:v", "0", "-forced-idr", "1"]
+        }
+        (Some("h264_amf"), Preset::High) => vec!["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20"],
+        (Some("h264_amf"), Preset::Normal) => vec!["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "23", "-qp_p", "25"],
+        (Some("h264_amf"), Preset::Low) => vec!["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "28", "-qp_p", "30"],
+        (Some("h264_qsv"), Preset::High) => vec!["-c:v", "h264_qsv", "-preset", "slow", "-global_quality", "19"],
+        (Some("h264_qsv"), Preset::Normal) => vec!["-c:v", "h264_qsv", "-global_quality", "24"],
+        (Some("h264_qsv"), Preset::Low) => vec!["-c:v", "h264_qsv", "-global_quality", "29"],
+        (_, Preset::High) => vec!["-c:v", "libx264", "-preset", "medium", "-crf", "18"],
+        (_, Preset::Normal) => vec!["-c:v", "libx264", "-preset", "faster", "-crf", "23"],
+        (_, Preset::Low) => vec!["-c:v", "libx264", "-preset", "faster", "-crf", "28"],
+    }
+}
+
 /// The best encoder that works on this PC (tested once per run of the app).
 pub fn detect_encoder(tools: &Tools) -> Option<Encoder> {
     static DETECTED: OnceLock<Option<Encoder>> = OnceLock::new();

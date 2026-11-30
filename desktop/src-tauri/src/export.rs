@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 
 use crate::errors::{AppError, Result};
 use crate::ffmpeg::{probe, Tools};
+pub use crate::import::Preset;
 
 /// What the user chose in the editor.
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +244,7 @@ pub fn export_args(
     size: (u32, u32),
     subtitles: Option<&str>,
     encoder: &[&str],
+    preset: Option<Preset>,
 ) -> Result<Vec<String>> {
     let start = edit.trim_start_ms;
     if let Some(end) = edit.trim_end_ms {
@@ -278,11 +280,11 @@ pub fn export_args(
         (!chain.is_empty()).then(|| chain.join(","))
     };
     if !edit.removed.is_empty() {
-        return Ok(cut_args(input, output, edit, &graph, timed(0).as_deref(), subtitles, encoder));
+        return Ok(cut_args(input, output, edit, &graph, timed(0).as_deref(), subtitles, encoder, preset));
     }
     // `-ss` before `-i` makes the trim start `t = 0`, so the zooms and blurs are shifted by it.
     let zoom = timed(start.unwrap_or(0));
-    let reencode = reencodes(edit);
+    let reencode = reencodes(edit) || preset.is_some();
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y"].map(String::from).into();
     if let Some(start) = start {
         args.extend(["-ss".into(), seconds(start)]);
@@ -294,7 +296,8 @@ pub fn export_args(
     // The picture's filters in order: zoom and blurred parts, then blur (so the blur looks the same
     // zoomed or not), then the subtitles.
     let blur = edit.blur_video.then(|| format!("scale=-2:'min({BLUR_MAX_HEIGHT},ih)',gblur=sigma={BLUR_SIGMA}"));
-    let video: Vec<String> = zoom.into_iter().chain(blur).chain(subtitles.map(String::from)).collect();
+    let video: Vec<String> =
+        zoom.into_iter().chain(blur).chain(subtitles.map(String::from)).chain(preset.map(shrink_filter)).collect();
     let graph = if video.is_empty() { graph } else { format!("[0:v:0]{}[vout];{graph}", video.join(",")) };
     args.extend(["-filter_complex".into(), graph]);
     if reencode {
@@ -302,6 +305,7 @@ pub fn export_args(
         args.extend(encoder.iter().map(|s| s.to_string()));
         // Like imported copies: a keyframe each second keeps trimming and seeking exact.
         args.extend(["-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*1)"].map(String::from));
+        args.extend(fps_cap(preset));
     } else {
         args.extend(["-map", "0:v:0", "-c:v", "copy"].map(String::from));
     }
@@ -327,6 +331,7 @@ fn cut_args(
     zoom: Option<&str>,
     subtitles: Option<&str>,
     encoder: &[&str],
+    preset: Option<Preset>,
 ) -> Vec<String> {
     // No end for a trim running to the file's end: `trim` then stops where the file does.
     let kept = kept_ranges(edit, u64::MAX);
@@ -349,7 +354,7 @@ fn cut_args(
     }
     graph.push(format!("{pairs}concat=n={n}:v=1:a=1[vcat][aout]"));
     let blur = edit.blur_video.then(|| format!("scale=-2:'min({BLUR_MAX_HEIGHT},ih)',gblur=sigma={BLUR_SIGMA}"));
-    let video: Vec<String> = blur.into_iter().chain(subtitles.map(String::from)).collect();
+    let video: Vec<String> = blur.into_iter().chain(subtitles.map(String::from)).chain(preset.map(shrink_filter)).collect();
     graph.push(if video.is_empty() { "[vcat]null[vout]".to_string() } else { format!("[vcat]{}[vout]", video.join(",")) });
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-i"].map(String::from).into();
     args.push(input.to_string_lossy().into_owned());
@@ -357,6 +362,7 @@ fn cut_args(
     args.extend(encoder.iter().map(|s| s.to_string()));
     // Like imported copies: a keyframe each second keeps trimming and seeking exact.
     args.extend(["-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*1)"].map(String::from));
+    args.extend(fps_cap(preset));
     args.extend(
         ["-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", "-progress", "pipe:1", "-nostats"]
             .map(String::from),
@@ -365,12 +371,29 @@ fn cut_args(
     args
 }
 
+/// Scales the picture down to `preset`'s height (never up), keeping it even-sized for H.264.
+fn shrink_filter(preset: Preset) -> String {
+    format!("scale=-2:'min({},ih)'", preset.max_height())
+}
+
+/// `-fpsmax` for `preset`: drops frames above its frame rate, never adds any.
+fn fps_cap(preset: Option<Preset>) -> Vec<String> {
+    preset.and_then(Preset::max_fps).map(|fps| vec!["-fpsmax".to_string(), fps.to_string()]).unwrap_or_default()
+}
+
+/// `-maxrate` (with a two-second buffer) holding a quality-based encode to `kbps`.
+fn bitrate_cap(kbps: u64) -> Vec<String> {
+    vec!["-maxrate".into(), format!("{kbps}k"), "-bufsize".into(), format!("{}k", kbps * 2)]
+}
+
 /// How hard a re-encode tries to keep the picture (a copy without re-encoding loses nothing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     Standard,
-    /// An admin's high-quality upload: fewer artifacts, bigger file.
+    /// An admin's high-quality upload, or an "Original" exported copy: fewer artifacts, bigger file.
     High,
+    /// An exported copy made smaller: always re-encoded to the preset (the sound as usual).
+    Smaller(Preset),
 }
 
 /// Exports to `<cache_dir>/exports/<clip_id>.mp4` and returns that path. `progress` gets 0..=1.
@@ -398,16 +421,28 @@ pub fn export(
     let out = dir.join(format!("{clip_id}.mp4"));
     let temp = dir.join(format!("{clip_id}.tmp.mp4"));
 
-    let encoder = if reencodes(edit) {
+    let preset = match quality {
+        Quality::Smaller(p) => Some(p),
+        _ => None,
+    };
+    let encoder = if reencodes(edit) || preset.is_some() {
         let found = crate::import::detect_encoder(tools)
             .ok_or_else(|| AppError::ToolFailed { tool: "ffmpeg", detail: "no H.264 encoder to re-encode the video with".into() })?;
         match quality {
             Quality::Standard => found.args,
             Quality::High => crate::import::high_quality_args(&found),
+            Quality::Smaller(p) => crate::import::preset_args(&found, p),
         }
     } else {
         Vec::new()
     };
+    let mut encoder: Vec<String> = encoder.into_iter().map(String::from).collect();
+    if let Some(p) = preset {
+        // The source's bitrate, as near as the file says (its sound is a small part of it).
+        let source_kbps = fs::metadata(input).map_or(0, |m| m.len() * 8 / info.duration_ms.max(1));
+        encoder.extend(bitrate_cap(p.max_kbps(source_kbps)));
+    }
+    let encoder: Vec<&str> = encoder.iter().map(String::as_str).collect();
     let size = (info.width, info.height);
     let events = subtitle_events(edit);
     let ass = dir.join(format!("{clip_id}.ass"));
@@ -420,7 +455,7 @@ pub fn export(
         // code page on Windows, which can't spell a profile like C:\Users\Šromovský.
         Some(crate::subtitles::filter(Path::new("exports").join(format!("{clip_id}.ass")).as_path(), Path::new("fonts")))
     };
-    let result = export_args(input, &temp, edit, &tracks, size, subtitles.as_deref(), &encoder).and_then(|mut args| {
+    let result = export_args(input, &temp, edit, &tracks, size, subtitles.as_deref(), &encoder, preset).and_then(|mut args| {
         // An encoded export that outgrows `max_bytes` stops there (ffmpeg ends it cleanly), so a
         // clip too big to upload doesn't take the whole encode to find out. The caller checks the size.
         if let (Some(max), false) = (max_bytes, encoder.is_empty()) {
@@ -491,21 +526,21 @@ mod tests {
     #[test]
     fn args_with_mic_and_voice_mix_three_tracks() {
         let tracks = Tracks { mic: Some(1), voice: Some(2), extra: vec![] };
-        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &tracks, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &tracks, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains(
             "[0:a:0]volume=1[a0];[0:a:1]volume=0.5[a1];[0:a:2]volume=0.25[a2];[a0][a1][a2]amix=inputs=3:normalize=0[aout]"
         ), "{joined}");
         let voice_only = Tracks { mic: None, voice: Some(1), extra: vec![] };
-        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &voice_only, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &voice_only, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("[0:a:1]volume=0.25[a1];[a0][a1]amix=inputs=2"), "{joined}");
     }
 
     #[test]
     fn master_volume_scales_the_mix() {
         let e = Edit { master_volume: 0.5, ..edit(None, None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("amix=inputs=2:normalize=0,volume=0.5[aout]"), "{joined}");
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("[0:a:0]volume=1,volume=0.5[aout]"), "{joined}");
     }
 
@@ -531,7 +566,7 @@ mod tests {
     fn extra_tracks_are_mixed_at_their_volumes() {
         let tracks = Tracks { mic: None, voice: None, extra: vec![1, 2] };
         let e = Edit { extra_volumes: BTreeMap::from([(2, 0.3)]), ..edit(None, None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &tracks, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &tracks, SIZE, None, &[], None).unwrap().join(" ");
         assert!(
             joined.contains("[0:a:0]volume=1[a0];[0:a:1]volume=1[a1];[0:a:2]volume=0.3[a2];[a0][a1][a2]amix=inputs=3"),
             "{joined}"
@@ -541,12 +576,12 @@ mod tests {
     #[test]
     fn blurred_exports_encode_a_blurred_picture() {
         let e = Edit { blur_video: true, ..edit(None, None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
         assert!(joined.contains("[0:v:0]scale=-2:'min(720,ih)',gblur=sigma=8[vout];[0:a:0]volume=1[a0]"), "{joined}");
         assert!(joined.contains("-map [vout] -c:v libx264 -pix_fmt yuv420p -force_key_frames"), "{joined}");
         assert!(!joined.contains("-c:v copy"), "{joined}");
         // Not blurred: the picture is copied as it is, no encoder needed.
-        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("-map 0:v:0 -c:v copy") && !joined.contains("gblur"), "{joined}");
     }
 
@@ -586,7 +621,7 @@ mod tests {
 
     #[test]
     fn args_with_a_mic() {
-        let args = export_args(Path::new("in.mp4"), Path::new("out.mp4"), &edit(Some(2000), Some(4000)), &MIC, SIZE, None, &[]).unwrap();
+        let args = export_args(Path::new("in.mp4"), Path::new("out.mp4"), &edit(Some(2000), Some(4000)), &MIC, SIZE, None, &[], None).unwrap();
         assert_eq!(
             args.join(" "),
             "-hide_banner -nostdin -y -ss 2.000 -i in.mp4 -to 2.000 -filter_complex \
@@ -598,7 +633,7 @@ mod tests {
     // Review Focus 5: no mic track, the mix comes from one track.
     #[test]
     fn args_without_a_mic_or_trim() {
-        let args = export_args(Path::new("in.mp4"), Path::new("out.mp4"), &edit(None, None), &Tracks::default(), SIZE, None, &[]).unwrap();
+        let args = export_args(Path::new("in.mp4"), Path::new("out.mp4"), &edit(None, None), &Tracks::default(), SIZE, None, &[], None).unwrap();
         assert_eq!(
             args.join(" "),
             "-hide_banner -nostdin -y -i in.mp4 -filter_complex [0:a:0]volume=1[aout] \
@@ -609,11 +644,11 @@ mod tests {
     #[test]
     fn volumes_are_clamped_and_bad_ranges_rejected() {
         let e = Edit { trim_start_ms: None, trim_end_ms: Some(1500), game_volume: 5.0, mic_volume: -1.0, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new() };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("volume=2[a0]") && joined.contains("volume=0[a1]") && joined.contains("-to 1.500"));
         for (s, e) in [(Some(4000), Some(2000)), (Some(2000), Some(2000)), (None, Some(0))] {
             assert!(matches!(
-                export_args(Path::new("i"), Path::new("o"), &edit(s, e), &MIC, SIZE, None, &[]),
+                export_args(Path::new("i"), Path::new("o"), &edit(s, e), &MIC, SIZE, None, &[], None),
                 Err(AppError::InvalidInput(_))
             ));
         }
@@ -657,7 +692,7 @@ mod tests {
     #[test]
     fn cut_exports_trim_and_concat() {
         let e = Edit { removed: vec![cut(2000, 3000)], ..edit(Some(1000), Some(5000)) };
-        let args = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"]).unwrap();
+        let args = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"], None).unwrap();
         let joined = args.join(" ");
         for part in [
             "[0:v:0]trim=start=1.000:end=2.000,setpts=PTS-STARTPTS[v0]",
@@ -675,7 +710,7 @@ mod tests {
     #[test]
     fn cut_and_blur_blurs_the_joined_video() {
         let e = Edit { removed: vec![cut(2000, 3000)], blur_video: true, ..edit(Some(1000), Some(5000)) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
         let concat = joined.find("concat=").unwrap();
         assert!(joined.find("gblur=sigma=8").is_some_and(|g| g > concat), "{joined}");
     }
@@ -722,33 +757,92 @@ mod tests {
     fn exporting_a_zoom_reencodes() {
         let enc = ["-c:v", "libx264"];
         let e = Edit { zooms: vec![zoom(1000, 3000, 2.0, 0.5, 0.5)], ..edit(None, None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &enc).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
         assert!(joined.contains("[0:v:0]scale=w=") && joined.contains("-map [vout] -c:v libx264"), "{joined}");
         assert!(!joined.contains("-c:v copy"), "{joined}");
         // With cuts: zoomed first (in the file's time), then split into the kept parts.
         let cut_e = Edit { removed: vec![cut(1500, 2000)], ..e.clone() };
-        let joined = export_args(Path::new("i"), Path::new("o"), &cut_e, &MIC, SIZE, None, &enc).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &cut_e, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
         assert!(joined.contains("eval=frame") && joined.contains(",split=2[vz0][vz1]"), "{joined}");
         assert!(joined.contains("[vz0]trim=start=0.000:end=1.500") && joined.contains("[vz1]trim=start=2.000"), "{joined}");
         assert!(joined.contains("clip((t-1.000)"), "no trim offset in the cut path: {joined}");
         assert!(!joined.contains("-c:v copy"), "{joined}");
         // With blur: the zoom comes first.
         for blurred in [Edit { blur_video: true, ..e.clone() }, Edit { blur_video: true, ..cut_e }] {
-            let joined = export_args(Path::new("i"), Path::new("o"), &blurred, &MIC, SIZE, None, &enc).unwrap().join(" ");
+            let joined = export_args(Path::new("i"), Path::new("o"), &blurred, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
             assert!(joined.find("eval=frame").unwrap() < joined.find("gblur").unwrap(), "{joined}");
         }
         // A zoom outside the trim doesn't show, so the picture is still copied.
         let outside = Edit { zooms: vec![zoom(5000, 6000, 2.0, 0.5, 0.5)], ..edit(Some(1000), Some(4000)) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &outside, &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &outside, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("-c:v copy") && !joined.contains("eval=frame"), "{joined}");
     }
 
+    #[test]
+    fn a_smaller_export_always_encodes_scaled_down_and_capped() {
+        let enc = ["-c:v", "libx264"];
+        // Nothing edited: still encoded, scaled to the preset's height, the frame rate capped.
+        let joined = export_args(Path::new("i"), Path::new("o"), &edit(None, None), &MIC, SIZE, None, &enc, Some(Preset::Low)).unwrap().join(" ");
+        assert!(joined.contains("[0:v:0]scale=-2:'min(720,ih)'[vout]") && joined.contains("-map [vout] -c:v libx264"), "{joined}");
+        assert!(joined.contains("-fpsmax 30") && !joined.contains("-c:v copy"), "{joined}");
+        // The sound is mixed as always.
+        assert!(joined.contains("-c:a aac -b:a 160k"), "{joined}");
+        // High keeps the frame rate; with cuts the scale comes after the join and the subtitles.
+        let cut = Edit { removed: vec![cut(1000, 2000)], ..edit(None, None) };
+        let joined = export_args(Path::new("i"), Path::new("o"), &cut, &MIC, SIZE, Some("subtitles=X"), &enc, Some(Preset::High)).unwrap().join(" ");
+        assert!(joined.contains("[vcat]subtitles=X,scale=-2:'min(1440,ih)'[vout]") && !joined.contains("-fpsmax"), "{joined}");
+    }
+
+    #[test]
+    fn smaller_presets_stay_below_the_source_bitrate() {
+        // A 20 Mbit/s recording: each preset well under it, at most its cap.
+        assert_eq!(Preset::High.max_kbps(20_000), 12_000);
+        assert_eq!(Preset::Normal.max_kbps(20_000), 8_000);
+        assert_eq!(Preset::Low.max_kbps(20_000), 2_500);
+        // A small source stays small; an unknown one gets the cap.
+        assert_eq!(Preset::High.max_kbps(4_000), 2_400);
+        assert_eq!(Preset::Low.max_kbps(1_000), 500);
+        assert_eq!(Preset::Normal.max_kbps(0), 8_000);
+        assert_eq!(bitrate_cap(8_000), ["-maxrate", "8000k", "-bufsize", "16000k"]);
+    }
+
+    /// Exports `input` at `preset` with x264 (the GPU's encoder sessions are few, and the other
+    /// tests use them), as `export` does with the encoder it finds.
+    fn export_smaller(input: &Path, dir: &Path, preset: Preset) -> PathBuf {
+        let cpu = crate::import::video_encoders().pop().unwrap();
+        let out = dir.join(format!("{preset:?}.mp4"));
+        let encoder = crate::import::preset_args(&cpu, preset);
+        let args = export_args(input, &out, &edit(None, None), &Tracks::default(), SIZE, None, &encoder, Some(preset)).unwrap();
+        run(&tools(), &args, dir, 1.0, &mut |_| {}).unwrap();
+        out
+    }
+
+    #[test]
+    fn exporting_smaller_makes_a_smaller_picture_with_the_same_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = pattern_clip_at(dir.path(), "big.mp4", (1920, 1080), 2, 60);
+        let out = export_smaller(&input, dir.path(), Preset::Low);
+        let info = probe(&tools(), &out).unwrap();
+        assert_eq!((info.width, info.height), (1280, 720), "{info:?}");
+        assert_eq!(crate::ffmpeg::inspect(&tools(), &out).unwrap().video_codec.as_deref(), Some("h264"));
+        assert!(info.fps <= 30.01 && info.audio_tracks == 1 && info.duration_ms > 1_500, "{info:?}");
+        // Normal at a source already below 1080p keeps its size.
+        let small = pattern_clip(dir.path(), "small.mp4", (1280, 720), 1);
+        let info = probe(&tools(), &export_smaller(&small, dir.path(), Preset::Normal)).unwrap();
+        assert_eq!((info.width, info.height), (1280, 720), "{info:?}");
+    }
+
     /// A `w`×`h` test pattern with moving parts and one audio track, a keyframe each second.
-    fn pattern_clip(dir: &Path, name: &str, (w, h): (u32, u32), seconds: u32) -> PathBuf {
+    fn pattern_clip(dir: &Path, name: &str, size: (u32, u32), seconds: u32) -> PathBuf {
+        pattern_clip_at(dir, name, size, seconds, 30)
+    }
+
+    /// `pattern_clip` at `fps` frames per second.
+    fn pattern_clip_at(dir: &Path, name: &str, (w, h): (u32, u32), seconds: u32, fps: u32) -> PathBuf {
         let out = dir.join(name);
         let status = Command::new(&tools().ffmpeg)
             .args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-            .arg(format!("testsrc2=s={w}x{h}:r=30:d={seconds}"))
+            .arg(format!("testsrc2=s={w}x{h}:r={fps}:d={seconds}"))
             .args(["-f", "lavfi", "-i"])
             .arg(format!("sine=d={seconds}"))
             .args(["-pix_fmt", "yuv420p", "-g", "30", "-shortest"])
@@ -813,22 +907,22 @@ mod tests {
     fn exporting_a_blurred_part_reencodes_at_full_size() {
         let enc = ["-c:v", "libx264"];
         let e = Edit { blurs: vec![blur(1000, 3000)], ..edit(Some(500), None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &enc).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
         assert!(joined.contains("[0:v:0]gblur=sigma=12.0:enable='gte((t+0.500),1.000)"), "{joined}");
         assert!(!joined.contains("min(720,ih)") && joined.contains("-map [vout] -c:v libx264"), "{joined}");
         // After a zoom, and with cuts in the file's time before the parts are split.
         let both = Edit { zooms: vec![zoom(1000, 3000, 2.0, 0.5, 0.5)], removed: vec![cut(1500, 2000)], ..e.clone() };
-        let joined = export_args(Path::new("i"), Path::new("o"), &both, &MIC, SIZE, None, &enc).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &both, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
         let (z, b, s) = (joined.find("eval=frame").unwrap(), joined.find("gblur").unwrap(), joined.find(",split=2").unwrap());
         assert!(z < b && b < s && joined.contains("gte(t,1.000)"), "{joined}");
         // Blur video blurs everything anyway: no second blur.
         let whole = Edit { blur_video: true, ..e.clone() };
-        let joined = export_args(Path::new("i"), Path::new("o"), &whole, &MIC, SIZE, None, &enc).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &whole, &MIC, SIZE, None, &enc, None).unwrap().join(" ");
         assert_eq!(joined.matches("gblur").count(), 1, "{joined}");
         assert!(joined.contains("min(720,ih)"), "{joined}");
         // A blurred part outside the trim doesn't show, so the picture is still copied.
         let outside = Edit { blurs: vec![blur(5000, 6000)], ..edit(Some(1000), Some(4000)) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &outside, &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &outside, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("-c:v copy") && !joined.contains("gblur"), "{joined}");
     }
 
@@ -855,11 +949,11 @@ mod tests {
     #[test]
     fn exporting_subtitles_reencodes() {
         let e = Edit { blur_video: true, subtitles: vec![sub(500, 1500, "a")], ..edit(None, None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, Some("subtitles=X"), &["-c:v", "libx264"]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, Some("subtitles=X"), &["-c:v", "libx264"], None).unwrap().join(" ");
         assert!(joined.contains("gblur=sigma=8,subtitles=X[vout]"), "{joined}");
         assert!(joined.contains("-map [vout] -c:v libx264") && !joined.contains("-c:v copy"), "{joined}");
         let cut = Edit { removed: vec![cut(2000, 3000)], ..e.clone() };
-        let joined = export_args(Path::new("i"), Path::new("o"), &cut, &MIC, SIZE, Some("subtitles=X"), &["-c:v", "libx264"]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &cut, &MIC, SIZE, Some("subtitles=X"), &["-c:v", "libx264"], None).unwrap().join(" ");
         assert!(joined.contains("[vcat]scale=-2:'min(720,ih)',gblur=sigma=8,subtitles=X[vout]"), "{joined}");
         let plain = Edit { subtitles: vec![sub(500, 1500, "a")], ..edit(None, None) };
         assert!(reencodes(&plain));
@@ -1018,7 +1112,7 @@ mod tests {
     #[test]
     fn muted_parts_turn_one_track_down_by_time() {
         let e = Edit { audio: vec![part(1, 1000, 2000, 0.0), part(1, 3000, 3500, 0.25)], ..edit(Some(500), Some(4000)) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("[0:a:0]volume=1[a0]"), "the game is untouched: {joined}");
         // `-ss` makes the trim start t = 0, so the parts are shifted by it.
         assert!(
@@ -1034,7 +1128,7 @@ mod tests {
     #[test]
     fn muted_parts_use_the_file_time_with_cuts() {
         let e = Edit { removed: vec![cut(2000, 3000)], audio: vec![part(0, 1000, 1100, 0.5)], ..edit(Some(500), None) };
-        let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &["-c:v", "libx264"]).unwrap().join(" ");
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
         assert!(joined.contains("volume=volume='1*max(0,1-0.5000*clip((t-1.000)/0.030,0,1)*clip((1.100-t)/0.030,0,1))':eval=frame"), "{joined}");
     }
 

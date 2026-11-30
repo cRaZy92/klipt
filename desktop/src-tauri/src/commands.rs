@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
@@ -1664,6 +1664,16 @@ struct ExportProgressEvent<'a> {
     progress: f32,
 }
 
+/// The picture quality the user picked for an exported copy (the sound is the same in all).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportQuality {
+    Original,
+    High,
+    Normal,
+    Low,
+}
+
 /// Exports the clip with the editor's current (possibly unsaved) edit and writes it to
 /// `dest_path`. Reports `export-progress`; returns when the file is written. Refused while the
 /// clip uploads.
@@ -1686,7 +1696,15 @@ pub async fn export_copy(
     blur_ranges: Option<Vec<crate::library::BlurRange>>,
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    quality: Option<ExportQuality>,
 ) -> Result<()> {
+    let quality = match quality.unwrap_or(ExportQuality::Original) {
+        // The picture as it is: copied when the edit allows, else encoded keeping all the detail.
+        ExportQuality::Original => export::Quality::High,
+        ExportQuality::High => export::Quality::Smaller(export::Preset::High),
+        ExportQuality::Normal => export::Quality::Smaller(export::Preset::Normal),
+        ExportQuality::Low => export::Quality::Smaller(export::Preset::Low),
+    };
     let (clip, tools) = {
         let state = app.state::<AppState>();
         let clip = lock(&state.library).get(&id)?;
@@ -1715,7 +1733,7 @@ pub async fn export_copy(
     job.step("Exporting", 0.0, 1.0, true);
     let reporter = job.reporter();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let staged = export::export(&tools, &clip.path, &cache_dir, &editor::copy_export_id(&id), &edit, export::Tracks::of(&clip), export::Quality::Standard, None, |p| {
+        let staged = export::export(&tools, &clip.path, &cache_dir, &editor::copy_export_id(&id), &edit, export::Tracks::of(&clip), quality, None, |p| {
             reporter.progress(f64::from(p));
             emit(&worker_app, events::EXPORT_PROGRESS, ExportProgressEvent { id: &id, progress: p });
         })?;

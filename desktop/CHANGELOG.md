@@ -16,8 +16,6 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Games show their icon in the game filters and on clips; Feed cards show the game's icon with
   the person's picture on its corner.
 
-### Fixed
-
 ## 1.5.0 — 2026-12-01
 
 ### New

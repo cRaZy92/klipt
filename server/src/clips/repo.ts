@@ -44,6 +44,9 @@ function taggedIn(usernameKey: string): SQL {
 /** A clip's view count: its logged-in viewers plus its logged-out plays. */
 const viewsExpr = sql<number>`(${clips.anonViews} + (select count(*) from ${clipViews} where ${clipViews.clipId} = ${clips.id}))::int`;
 
+/** When the clip was recorded, or uploaded when that's unknown: what "oldest first" goes by. */
+const recordedExpr = sql<Date>`coalesce(${clips.recordedAt}, ${clips.createdAt})`;
+
 export class InvalidCursorError extends Error {}
 
 /** A list's order: newest first (the default), oldest first, or most viewed first. */
@@ -182,11 +185,16 @@ export async function listClips(
   if (q.cursor && sort === 'views') offset = decodeOffset(q.cursor);
   else if (q.cursor) {
     const c = decodeCursor(q.cursor);
-    const after = sort === 'old' ? gt : lt;
-    conds.push(or(after(clips.createdAt, c.createdAt), and(eq(clips.createdAt, c.createdAt), after(clips.id, c.id))));
+    if (sort === 'old') {
+      // Bound as text: a raw expression doesn't map a Date the way a column does.
+      const at = sql`${c.createdAt.toISOString()}::timestamptz`;
+      conds.push(or(sql`${recordedExpr} > ${at}`, and(sql`${recordedExpr} = ${at}`, gt(clips.id, c.id))));
+    } else {
+      conds.push(or(lt(clips.createdAt, c.createdAt), and(eq(clips.createdAt, c.createdAt), lt(clips.id, c.id))));
+    }
   }
   const order =
-    sort === 'old' ? [asc(clips.createdAt), asc(clips.id)]
+    sort === 'old' ? [asc(recordedExpr), asc(clips.id)]
     : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
     : [desc(clips.createdAt), desc(clips.id)];
   const rows = await db
@@ -200,7 +208,10 @@ export async function listClips(
   const items = rows.slice(0, limit).map((r) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], favorite: !!r.favorite }));
   const last = items[items.length - 1];
   const more = rows.length > limit && last;
-  const nextCursor = !more ? null : sort === 'views' ? encodeOffset(offset + limit) : encodeCursor(last.clip.createdAt, last.clip.id);
+  const nextCursor =
+    !more ? null
+    : sort === 'views' ? encodeOffset(offset + limit)
+    : encodeCursor(sort === 'old' ? (last.clip.recordedAt ?? last.clip.createdAt) : last.clip.createdAt, last.clip.id);
   return { items, nextCursor };
 }
 

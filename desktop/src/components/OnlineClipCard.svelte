@@ -2,7 +2,7 @@
   import type { MyUpload, Visibility } from "../lib/api";
   import { VISIBILITY } from "../lib/visibility";
   import { menu } from "../lib/a11y";
-  import { formatDuration, hueOf, relativeDate, viewsLabel } from "../lib/format";
+  import { formatDuration, hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
   import Icon from "./Icon.svelte";
   import { WHERE } from "../lib/myClips";
   import ProcessingPill from "./ProcessingPill.svelte";
@@ -155,7 +155,7 @@
       {#if upload.gameName}<span class="game-dot" style:--hue={hueOf(upload.gameName)}></span>{/if}
       <span class="game" class:unknown={!upload.gameName}>{upload.gameName ?? "Unknown game"}</span>
       <span aria-hidden="true">·</span>
-      <span class="when">{relativeDate(new Date(upload.createdAt), now)}</span>
+      <span class="when" title={clipWhenTitle(upload)}>{clipWhen(upload, now)}</span>
       {#if upload.views > 0}
         <span aria-hidden="true">·</span>
         <span class="when">{viewsLabel(upload.views)}</span>

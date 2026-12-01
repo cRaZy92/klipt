@@ -360,6 +360,21 @@ describe('replacing a clip with a new upload', () => {
     expect((await finalize(second.uploadId, { replaces: original.id })).json()).toMatchObject({ id: original.id });
   });
 
+  it('stores the recording date sent; a replacement keeps it unless it sends one', async () => {
+    const original = (await finalize((await tusUpload(t.app, token, fixture)).uploadId, { recordedAt: '2023-03-12T18:30:00.000Z' })).json();
+    expect(original.recordedAt).toBe('2023-03-12T18:30:00.000Z');
+    const kept = await finalize((await tusUpload(t.app, token, fixture)).uploadId, { replaces: original.id });
+    expect(kept.json().recordedAt).toBe('2023-03-12T18:30:00.000Z');
+    const changed = await finalize((await tusUpload(t.app, token, fixture)).uploadId, { replaces: original.id, recordedAt: '2022-01-01T00:00:00Z' });
+    expect(changed.json().recordedAt).toBe('2022-01-01T00:00:00.000Z');
+    // None sent: unknown (an older app).
+    expect((await finalize((await tusUpload(t.app, token, fixture)).uploadId)).json().recordedAt).toBeNull();
+    // A broken clock: refused, and the upload can be finalized again.
+    const bad = await tusUpload(t.app, token, fixture);
+    expect((await finalize(bad.uploadId, { recordedAt: '1970-01-01T00:00:00Z' })).statusCode).toBe(400);
+    expect((await finalize(bad.uploadId)).statusCode).toBe(201);
+  });
+
   it('replaces the tags when they are sent', async () => {
     await createUser(t.db, { username: 'bob' });
     const original = (await finalize((await tusUpload(t.app, token, fixture)).uploadId, { tagged: ['bob'] })).json();

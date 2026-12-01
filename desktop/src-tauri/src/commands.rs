@@ -1240,6 +1240,10 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
     })?;
 
     upload_step(app, id, reporter, steps, "finalizing", exported_now);
+    let recorded_at = lock(&app.state::<AppState>().library).recorded_at(id).unwrap_or_else(|e| {
+        crate::elog!("klipt: can't read when clip {id} was recorded: {e}");
+        None
+    });
     let request = FinalizeRequest {
         upload_id: outcome.upload_id,
         title: job.title.clone(),
@@ -1251,6 +1255,7 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
         replaces: job.replaces.clone(),
         quality: if job.high_quality { UploadQuality::High } else { UploadQuality::Standard },
         albums: job.albums.clone(),
+        recorded_at: recorded_at.and_then(crate::upload::api::recorded_iso),
     };
     let mut server_clip = client.finalize(token, &request).await?;
     if !server_clip.share_ready {
@@ -1267,6 +1272,12 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
         library.mark_uploaded(id, &server_clip.id, &server_clip.share_url, visibility)?;
         if let Err(e) = library.rename(id, &job.title) {
             crate::elog!("klipt: can't save the uploaded title of clip {id}: {e}");
+        }
+        // A server that didn't take the date (older than this app) gets it with a later sync.
+        if request.recorded_at.is_some() && server_clip.recorded_at.is_none() {
+            if let Err(e) = library.mark_sync_pending(id, "recorded") {
+                crate::elog!("klipt: can't queue the recording date of clip {id}: {e}");
+            }
         }
         // Uploads don't carry the star: it goes up with the next sync.
         if clip.favorite {

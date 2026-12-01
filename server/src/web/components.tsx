@@ -24,6 +24,23 @@ export function skDate(date: Date | string): string {
   return `${part('day')}. ${part('month')}. ${part('year')}`;
 }
 
+/**
+ * When a clip was recorded, if that's worth showing: over a day before its upload (an old clip
+ * uploaded later). Otherwise null, and the upload date says it.
+ */
+export function olderRecording(clip: { recordedAt: Date | string | null; createdAt: Date | string }): Date | null {
+  if (!clip.recordedAt) return null;
+  const recorded = new Date(clip.recordedAt);
+  return new Date(clip.createdAt).getTime() - recorded.getTime() > 24 * 60 * 60 * 1000 ? recorded : null;
+}
+
+/** A clip's date for a card: "Recorded 3 years ago" for an old clip uploaded later, else its upload. */
+export function ClipWhen(props: { clip: { recordedAt: Date | null; createdAt: Date } }): JSX.Element {
+  const recorded = olderRecording(props.clip);
+  if (!recorded) return <span>{relativeDate(props.clip.createdAt)}</span>;
+  return <span title={`Uploaded ${skDate(props.clip.createdAt)}`}>Recorded {relativeDate(recorded)}</span>;
+}
+
 export function relativeDate(date: Date, now = new Date()): string {
   const sec = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
   const units: [number, string][] = [
@@ -123,7 +140,7 @@ export function ClipCard(props: { item: ClipWithOwner }): JSX.Element {
             {clip.gameName ? <span>{e(clip.gameName)}</span> : ''}
           </div>
           <div class="meta">
-            <span>{relativeDate(clip.createdAt)}</span>
+            <ClipWhen clip={clip} />
             {views > 0 ? <span data-role="views">{viewsLabel(views)}</span> : ''}
           </div>
         </div>

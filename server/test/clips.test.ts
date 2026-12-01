@@ -292,6 +292,51 @@ describe('media serving', () => {
   });
 });
 
+describe('recording date', () => {
+  const patch = (id: string, body: Record<string, unknown>, h = a.h) => t.app.inject({ method: 'PATCH', url: `/api/clips/${id}`, headers: h, payload: body });
+
+  it('the owner sets or clears it; other people, bad dates and future dates are refused', async () => {
+    const id = await addClip(a.id, {}, false);
+    expect((await get(`/api/clips/${id}`, a.h)).json().recordedAt).toBeNull();
+    const res = await patch(id, { recordedAt: '2021-06-01T12:00:00.123Z' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().recordedAt).toBe('2021-06-01T12:00:00.123Z');
+    expect((await patch(id, { recordedAt: '2020-01-01T00:00:00Z' }, b.h)).statusCode).toBe(403);
+    for (const bad of ['yesterday', '1999-12-31T23:59:59Z', new Date(Date.now() + 3 * 86400000).toISOString(), 1700000000000]) {
+      expect((await patch(id, { recordedAt: bad })).statusCode).toBe(400);
+    }
+    expect((await patch(id, { recordedAt: null })).json().recordedAt).toBeNull();
+  });
+
+  it('"oldest first" goes by the recording date (upload date when unknown); "newest" by the upload', async () => {
+    const x = await addClip(a.id, {}, false); // uploaded first, recorded unknown
+    const y = await addClip(a.id, { recordedAt: new Date(Date.UTC(2020, 0, 1)) }, false);
+    const z = await addClip(a.id, { recordedAt: new Date(Date.UTC(2023, 0, 1)) }, false);
+    const w = await addClip(a.id, { recordedAt: new Date(Date.UTC(2020, 0, 1)) }, false); // same date as y
+    const ids = (r: { json(): { items: { id: string }[] } }) => r.json().items.map((c) => c.id);
+    expect(ids(await get('/api/clips?scope=user&username=alice', b.h))).toEqual([w, z, y, x]);
+    expect(ids(await get('/api/clips?scope=user&username=alice&sort=old', b.h))).toEqual([y, w, z, x]);
+    // Paging one at a time walks the same order without gaps or repeats.
+    const seen: string[] = [];
+    let cursor = '';
+    for (let i = 0; i < 6 && (i === 0 || cursor); i++) {
+      const page = (await get(`/api/clips?scope=user&username=alice&sort=old&limit=1${cursor ? `&cursor=${cursor}` : ''}`, b.h)).json();
+      seen.push(...page.items.map((c: { id: string }) => c.id));
+      cursor = page.nextCursor ?? '';
+    }
+    expect(seen).toEqual([y, w, z, x]);
+  });
+
+  it('the website shows an old recording\'s date instead of the upload date', async () => {
+    const id = await addClip(a.id, { title: 'Throwback', visibility: 'public', recordedAt: new Date(Date.UTC(2020, 2, 12, 12)) });
+    const share = await t.app.inject({ method: 'GET', url: `/c/${id}` });
+    expect(share.body).toContain('Recorded 12. 3. 2020');
+    expect(share.body).toContain('title="Uploaded 1. 1. 2026"');
+    const profile = await t.app.inject({ method: 'GET', url: '/u/alice', headers: a.h });
+    expect(profile.body).toMatch(/Recorded \d+ years? ago/);
+  });
+});
+
 describe('cursor precision', () => {
   it('pages with limit=1 through clips created within the same millisecond', async () => {
     for (const us of ['123900', '123500', '123100']) {

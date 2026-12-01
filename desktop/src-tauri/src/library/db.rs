@@ -114,6 +114,14 @@ const MIGRATIONS: &[&str] = &["
     -- The server's 'feed' is called 'friends' now (beside 'link' and 'public').
     UPDATE clips SET visibility = 'friends' WHERE visibility = 'feed';
     UPDATE pending_uploads SET visibility = 'friends' WHERE visibility = 'feed';
+", "
+    -- Clips uploaded before uploads carried the recording date: send it once (see
+    -- `recorded_at`). One local clip per server clip, the oldest, like `find_by_server_id`.
+    -- Not downloads: until now they were dated by their upload, not their recording.
+    UPDATE clips SET sync_pending = CASE WHEN sync_pending = '' THEN 'recorded' ELSE sync_pending || ',recorded' END
+    WHERE server_clip_id IS NOT NULL
+      AND origin IS NULL
+      AND id = (SELECT c2.id FROM clips c2 WHERE c2.server_clip_id = clips.server_clip_id ORDER BY c2.created_at LIMIT 1);
 "];
 
 /// Queries that select more after these read them from index 34 on.
@@ -467,6 +475,21 @@ impl Library {
     pub fn set_server_visibility(&self, server_clip_id: &str, visibility: &str) -> Result<()> {
         self.conn.execute("UPDATE clips SET visibility = ?2 WHERE server_clip_id = ?1", params![server_clip_id, visibility])?;
         Ok(())
+    }
+
+    /// When clip `id` was recorded, in Unix ms: recorded and imported clips (an import: its file's
+    /// date) and downloads (the server's). None for one made here from others (combined, a part),
+    /// whose date is when it was made.
+    pub fn recorded_at(&self, id: &str) -> Result<Option<i64>> {
+        let at = self
+            .conn
+            .query_row(
+                "SELECT created_at FROM clips WHERE id = ?1 AND (origin IS NULL OR origin = 'download')",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(at)
     }
 
     /// Remembers that `field` (title, game or favorite) of clip `id` changed and still has to
@@ -1349,7 +1372,7 @@ mod tests {
     fn old_feed_clips_and_queued_uploads_become_friends() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.db");
-        let before = MIGRATIONS.len() - 1;
+        let before = migration_with("WHERE visibility = 'feed'");
         {
             let conn = Connection::open(&path).unwrap();
             for m in &MIGRATIONS[..before] {
@@ -1371,6 +1394,72 @@ mod tests {
         let lib = Library::open(&path).unwrap();
         assert_eq!(lib.get("old").unwrap().visibility.as_deref(), Some("friends"));
         assert_eq!(lib.pending_uploads().unwrap()[0].visibility, crate::upload::Visibility::Friends);
+    }
+
+    /// The index of the migration whose SQL holds `text`: a library from just before it.
+    fn migration_with(text: &str) -> usize {
+        MIGRATIONS.iter().position(|m| m.contains(text)).unwrap()
+    }
+
+    #[test]
+    fn uploads_from_before_recording_dates_queue_theirs_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let before = migration_with("THEN 'recorded'");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for m in &MIGRATIONS[..before] {
+                conn.execute_batch(m).unwrap();
+            }
+            conn.pragma_update(None, "user_version", before).unwrap();
+            // (id, created_at, server clip, origin, pending edits)
+            let rows: [(&str, i64, Option<&str>, Option<&str>, &str); 6] = [
+                ("rec", 1_600_000_000_000, Some("srv000000001"), None, ""),
+                ("edited", 1_600_000_000_000, Some("srv000000002"), None, "title"),
+                ("local", 1_600_000_000_000, None, None, ""),
+                ("combined", 1_700_000_000_000, Some("srv000000003"), Some("combine"), ""),
+                ("download", 1_700_000_000_000, Some("srv000000004"), Some("download"), ""),
+                // Two local clips of one server clip: only the oldest sends its date.
+                ("newer", 1_650_000_000_000, Some("srv000000001"), None, ""),
+            ];
+            for (id, at, server, origin, pending) in rows {
+                conn.execute(
+                    "INSERT INTO clips (id, path, created_at, duration_ms, width, height, has_mic, title, server_clip_id, origin, sync_pending)
+                     VALUES (?1, ?1, ?2, 1000, 1920, 1080, 0, 'Clip', ?3, ?4, ?5)",
+                    params![id, at, server, origin, pending],
+                )
+                .unwrap();
+            }
+        }
+        let lib = Library::open(&path).unwrap();
+        let mut pending: Vec<(String, Vec<String>)> =
+            lib.pending_syncs().unwrap().into_iter().map(|(c, f)| (c.id, f)).collect();
+        pending.sort();
+        assert_eq!(
+            pending,
+            vec![
+                ("edited".to_string(), vec!["title".to_string(), "recorded".to_string()]),
+                ("rec".to_string(), vec!["recorded".to_string()]),
+            ]
+        );
+        // Sent: it stops being pending.
+        let rec = lib.get("rec").unwrap();
+        lib.clear_sync_pending(&rec, &["recorded".to_string()]).unwrap();
+        assert!(lib.pending_syncs().unwrap().iter().all(|(c, _)| c.id != "rec"));
+    }
+
+    #[test]
+    fn recorded_at_is_the_recording_not_when_a_clip_was_made_from_others() {
+        let f = Fixture::new();
+        let rec = f.add("rec.mp4", 1_600_000_000_000, None);
+        let combined = f.add("combined.mp4", 1_700_000_000_000, None);
+        f.lib.set_origin(&combined.id, "combine").unwrap();
+        let download = f.add("download.mp4", 1_650_000_000_000, None);
+        f.lib.set_origin(&download.id, "download").unwrap();
+        assert_eq!(f.lib.recorded_at(&rec.id).unwrap(), Some(1_600_000_000_000));
+        assert_eq!(f.lib.recorded_at(&combined.id).unwrap(), None);
+        assert_eq!(f.lib.recorded_at(&download.id).unwrap(), Some(1_650_000_000_000));
+        assert_eq!(f.lib.recorded_at("nope").unwrap(), None);
     }
 
     #[test]

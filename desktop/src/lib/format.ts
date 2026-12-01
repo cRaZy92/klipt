@@ -60,6 +60,27 @@ export function relativeDate(value: Date | number, now: Date | number): string {
   return date.getFullYear() === current.getFullYear() ? dayMonth : `${dayMonth} ${date.getFullYear()}`;
 }
 
+/**
+ * When a server clip was recorded, if that's worth showing: over a day before its upload (an old
+ * clip uploaded later). Null otherwise, and the upload date says it.
+ */
+export function olderRecording(clip: { recordedAt?: string | null; createdAt: string }): Date | null {
+  if (!clip.recordedAt) return null;
+  const recorded = new Date(clip.recordedAt);
+  return Date.parse(clip.createdAt) - recorded.getTime() > DAY ? recorded : null;
+}
+
+/** A server clip's date: "Recorded 9 Nov 2023" for an old clip uploaded later, else its upload. */
+export function clipWhen(clip: { recordedAt?: string | null; createdAt: string }, now: Date | number): string {
+  const recorded = olderRecording(clip);
+  return recorded ? `Recorded ${relativeDate(recorded, now)}` : relativeDate(new Date(clip.createdAt), now);
+}
+
+/** Hover text for `clipWhen`: the upload date, when it shows the recording instead. */
+export function clipWhenTitle(clip: { recordedAt?: string | null; createdAt: string }): string | undefined {
+  return olderRecording(clip) ? `Uploaded ${formatDate(new Date(clip.createdAt))}` : undefined;
+}
+
 const MONTH_NAMES = [
   "January",
   "February",

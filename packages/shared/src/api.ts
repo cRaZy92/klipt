@@ -330,7 +330,10 @@ export interface Clip {
    * long clip is uploaded (its embed copy is being made), so the app waits before copying it.
    */
   shareReady: boolean;
+  /** When it was uploaded. */
   createdAt: string;
+  /** When it was recorded, if the app sent it (older uploads: once the app backfills it). */
+  recordedAt: string | null;
   owner: UserRef;
   shareUrl: string;
   videoUrl: string;

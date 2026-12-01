@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   bufferLabel,
+  clipWhen,
+  clipWhenTitle,
   dayGroup,
   defaultTitle,
   exportFileName,
@@ -248,5 +250,24 @@ describe("formatSize", () => {
     expect(formatSize(1.5 * 1024 ** 3)).toBe("1.5 GB");
     expect(formatSize(1024 ** 3)).toBe("1 GB");
     expect(formatSize(12 * 1024 ** 3)).toBe("12 GB");
+  });
+});
+
+describe("clipWhen", () => {
+  const now = new Date(2026, 11, 1, 12);
+  const uploaded = new Date(2026, 11, 1, 10).toISOString();
+
+  it("shows an old recording's date, with the upload on hover", () => {
+    const clip = { createdAt: uploaded, recordedAt: new Date(2023, 2, 12, 18).toISOString() };
+    expect(clipWhen(clip, now)).toBe("Recorded 12 Mar 2023");
+    expect(clipWhenTitle(clip)).toBe("Uploaded 1 Dec 2026");
+  });
+
+  it("shows the upload when the recording is unknown or from the same day", () => {
+    for (const recordedAt of [undefined, null, new Date(2026, 11, 1, 9).toISOString()]) {
+      const clip = { createdAt: uploaded, recordedAt };
+      expect(clipWhen(clip, now)).toBe("2 h ago");
+      expect(clipWhenTitle(clip)).toBeUndefined();
+    }
   });
 });

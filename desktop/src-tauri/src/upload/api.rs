@@ -106,6 +106,17 @@ pub struct FinalizeRequest {
     /// Your albums to put the clip in, by id (the server skips any that's gone or full).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub albums: Vec<String>,
+    /// When the clip was recorded (ISO 8601, see `recorded_iso`); `None` for one made from others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorded_at: Option<String>,
+}
+
+/// A recording date (Unix ms) as the server takes it: ISO 8601 in UTC, to the millisecond. None
+/// for a time that isn't one (the server refuses dates before 2000 anyway).
+pub fn recorded_iso(unix_ms: i64) -> Option<String> {
+    chrono::DateTime::from_timestamp_millis(unix_ms)
+        .filter(|_| unix_ms > 0)
+        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -146,6 +157,9 @@ pub struct ServerClip {
     /// The server is still compressing it: `queued` or `running` (null when done or never).
     #[serde(default)]
     pub processing: Option<String>,
+    /// When it was recorded; servers from before this don't say.
+    #[serde(default)]
+    pub recorded_at: Option<String>,
 }
 
 fn ready() -> bool {

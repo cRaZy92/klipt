@@ -57,6 +57,7 @@ export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
     processing: processingOf(row),
     shareReady: shareReadyOf(row),
     createdAt: row.createdAt.toISOString(),
+    recordedAt: row.recordedAt?.toISOString() ?? null,
     owner: toUserRef(owner, baseUrl),
     shareUrl: `${baseUrl}/c/${row.id}`,
     videoUrl: `${baseUrl}/media/${mediaFileName(row)}`,
@@ -126,6 +127,22 @@ class ReplaceTargetGoneError extends Error {}
 /** Visibility as sent; older apps say 'feed', which is 'friends' now. */
 export const visibilityInput = z.enum(['link', 'friends', 'public', 'feed']).transform((v): Visibility => (v === 'feed' ? 'friends' : v));
 
+/** The earliest recording date taken: anything before is a file with a broken clock. */
+const EARLIEST_RECORDING = Date.UTC(2000, 0, 1);
+
+/** A recording date as sent (ISO 8601): from 2000 to now (a day of slack for a fast clock). */
+export const recordedAtInput = z
+  .string()
+  .max(40)
+  .transform((s, ctx) => {
+    const ms = Date.parse(s);
+    if (Number.isNaN(ms) || ms < EARLIEST_RECORDING || ms > Date.now() + 24 * 60 * 60 * 1000) {
+      ctx.addIssue({ code: 'custom', message: 'not a recording date' });
+      return z.NEVER;
+    }
+    return new Date(ms);
+  });
+
 const finalizeBody = z.object({
   uploadId: z.string().min(1).max(128),
   title: z.string().trim().min(1).max(100),
@@ -151,6 +168,8 @@ const finalizeBody = z.object({
    * still goes through.
    */
   albums: z.array(z.string().regex(/^[A-Za-z0-9_-]{12}$/)).max(20).optional(),
+  /** When the clip was recorded. A replaced clip keeps its date unless this is sent. */
+  recordedAt: recordedAtInput.nullish(),
 });
 
 /**
@@ -198,6 +217,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
       gameName: z.string().trim().min(1).max(100).nullable(),
       steamAppId: z.number().int().positive().nullable(),
       tagged: z.array(z.string().max(64)).max(20),
+      /** When the clip was recorded (the app sends it for clips uploaded before it did); null clears it. */
+      recordedAt: recordedAtInput.nullable(),
     })
     .partial()
     .strict();
@@ -524,6 +545,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
         sizeBytes: size,
         embedVersion: embedMade ? EMBED_VERSION : 0,
         embedPending,
+        ...(body.recordedAt !== undefined ? { recordedAt: body.recordedAt } : {}),
       };
       row = await db.transaction(async (tx) => {
         const [inserted] = target

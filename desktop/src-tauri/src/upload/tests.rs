@@ -65,6 +65,7 @@ fn req() -> FinalizeRequest {
         replaces: None,
         quality: UploadQuality::Standard,
         albums: Vec::new(),
+        recorded_at: None,
     }
 }
 
@@ -490,6 +491,16 @@ fn finalize_sends_albums_only_when_some_are_picked() {
     assert!(serde_json::to_value(req()).unwrap().get("albums").is_none());
     let picked = serde_json::to_value(FinalizeRequest { albums: vec!["album0000001".into()], ..req() }).unwrap();
     assert_eq!(picked["albums"], serde_json::json!(["album0000001"]));
+}
+
+#[test]
+fn finalize_sends_the_recording_date_in_utc_to_the_millisecond() {
+    assert!(serde_json::to_value(req()).unwrap().get("recordedAt").is_none());
+    let at = crate::upload::api::recorded_iso(1_678_645_800_123);
+    assert_eq!(at.as_deref(), Some("2023-03-12T18:30:00.123Z"));
+    let dated = serde_json::to_value(FinalizeRequest { recorded_at: at, ..req() }).unwrap();
+    assert_eq!(dated["recordedAt"], "2023-03-12T18:30:00.123Z");
+    assert_eq!(crate::upload::api::recorded_iso(0), None);
 }
 
 #[test]

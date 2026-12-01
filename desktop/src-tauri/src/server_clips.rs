@@ -236,6 +236,15 @@ async fn push_pending_with(app: &AppHandle, client: &ApiClient, saved: &Auth) {
         if !body.is_empty() {
             result = client.patch_json(&saved.token, &format!("/api/clips/{id}"), &Value::Object(body)).await.map(drop);
         }
+        // On its own: a server older than the recording date refuses it (400), and that mustn't
+        // hold up the title or game. It then stays pending until the server takes it.
+        if result.is_ok() && has("recorded") {
+            let recorded = crate::commands::lock(&app.state::<AppState>().library).recorded_at(&clip.id);
+            if let Some(at) = recorded.ok().flatten().and_then(crate::upload::api::recorded_iso) {
+                let body = serde_json::json!({ "recordedAt": at });
+                result = client.patch_json(&saved.token, &format!("/api/clips/{id}"), &body).await.map(drop);
+            }
+        }
         if result.is_ok() && has("favorite") {
             let path = format!("/api/clips/{id}/favorite");
             result = if clip.favorite { client.put_empty(&saved.token, &path).await } else { client.delete(&saved.token, &path).await };
@@ -457,7 +466,9 @@ impl ServerClipInfo {
     fn from_json(v: &Value) -> Option<ServerClipInfo> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let n = |k: &str| v.get(k).and_then(Value::as_u64);
-        let created_at_ms = s("createdAt")
+        // A download is dated when it was recorded, as uploads from the app are.
+        let created_at_ms = s("recordedAt")
+            .or_else(|| s("createdAt"))
             .and_then(|t| chrono_free_parse_ms(&t))
             .unwrap_or_else(|| {
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
@@ -566,6 +577,12 @@ mod tests {
         let info = ServerClipInfo::from_json(&v).unwrap();
         assert_eq!((info.title.as_str(), info.steam_app_id, info.created_at_ms), ("Ace", Some(1_422_450), 1000));
         assert_eq!(info.visibility, "link");
+        // Dated by its recording when the server knows it (null: not known).
+        let mut dated = v.clone();
+        dated["recordedAt"] = serde_json::Value::Null;
+        assert_eq!(ServerClipInfo::from_json(&dated).unwrap().created_at_ms, 1000);
+        dated["recordedAt"] = "1970-01-01T00:00:00.500Z".into();
+        assert_eq!(ServerClipInfo::from_json(&dated).unwrap().created_at_ms, 500);
         assert!(ServerClipInfo::from_json(&serde_json::json!({ "title": "x" })).is_none());
     }
 }

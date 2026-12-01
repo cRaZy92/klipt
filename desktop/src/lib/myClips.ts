@@ -42,7 +42,8 @@ export function mergeClips(local: ClipView[], uploads: MyUpload[]): MyClip[] {
       kind: "online",
       key: `s:${upload.id}`,
       upload,
-      at: Date.parse(upload.createdAt) || 0,
+      // Recorded, like the local clips beside it (upload when unknown).
+      at: Date.parse(upload.recordedAt ?? upload.createdAt) || 0,
       game: upload.gameName,
       steamAppId: upload.steamAppId,
     });

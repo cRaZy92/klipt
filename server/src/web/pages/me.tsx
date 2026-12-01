@@ -2,7 +2,7 @@ import type { GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import type { ClipWithOwner } from '../../clips/repo.js';
 import { thumbnailUrl } from '../../clips/routes.js';
-import { emptyText, formatDuration, formatSize, GameFilter, Pager, ProcessingPill, relativeDate, SearchBox, viewsLabel } from '../components.js';
+import { ClipWhen, emptyText, formatDuration, formatSize, GameFilter, Pager, ProcessingPill, SearchBox, viewsLabel } from '../components.js';
 import { Layout } from '../layout.js';
 
 import { esc as e } from '../escape.js';
@@ -20,7 +20,7 @@ function MyClipRow(props: { item: ClipWithOwner; baseUrl: string }): JSX.Element
         <a class="row-title" href={`/c/${clip.id}`} data-role="title">{e(clip.title)}</a>
         <div class="meta">
           {clip.gameName ? <span>{e(clip.gameName)}</span> : ''}
-          <span>{relativeDate(clip.createdAt)}</span>
+          <ClipWhen clip={clip} />
           <span data-role="views">{viewsLabel(views)}</span>
           <span class="badge" data-role="visibility">{VISIBILITY_LABEL[clip.visibility]}</span>
         </div>

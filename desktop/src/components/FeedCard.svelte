@@ -1,6 +1,6 @@
 <script lang="ts">
   import { nameOf, type FeedClip } from "../lib/api";
-  import { formatDuration, hueOf, relativeDate, viewsLabel } from "../lib/format";
+  import { formatDuration, hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
   import { openProfile, userHover } from "../lib/profiles.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -89,7 +89,7 @@
             <span class="who">{owner}</span>
           {/if}
           <span aria-hidden="true">·</span>
-          <span>{relativeDate(new Date(clip.createdAt), now)}</span>
+          <span title={clipWhenTitle(clip)}>{clipWhen(clip, now)}</span>
           {#if clip.views > 0}
             <span aria-hidden="true">·</span>
             <span>{viewsLabel(clip.views)}</span>

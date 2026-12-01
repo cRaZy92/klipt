@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, errorMessage, nameOf, type FeedClip } from "../lib/api";
   import { navKey } from "../lib/clipNav";
-  import { hueOf, relativeDate, viewsLabel } from "../lib/format";
+  import { hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
   import { loadPlayerPrefs, playerKey } from "../lib/player";
   import { toast } from "../lib/toasts.svelte";
   import AlbumDialog from "./AlbumDialog.svelte";
@@ -293,7 +293,7 @@
               <span class="game"><span class="game-dot" style:--hue={hueOf(clip.gameName)}></span>{clip.gameName}</span>
             {/if}
             <span aria-hidden="true">·</span>
-            <span>{relativeDate(new Date(clip.createdAt), now)}</span>
+            <span title={clipWhenTitle(clip)}>{clipWhen(clip, now)}</span>
             {#if clip.views > 0}
               <span aria-hidden="true">·</span>
               <span>{viewsLabel(clip.views)}</span>

@@ -141,6 +141,13 @@
       "when": 1795975160777,
       "tag": "0019_favorites_album",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796083423054,
+      "tag": "0020_clip_recorded_at",
+      "breakpoints": true
     }
   ]
 }

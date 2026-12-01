@@ -499,7 +499,10 @@ export interface FeedClip {
   durationMs: number;
   width: number;
   height: number;
+  /** When it was uploaded. */
   createdAt: string;
+  /** When it was recorded; null when not known, missing from older servers. */
+  recordedAt?: string | null;
   owner: Person;
   shareUrl: string;
   videoUrl: string;

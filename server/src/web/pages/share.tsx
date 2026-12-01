@@ -2,7 +2,7 @@ import type { Clip } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout } from '../layout.js';
-import { ReportDialog, skDate, viewsLabel } from '../components.js';
+import { olderRecording, ReportDialog, skDate, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
 
 function meta(attr: 'property' | 'name', key: string, value: string | number): string {
@@ -149,6 +149,13 @@ function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
   );
 }
 
+/** "Recorded 12. 3. 2023" for an old clip uploaded later (its upload date on hover), else the upload date. */
+function ShareWhen(props: { clip: Clip }): JSX.Element {
+  const recorded = olderRecording(props.clip);
+  if (!recorded) return <span>{skDate(props.clip.createdAt)}</span>;
+  return <span title={`Uploaded ${skDate(props.clip.createdAt)}`}>Recorded {skDate(recorded)}</span>;
+}
+
 export function SharePage(props: {
   user: AuthUser | null;
   clip: Clip;
@@ -192,7 +199,7 @@ export function SharePage(props: {
             <span>
               <strong>{e(clip.owner.displayName)}</strong>
               <span class="meta">
-                <span>{skDate(clip.createdAt)}</span>
+                <ShareWhen clip={clip} />
                 <span data-role="views">{viewsLabel(clip.views)}</span>
               </span>
             </span>

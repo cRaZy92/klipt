@@ -10,11 +10,15 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.5.0 — 2026-12-01
+
+### New
+
 - Uploads keep the date they were recorded: an old or imported clip shows "Recorded 12 Mar 2023"
   instead of the day you uploaded it, and "Oldest first" sorts by it. Clips you already uploaded
   get their dates the first time Klipt opens after this update.
-
-### Fixed
 
 ## 1.4.0 — 2026-11-30
 

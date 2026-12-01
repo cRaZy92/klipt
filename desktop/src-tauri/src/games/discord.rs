@@ -178,9 +178,24 @@ pub async fn refresh(data_dir: &Path, server: &str) -> Result<bool> {
     Ok(true)
 }
 
-#[cfg(test)]
-pub fn set_for_test(table: Table) {
-    *TABLE.write().unwrap() = Some((Arc::new(table), "test".into()));
+const REFRESH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Loads the saved list (off the main thread), then asks the server for a newer one now and every
+/// 6 h: the logged-in server, else the built-in one, since detection works while logged out.
+pub fn start(data_dir: std::path::PathBuf) {
+    tauri::async_runtime::spawn(async move {
+        let dir = data_dir.clone();
+        let _ = tokio::task::spawn_blocking(move || init(&dir)).await;
+        loop {
+            let server = crate::upload::auth::load(&data_dir)
+                .map(|a| a.server_url)
+                .unwrap_or_else(crate::commands::default_server);
+            if let Err(e) = refresh(&data_dir, &server).await {
+                crate::elog!("klipt: checking for a newer game list failed: {e}");
+            }
+            tokio::time::sleep(REFRESH_EVERY).await;
+        }
+    });
 }
 
 #[cfg(test)]
@@ -246,5 +261,48 @@ mod tests {
         let (table, version) = load_from(dir.path());
         assert_eq!(table.len(), 1);
         assert_eq!(version, "v9");
+    }
+
+    /// Serves one canned HTTP response per connection, in order; returns the base URL.
+    fn serve(replies: Vec<Vec<u8>>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (mut conn, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = conn.read(&mut buf);
+                conn.write_all(&reply).unwrap();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn refresh_saves_a_new_list_and_ignores_not_modified() {
+        use std::io::Write;
+        let json = br#"[{"n":"Refreshed","d":"9","i":null,"s":null,"x":["zz-refresh-test.exe"]}]"#;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(json).unwrap();
+        let body = gz.finish().unwrap();
+        let mut ok = format!(
+            "HTTP/1.1 200 OK\r\netag: \"abc123\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        ok.extend_from_slice(&body);
+        let not_modified = b"HTTP/1.1 304 Not Modified\r\nconnection: close\r\n\r\n".to_vec();
+        let server = serve(vec![ok, not_modified]);
+        let dir = tempfile::tempdir().unwrap();
+
+        assert!(refresh(dir.path(), &server).await.unwrap());
+        assert_eq!(version().as_deref(), Some("abc123"));
+        assert_eq!(current().match_path(r"C:\x\zz-refresh-test.exe").unwrap().name, "Refreshed");
+        assert_eq!(std::fs::read_to_string(dir.path().join(SAVED_VERSION_FILE)).unwrap(), "abc123");
+        assert_eq!(load_from(dir.path()).1, "abc123");
+
+        assert!(!refresh(dir.path(), &server).await.unwrap());
+        assert_eq!(version().as_deref(), Some("abc123"));
     }
 }

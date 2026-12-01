@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::fs;
 
+use super::discord::{DiscordGame, Table};
+
 /// The Steam app id in a raw `environ` blob (NUL-separated `KEY=VALUE`). `SteamAppId` wins over
 /// `SteamGameId`; zero and unparsable values count as absent.
 pub fn parse_environ(bytes: &[u8]) -> Option<u32> {
@@ -119,9 +121,79 @@ pub fn find_steam_game() -> Option<SteamProcess> {
     Some(SteamProcess { app_id, exe: best.map(|(_, exe)| exe) })
 }
 
+/// The path to match against Discord's list for one process, or None for a wrapper. Under
+/// Wine/Proton the game's Windows path (`Z:\…\Game.exe`) is the first argument; Wine's own
+/// programs (`C:\windows\…`) don't count.
+pub fn listed_exe(exe_link: Option<&str>, argv0: Option<&str>) -> Option<String> {
+    if let Some(arg) = argv0.filter(|a| a.to_ascii_lowercase().ends_with(".exe")) {
+        if arg.to_ascii_lowercase().replace('/', "\\").contains("\\windows\\") {
+            return None;
+        }
+        let name = arg.rsplit(['\\', '/']).next()?;
+        if name.is_empty() || is_wrapper(name) {
+            return None;
+        }
+        // A bare "Game.exe" argument says less than the real executable's path.
+        if !arg.contains(['\\', '/']) {
+            if let Some(link) = exe_link.filter(|l| l.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(name))) {
+                return Some(link.to_string());
+            }
+        }
+        return Some(arg.to_string());
+    }
+    let link = exe_link?;
+    let name = link.rsplit('/').next()?;
+    (!name.is_empty() && !is_wrapper(name)).then(|| link.to_string())
+}
+
+/// A running game from Discord's list that Steam didn't start: the matched path and the game.
+/// Several matches → the one using the most memory (the game, not a helper of it).
+pub fn find_listed_game(table: &Table) -> Option<(String, DiscordGame)> {
+    let ours = std::process::id();
+    let mut parents = HashMap::new();
+    let mut best: Option<(u64, String, DiscordGame)> = None;
+    for entry in fs::read_dir("/proc").ok()?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let exe_link = fs::read_link(format!("/proc/{pid}/exe")).ok();
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let argv0 = cmdline.split(|&b| b == 0).next().map(String::from_utf8_lossy);
+        let Some(path) = listed_exe(exe_link.as_deref().and_then(|p| p.to_str()), argv0.as_deref()) else { continue };
+        let Some(game) = table.match_path(&path) else { continue };
+        if in_our_tree(pid, ours, &mut parents) {
+            continue;
+        }
+        let pages = resident_pages(pid);
+        if best.as_ref().is_none_or(|(most, _, _)| pages > *most) {
+            best = Some((pages, path, game.clone()));
+        }
+    }
+    best.map(|(_, path, game)| (path, game))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_shortcut_ids_are_not_steam_games() {
+        // Non-Steam games added to Steam: SteamAppId=0 and a 64-bit SteamGameId.
+        assert_eq!(parse_environ(b"SteamAppId=0\0SteamGameId=13464178385372676096\0"), None);
+    }
+
+    #[test]
+    fn listed_exe_prefers_the_windows_path_under_wine() {
+        assert_eq!(
+            listed_exe(Some("/usr/bin/wine64-preloader"), Some(r"Z:\home\a\Games\ETS2\eurotrucks2.exe")).as_deref(),
+            Some(r"Z:\home\a\Games\ETS2\eurotrucks2.exe")
+        );
+        assert_eq!(
+            listed_exe(Some("/home/a/Games/hades/x64/Hades.exe"), Some("Hades.exe")).as_deref(),
+            Some("/home/a/Games/hades/x64/Hades.exe")
+        );
+        assert_eq!(listed_exe(Some("/usr/bin/wine64-preloader"), Some(r"C:\windows\system32\services.exe")), None);
+        assert_eq!(listed_exe(Some("/usr/bin/bash"), Some("bash")), None);
+        assert_eq!(listed_exe(None, None), None);
+    }
 
     #[test]
     fn finds_steam_app_id() {

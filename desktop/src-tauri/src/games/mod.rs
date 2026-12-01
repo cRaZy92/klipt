@@ -1,5 +1,6 @@
 //! Game detection: which game is running, for tagging clips and for "record only while a game
-//! runs". Order: Steam (env on Linux, install path on Windows), known exes, manual mappings.
+//! runs". Order: Steam (env on Linux, install path on Windows), manual mappings, known exes,
+//! Discord's game list (any `.exe`, also Wine/Proton processes outside Steam on Linux).
 
 pub mod discord;
 pub mod known;
@@ -39,7 +40,12 @@ pub fn is_game_running(data_dir: &Path) -> bool {
 
 #[cfg(target_os = "linux")]
 fn detect_platform(data_dir: &Path, manifests: &[AppManifest]) -> Option<Detected> {
-    let p = proc_linux::find_steam_game()?;
+    let Some(p) = proc_linux::find_steam_game() else {
+        // Not started by Steam (Lutris, Heroic, a Steam shortcut to a non-Steam game…).
+        let (path, game) = proc_linux::find_listed_game(&discord::current())?;
+        let exe = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string();
+        return from_listed(&game, manifests, exe);
+    };
     let name = manifests
         .iter()
         .find(|m| m.appid == p.app_id)
@@ -52,6 +58,8 @@ fn detect_platform(data_dir: &Path, manifests: &[AppManifest]) -> Option<Detecte
 #[cfg(target_os = "linux")]
 fn running_platform(_data_dir: &Path, _manifests: &[AppManifest]) -> bool {
     proc_linux::find_steam_game().is_some()
+        || proc_linux::find_listed_game(&discord::current())
+            .is_some_and(|(_, g)| !g.steam_app_id.is_some_and(known::is_idle_app))
 }
 
 #[cfg(windows)]
@@ -76,9 +84,13 @@ fn running_platform(_: &Path, _: &[AppManifest]) -> bool {
     false
 }
 
-/// Matches an executable path against Steam installs, then known games, then manual mappings.
-/// Accepts `\` or `/` separators. None means "not a game we recognize".
+/// Matches an executable path against Steam installs, then manual mappings, then known games,
+/// then Discord's game list. Accepts `\` or `/` separators. None means "not a game we recognize".
 pub fn identify_exe_path(path: &str, manifests: &[AppManifest], data_dir: &Path) -> Option<Detected> {
+    identify_with(path, manifests, data_dir, &discord::current())
+}
+
+fn identify_with(path: &str, manifests: &[AppManifest], data_dir: &Path, listed: &discord::Table) -> Option<Detected> {
     let parts: Vec<&str> = path.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
     let exe = parts.last()?.to_string();
 
@@ -94,10 +106,29 @@ pub fn identify_exe_path(path: &str, manifests: &[AppManifest], data_dir: &Path)
             return Some(Detected { game_name: Some(m.name.clone()), steam_app_id: Some(m.appid), exe: Some(exe) });
         }
     }
+    // The user's own mapping wins over any list.
+    if let Some(name) = mappings::get(data_dir, &exe) {
+        return Some(Detected { game_name: Some(name), steam_app_id: None, exe: Some(exe) });
+    }
     if let Some(k) = known::lookup(&exe) {
         return Some(Detected { game_name: Some(k.name.clone()), steam_app_id: k.steam_app_id, exe: Some(exe) });
     }
-    mappings::get(data_dir, &exe).map(|name| Detected { game_name: Some(name), steam_app_id: None, exe: Some(exe) })
+    let game = listed.match_path(path)?;
+    from_listed(game, manifests, exe)
+}
+
+/// A Discord-list match as a detection: the local Steam name when the game is installed through
+/// Steam (so its clips group with ones Steam detection tagged), else Discord's name.
+fn from_listed(game: &discord::DiscordGame, manifests: &[AppManifest], exe: String) -> Option<Detected> {
+    if game.steam_app_id.is_some_and(known::is_idle_app) {
+        return None;
+    }
+    let name = game
+        .steam_app_id
+        .and_then(|id| manifests.iter().find(|m| m.appid == id))
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| game.name.clone());
+    Some(Detected { game_name: Some(name), steam_app_id: game.steam_app_id, exe: Some(exe) })
 }
 
 #[cfg(test)]
@@ -169,6 +200,57 @@ mod tests {
         let d = identify_exe_path("/lib/steamapps/common/Counter-Strike Global Offensive/cs2.exe", &[], dir.path())
             .unwrap();
         assert_eq!(d.steam_app_id, Some(730));
+    }
+
+    fn listed() -> discord::Table {
+        discord::Table::parse(
+            br#"[{"n":"Counter-Strike 2 (Discord)","d":"1","i":null,"s":730,"x":["win64/cs2.exe"]},
+                 {"n":"VALORANT","d":"2","i":null,"s":null,"x":["valorant-win64-shipping.exe"]},
+                 {"n":"Rocket League","d":"3","i":null,"s":252950,"x":["win64/rocketleague.exe"]},
+                 {"n":"Bongo Cat","d":"4","i":null,"s":3419430,"x":["bongocat/bongocat.exe"]},
+                 {"n":"Hades","d":"5","i":null,"s":null,"x":["x64/hades.exe"]}]"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn manual_mapping_beats_known_and_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        mappings::set(dir.path(), "cs2.exe", "Mine").unwrap();
+        let d = identify_with(r"C:\g\win64\cs2.exe", &[], dir.path(), &listed()).unwrap();
+        assert_eq!(d.game_name.as_deref(), Some("Mine"));
+    }
+
+    #[test]
+    fn known_names_beat_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = identify_with(r"C:\Riot\VALORANT-Win64-Shipping.exe", &[], dir.path(), &listed()).unwrap();
+        assert_eq!(d.game_name.as_deref(), Some("Valorant"));
+    }
+
+    #[test]
+    fn listed_game_takes_the_local_steam_name_when_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifests = vec![AppManifest { appid: 252950, name: "Rocket League®".into(), installdir: "rocketleague".into() }];
+        let d = identify_with(r"D:\Epic\rocketleague\Binaries\Win64\RocketLeague.exe", &manifests, dir.path(), &listed())
+            .unwrap();
+        assert_eq!(d.game_name.as_deref(), Some("Rocket League®"));
+        assert_eq!(d.steam_app_id, Some(252950));
+        assert_eq!(d.exe.as_deref(), Some("RocketLeague.exe"));
+    }
+
+    #[test]
+    fn listed_game_without_steam_keeps_discords_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = identify_with(r"Z:\home\a\Games\Hades\x64\Hades.exe", &[], dir.path(), &listed()).unwrap();
+        assert_eq!(d.game_name.as_deref(), Some("Hades"));
+        assert_eq!(d.steam_app_id, None);
+    }
+
+    #[test]
+    fn listed_idle_apps_are_not_games() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(identify_with(r"C:\Apps\BongoCat\BongoCat.exe", &[], dir.path(), &listed()), None);
     }
 
     #[test]

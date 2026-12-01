@@ -118,6 +118,8 @@ pub fn run() {
             let dev_start_hidden = cfg!(debug_assertions) && data_dir.join("dev-start-hidden").exists();
             // The tray exists before the recorder so its first events reach the icon.
             tray::create(app.handle())?;
+            // Discord's game list for detection: loaded and kept fresh in the background.
+            games::discord::start(data_dir.clone());
             app.manage(recorder::spawn_for_app(app.handle(), data_dir, &settings));
             smoke::start(app.handle());
             apply_autostart(app.handle(), settings.start_with_os);

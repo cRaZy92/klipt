@@ -707,11 +707,7 @@ pub fn import_planned(
         }
     };
 
-    let created_at = std::fs::metadata(source)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as i64);
+    let created_at = crate::import_date::recorded_ms(source, Some(info));
     let kind = if info.is_image() { ClipKind::Screenshot } else { ClipKind::Clip };
     let folder_game = guess_game(source, &file.root);
     let (clip, thumb) = {
@@ -1112,6 +1108,7 @@ mod tests {
             width: 1920,
             height: 1080,
             fps: 60.0,
+            created_ms: None,
         }
     }
 
@@ -1283,6 +1280,17 @@ mod tests {
 
     const SRC: [&str; 4] = ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30"];
     const TONE: [&str; 4] = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"];
+
+    #[test]
+    fn dates_a_copied_file_by_its_creation_time_not_the_copy() {
+        let w = World::new();
+        let file = w.root().join("Deadlock/Replay_2.mp4");
+        let args: Vec<&str> =
+            [&SRC[..], &["-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-metadata", "creation_time=2020-03-13T22:24:35Z"]].concat();
+        make(&file, &args);
+        let Outcome::Imported { view, .. } = w.import(&file) else { panic!("not imported") };
+        assert_eq!(view.clip.created_at, 1_584_138_275_000);
+    }
 
     #[test]
     fn imports_an_h264_mp4_in_place_once_and_keeps_it_from_the_cleanup() {

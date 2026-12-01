@@ -492,6 +492,24 @@ impl Library {
         Ok(at)
     }
 
+    /// Imported clips that aren't downloads or made from others: (id, recording date, the file
+    /// it was imported from).
+    pub fn imported_dates(&self) -> Result<Vec<(String, i64, PathBuf)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, created_at, source_path FROM clips WHERE source_path IS NOT NULL AND origin IS NULL",
+        )?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, PathBuf::from(r.get::<_, String>(2)?))))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// Corrects when clip `id` was recorded; an uploaded clip sends the new date to its server copy.
+    pub fn set_recorded_at(&self, id: &str, at_ms: i64) -> Result<()> {
+        self.update(id, "UPDATE clips SET created_at = ?2 WHERE id = ?1", params![id, at_ms])?;
+        self.mark_sync_pending(id, "recorded")
+    }
+
     /// Remembers that `field` (title, game or favorite) of clip `id` changed and still has to
     /// reach its server copy. Does nothing for a clip that isn't uploaded.
     pub fn mark_sync_pending(&self, id: &str, field: &str) -> Result<()> {

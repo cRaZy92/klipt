@@ -19,6 +19,7 @@ pub mod ffmpeg;
 pub mod games;
 pub mod hotkey;
 pub mod import;
+pub mod import_date;
 pub mod jobs;
 #[cfg(target_os = "linux")]
 mod autostart_linux;
@@ -137,6 +138,7 @@ pub fn run() {
             app.manage(hotkey::start_for_app(app.handle(), hotkey::Keys::from_settings(&settings)));
             update::start(app.handle());
             cleanup::start(app.handle());
+            import_date::start_repair(app.handle());
             feed_watch::start(app.handle());
             app.manage(upload_resume::Resuming::default());
             upload_resume::start(app.handle());

@@ -116,6 +116,9 @@ pub struct MediaInfo {
     pub height: u32,
     /// Frames per second (0 when unknown).
     pub fps: f64,
+    /// The container's `creation_time` tag (Unix ms): when the recorder made the file, which a
+    /// copy (unlike the file's modified time) keeps. None when it has none or it isn't a date.
+    pub created_ms: Option<i64>,
 }
 
 impl MediaInfo {
@@ -146,6 +149,8 @@ pub fn inspect(tools: &Tools, input: &Path) -> Result<MediaInfo> {
     struct Format {
         format_name: Option<String>,
         duration: Option<String>,
+        #[serde(default)]
+        tags: std::collections::HashMap<String, String>,
     }
     let mut args = os_args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]);
     args.push(input.into());
@@ -173,6 +178,10 @@ pub fn inspect(tools: &Tools, input: &Path) -> Result<MediaInfo> {
         width: video.and_then(|v| v.width).unwrap_or(0),
         height: video.and_then(|v| v.height).unwrap_or(0),
         fps: video.and_then(|v| v.avg_frame_rate.as_deref()).map_or(0.0, parse_rate),
+        created_ms: format
+            .and_then(|f| f.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case("creation_time")))
+            .and_then(|(_, v)| chrono::DateTime::parse_from_rfc3339(v.trim()).ok())
+            .map(|t| t.timestamp_millis()),
     })
 }
 

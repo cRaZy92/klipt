@@ -250,6 +250,7 @@
       }),
       on("upload-done", load),
       on("clips-moved", load),
+      on("clips-redated", load),
       on("thumbnail-changed", ({ id }) => (thumbVersion = { ...thumbVersion, [id]: Date.now() })),
       on("clips-cleaned", ({ deleted }) => {
         void loadLocal();

@@ -42,9 +42,9 @@ pub fn is_game_running(data_dir: &Path) -> bool {
 fn detect_platform(data_dir: &Path, manifests: &[AppManifest]) -> Option<Detected> {
     let Some(p) = proc_linux::find_steam_game() else {
         // Not started by Steam (Lutris, Heroic, a Steam shortcut to a non-Steam game…).
-        let (path, game) = proc_linux::find_listed_game(&discord::current())?;
-        let exe = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_string();
-        return from_listed(&game, manifests, exe);
+        let table = discord::current();
+        let (path, _) = proc_linux::find_listed_game(&table)?;
+        return listed_process(&path, manifests, data_dir, &table);
     };
     let name = manifests
         .iter()
@@ -115,6 +115,13 @@ fn identify_with(path: &str, manifests: &[AppManifest], data_dir: &Path, listed:
     }
     let game = listed.match_path(path)?;
     from_listed(game, manifests, exe)
+}
+
+/// A game the Linux scan found through Discord's list: named the same way as on Windows (manual
+/// mappings, then known names, then the list).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn listed_process(path: &str, manifests: &[AppManifest], data_dir: &Path, table: &discord::Table) -> Option<Detected> {
+    identify_with(path, manifests, data_dir, table)
 }
 
 /// A Discord-list match as a detection: the local Steam name when the game is installed through
@@ -264,6 +271,17 @@ mod tests {
         ] {
             assert_eq!(identify_with(path, &[], dir.path(), &bundled), None, "{path}");
         }
+    }
+
+    #[test]
+    fn a_listed_process_on_linux_gets_the_same_name_as_on_windows() {
+        // Found by the Linux scan (Wine, outside Steam): mappings and known names still win.
+        let dir = tempfile::tempdir().unwrap();
+        let valorant = listed_process(r"Z:\home\a\Riot\VALORANT-Win64-Shipping.exe", &[], dir.path(), &listed());
+        assert_eq!(valorant.unwrap().game_name.as_deref(), Some("Valorant"));
+        mappings::set(dir.path(), "hades.exe", "My Hades").unwrap();
+        let hades = listed_process(r"Z:\home\a\Games\Hades\x64\Hades.exe", &[], dir.path(), &listed());
+        assert_eq!(hades.unwrap().game_name.as_deref(), Some("My Hades"));
     }
 
     #[test]

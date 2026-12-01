@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.6.0 — 2026-12-01
+
+### New
+
 - Klipt recognises thousands more games, using the same game list Discord uses: Battle.net, Riot,
   Epic and other games outside Steam, and on Linux also Wine/Proton games started from Lutris,
   Heroic or as a non-Steam game in Steam. Games you named yourself keep your name.

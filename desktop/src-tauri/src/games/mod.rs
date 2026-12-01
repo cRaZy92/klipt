@@ -1,6 +1,7 @@
 //! Game detection: which game is running, for tagging clips and for "record only while a game
 //! runs". Order: Steam (env on Linux, install path on Windows), known exes, manual mappings.
 
+pub mod discord;
 pub mod known;
 pub mod mappings;
 #[cfg(target_os = "linux")]

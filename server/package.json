@@ -7,7 +7,8 @@
     "dev": "tsx watch src/main.ts",
     "build": "tsup",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bundle-detectable": "tsx scripts/bundle-detectable.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.15",

@@ -254,6 +254,40 @@
     }
   });
 
+  // Uploaded from here: take the library's copy, which knows the link and the server clip.
+  $effect(() => {
+    if (job?.status !== "done" || !data || data.clip.shareUrl === job.shareUrl) return;
+    void api.listClips({ game: null, sort: "newestFirst" }).then(
+      (clips) => {
+        const fresh = clips.find((c) => c.id === clip.id);
+        if (data && fresh) data.clip = { ...data.clip, shareUrl: fresh.shareUrl, serverClipId: fresh.serverClipId, visibility: fresh.visibility };
+      },
+      () => {},
+    );
+  });
+
+  /** Stars the clip: kept by the cleanup and, once uploaded, in your Favorites online too. */
+  async function toggleFavorite() {
+    if (!data) return;
+    const favorite = !data.clip.favorite;
+    data.clip = { ...data.clip, favorite };
+    try {
+      await api.setClipFavorite(clip.id, favorite);
+    } catch (e) {
+      if (data) data.clip = { ...data.clip, favorite: !favorite };
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await api.copyShareLink(clip.id);
+      toast("Link copied!", "success");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   /** The edit as the UI shows it now, in the shape it is saved. */
   const edit = $derived.by((): EditInput => {
     const t = savedTrim(trim, duration);
@@ -1452,6 +1486,18 @@
     </button>
     <div class="title">
       <h1 title={data?.clip.title ?? clip.title}>{data?.clip.title ?? clip.title}</h1>
+      {#if data}
+        <button
+          class="star"
+          class:on={data.clip.favorite}
+          onclick={toggleFavorite}
+          aria-pressed={data.clip.favorite}
+          aria-label={data.clip.favorite ? "Remove from favorites" : "Add to favorites"}
+          title={data.clip.favorite ? "In your favorites" : "Add to favorites"}
+        >
+          <Icon name={data.clip.favorite ? "starFilled" : "star"} size={18} />
+        </button>
+      {/if}
       <button class="game" class:unknown={!gameName} onclick={setGame} title="Set game">
         {#if gameName}<span class="game-dot" style:--hue={hueOf(gameName)}></span>{/if}
         {gameName ?? "Unknown game"}
@@ -1501,11 +1547,14 @@
         >
           <Icon name="scissors" size={16} /> New clip
         </button>
+        {#if data?.clip.shareUrl && !uploading}
+          <button class="btn" onclick={copyLink}><Icon name="link" size={16} /> Copy link</button>
+        {/if}
         <button class="btn btn-primary" onclick={onupload} disabled={busy || !kept.length} title={kept.length ? undefined : nothingKept}>
           {#if uploading}
             <span class="spinner"></span> Uploading…
           {:else}
-            <Icon name="upload" size={16} /> Upload
+            <Icon name="upload" size={16} /> {data?.clip.shareUrl ? "Reupload" : "Upload"}
           {/if}
         </button>
       {/if}
@@ -2119,6 +2168,29 @@
 
   .more {
     position: relative;
+  }
+
+  .star {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    margin-left: -0.45rem;
+    padding: 0.2rem;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color 0.15s, transform 0.15s;
+  }
+
+  .star:hover {
+    color: var(--text);
+    transform: scale(1.08);
+  }
+
+  .star.on {
+    color: #ffc53d;
   }
 
   .menu {

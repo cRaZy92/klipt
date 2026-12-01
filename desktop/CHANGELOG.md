@@ -10,6 +10,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- The editor has a star next to the clip's name to add it to your favorites, and once the clip
+  is uploaded, a Copy link button, so you don't have to go back to your clips for either. Upload
+  says Reupload when the clip is already online. Right after an upload from the editor, the ⋯
+  menu also lets you change who can see it.
+
 ### Fixed
 
 - Imported clips show when they were recorded, not when the files were copied: Klipt reads the

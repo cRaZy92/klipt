@@ -11,8 +11,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { clips } from '../db/schema.js';
+import { GAME_ALIASES, type GameAlias } from './aliases.js';
 import type { SlimGame } from './detectable.js';
-import type { Fetch, GamesStore } from './store.js';
+import { nameKey, type Fetch, type GamesStore } from './store.js';
 
 const STEAMCMD = 'https://api.steamcmd.net/v1/info/';
 const FOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,7 +35,15 @@ function discordIconUrl(g: SlimGame | undefined): string | null {
   return g?.i ? `https://cdn.discordapp.com/app-icons/${g.d}/${g.i}.png?size=64` : null;
 }
 
-export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; fetch?: Fetch; now?: () => number; waitMs?: number }) {
+export function createGameIcons(opts: {
+  dir: string;
+  games: GamesStore;
+  db: Db;
+  fetch?: Fetch;
+  now?: () => number;
+  waitMs?: number;
+  aliases?: Record<string, GameAlias>;
+}) {
   const fetchFn: Fetch = opts.fetch ?? ((url, init) => fetch(url, init));
   const now = opts.now ?? Date.now;
   let cache: Map<number, Entry> | null = null;
@@ -43,6 +52,7 @@ export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; 
   let queued = 0;
   const inFlight = new Map<number, Promise<string | null>>();
   const waitMs = opts.waitMs ?? WAIT_MS;
+  const aliases = new Map(Object.entries(opts.aliases ?? GAME_ALIASES).map(([name, a]) => [nameKey(name), a]));
 
   async function loadCache(): Promise<Map<number, Entry>> {
     if (cache) return cache;
@@ -133,7 +143,17 @@ export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; 
         if (discord) return { url: discord, temporary };
       }
     }
-    return { url: q.name ? discordIconUrl(opts.games.byName(q.name)) : null, temporary };
+    if (!q.name) return { url: null, temporary };
+    // Our own table first: it also corrects names the list's rules would match wrongly.
+    const alias = aliases.get(nameKey(q.name));
+    if (alias && 'name' in alias) return { url: discordIconUrl(opts.games.byName(alias.name)), temporary };
+    if (alias) {
+      // Our own table, so Steam may be asked about it.
+      const hash = await steamHash(alias.steam);
+      if (hash) return { url: steamIconUrl(alias.steam, hash), temporary };
+      return { url: null, temporary: temporary || hash === undefined };
+    }
+    return { url: discordIconUrl(opts.games.byName(q.name)), temporary };
   }
 
   return { iconFor };

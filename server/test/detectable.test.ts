@@ -121,6 +121,38 @@ describe('games store', () => {
     expect(store.byName('counter strike global offensive')?.d).toBe('12');
     expect(store.byName('Counter-Strike')).toBeUndefined();
   });
+
+  it('finds a name with numbers for Roman numerals or without the edition', async () => {
+    const games = [
+      { id: '20', name: 'Grand Theft Auto V Legacy', executables: [{ name: 'gta5.exe' }] },
+      { id: '21', name: 'Grand Theft Auto V Enhanced', third_party_skus: [{ distributor: 'steam', id: '3240220' }], executables: [{ name: 'gta5_enhanced.exe' }] },
+      { id: '22', name: 'Grand Theft Auto: Vice City', executables: [{ name: 'gta-vc.exe' }] },
+      { id: '23', name: 'Battlefield V', executables: [{ name: 'bfv.exe' }] },
+      { id: '24', name: 'Call of Duty: Modern Warfare 2', executables: [{ name: 'mw2.exe' }] },
+      { id: '28', name: 'Call of Duty: Modern Warfare II', executables: [{ name: 'mwii.exe' }] },
+      { id: '25', name: 'Age of Empires II: Definitive Edition', executables: [{ name: 'aoe2de.exe' }] },
+      { id: '26', name: 'Age of Empires III: Definitive Edition', executables: [{ name: 'aoe3de.exe' }] },
+      { id: '27', name: 'Grand Theft Auto V', executables: [{ name: 'nope.exe' }] },
+    ];
+    const store = createGamesStore({ dir, fetch: async () => ok([...RAW, ...games.slice(0, -1)]) });
+    await store.refresh();
+    // Either GTA V edition is the same game; the one on Steam wins.
+    expect(store.byName('Grand Theft Auto 5')?.d).toBe('21');
+    expect(store.byName('Grand Theft Auto V')?.d).toBe('21');
+    expect(store.byName('Battlefield 5')?.d).toBe('23');
+    // Exact spellings come before Roman numerals: these are two different games.
+    expect(store.byName('Call of Duty: Modern Warfare 2')?.d).toBe('24');
+    expect(store.byName('Call of Duty: Modern Warfare II')?.d).toBe('28');
+    expect(store.byName('Age of Empires II')?.d).toBe('25');
+    expect(store.byName('Age of Empires 3')?.d).toBe('26');
+    expect(store.byName('Modern Warfare II')).toBeUndefined();
+    expect(store.byName('Grand Theft Auto')).toBeUndefined();
+
+    // An exact name beats an edition-less one.
+    const exact = createGamesStore({ dir: `${dir}-exact`, fetch: async () => ok([...RAW, ...games]) });
+    await exact.refresh();
+    expect(exact.byName('Grand Theft Auto V')?.d).toBe('27');
+  });
 });
 
 describe('GET /api/games/detectable', () => {

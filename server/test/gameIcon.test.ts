@@ -64,6 +64,17 @@ describe('createGameIcons', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('uses a known alias for names the list lacks or names differently', async () => {
+    const fetch = vi.fn(async () => steamcmd(633460, CS2_ICON));
+    const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));
+    expect(await icon({ steam: null, name: 'Tannenberg' })).toBe(
+      `https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/633460/${CS2_ICON}.ico`,
+    );
+    // An alias to another list name: Valorant stands in for a real one here.
+    const aliased = iconFn(createGameIcons({ dir: `${t.dataDir}/games-a`, games, db: t.db, fetch, aliases: { 'Valorant Beta': { name: 'VALORANT' } } }));
+    expect(await aliased({ steam: null, name: 'valorant beta' })).toBe('https://cdn.discordapp.com/app-icons/11/bbbb.png?size=64');
+  });
+
   it('never asks Steam about ids that are neither in the list nor on a clip', async () => {
     const fetch = vi.fn(async () => steamcmd(999, CS2_ICON));
     const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));

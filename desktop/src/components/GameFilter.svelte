@@ -3,6 +3,7 @@
   import { menu } from "../lib/a11y";
   import { fitChips } from "../lib/chipFit";
   import { hueOf } from "../lib/format";
+  import GameIcon from "./GameIcon.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -108,7 +109,7 @@
     style:--hue={hueOf(game.name)}
     onclick={() => onselect(game.name)}
   >
-    <span class="game-dot"></span>
+    <GameIcon name={game.name} steamAppId={game.steamAppId} size="1.5rem"><span class="game-dot"></span></GameIcon>
     <span class="name">{game.name}</span>
     <span class="count">{game.count}</span>
   </button>
@@ -141,7 +142,7 @@
           <div class="items">
             {#each matches as game (game.name)}
               <button role="menuitem" style:--hue={hueOf(game.name)} onclick={() => pick(game.name)}>
-                <span class="game-dot"></span>
+                <GameIcon name={game.name} steamAppId={game.steamAppId} size="1.25rem"><span class="game-dot"></span></GameIcon>
                 <span class="name">{game.name}</span>
                 <span class="count">{game.count}</span>
               </button>
@@ -159,7 +160,7 @@
       <span class="chip all">All games{#if allCount !== undefined}<span class="count">{allCount}</span>{/if}</span>
       {#each games as game (game.name)}
         <span class="chip">
-          <span class="game-dot"></span>
+          <GameIcon name={game.name} steamAppId={game.steamAppId} size="1.5rem"><span class="game-dot"></span></GameIcon>
           <span class="name">{game.name}</span>
           <span class="count">{game.count}</span>
         </span>
@@ -217,6 +218,11 @@
       color 0.15s,
       border-color 0.15s,
       box-shadow 0.15s;
+  }
+
+  /* The round game icon sits close to the chip's edge, as the dot's padding would be too wide. */
+  .chip:has(:global(.game-icon)) {
+    padding-left: 0.3rem;
   }
 
   .chip.all {

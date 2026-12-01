@@ -1,6 +1,8 @@
 <script lang="ts">
   import { nameOf, type FeedClip } from "../lib/api";
-  import { formatDuration, hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
+  import { formatDuration, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
+  import { failedIcons, gameIconUrl } from "../lib/gameIcon";
+  import { me } from "../lib/me.svelte";
   import { openProfile, userHover } from "../lib/profiles.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -28,6 +30,19 @@
     onplay?: () => void;
     onfavorite?: () => void;
   } = $props();
+
+  // The game's icon leads the card with the owner's picture as a badge on it; without a game or
+  // an icon, the owner's picture alone.
+  const iconUrl = $derived(clip ? gameIconUrl(me.server, clip.gameName, clip.steamAppId) : null);
+  let iconFailed = $state(false);
+  $effect(() => {
+    iconFailed = !!iconUrl && failedIcons.has(iconUrl);
+  });
+
+  function iconError() {
+    if (iconUrl) failedIcons.add(iconUrl);
+    iconFailed = true;
+  }
 </script>
 
 {#if !clip}
@@ -47,11 +62,6 @@
     <button class="thumb" onclick={onplay} aria-label={`Play ${clip.title}`}>
       <img src={clip.thumbnailUrl} alt="" loading="lazy" decoding="async" />
       <span class="play"><Icon name={clip.kind === "screenshot" ? "image" : "play"} size={22} /></span>
-      {#if clip.gameName}
-        <span class="game-tag" style:--hue={hueOf(clip.gameName)}>
-          <span class="game-dot"></span>{clip.gameName}
-        </span>
-      {/if}
       <ProcessingPill state={clip.processing} />
       <span class="dur">{clip.kind === "screenshot" ? "Screenshot" : formatDuration(clip.durationMs)}</span>
     </button>
@@ -68,12 +78,22 @@
       </button>
     {/if}
     <div class="body">
+      {#snippet lead()}
+        {#if iconUrl && !iconFailed}
+          <span class="lead">
+            <img class="lead-icon" src={iconUrl} alt="" onerror={iconError} />
+            <span class="badge"><Avatar name={owner} url={clip.owner.avatarUrl} size={20} /></span>
+          </span>
+        {:else}
+          <Avatar name={owner} url={clip.owner.avatarUrl} frame={clip.owner.frame} size={32} />
+        {/if}
+      {/snippet}
       {#if ownerLink}
         <button class="avatar-link" tabindex="-1" aria-hidden="true" use:userHover={clip.owner.username} onclick={() => openProfile(clip.owner.username)}>
-          <Avatar name={owner} url={clip.owner.avatarUrl} frame={clip.owner.frame} size={32} />
+          {@render lead()}
         </button>
       {:else}
-        <Avatar name={owner} url={clip.owner.avatarUrl} frame={clip.owner.frame} size={32} />
+        {@render lead()}
       {/if}
       <div class="text">
         <div class="title" title={clip.title}>
@@ -87,6 +107,10 @@
             <button class="who who-link" use:userHover={clip.owner.username} onclick={() => openProfile(clip.owner.username)}>{owner}</button>
           {:else}
             <span class="who">{owner}</span>
+          {/if}
+          {#if clip.gameName}
+            <span aria-hidden="true">·</span>
+            <span class="game">{clip.gameName}</span>
           {/if}
           <span aria-hidden="true">·</span>
           <span title={clipWhenTitle(clip)}>{clipWhen(clip, now)}</span>
@@ -216,27 +240,6 @@
     transform: translate(-50%, -50%);
   }
 
-  .game-tag {
-    position: absolute;
-    top: 0.55rem;
-    left: 0.55rem;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    max-width: calc(100% - 3.6rem);
-    overflow: hidden;
-    padding: 0.2rem 0.55rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 999px;
-    background: rgba(12, 10, 20, 0.82);
-    color: #fff;
-    font-size: 0.74rem;
-    font-weight: 650;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .dur {
     position: absolute;
     right: 0.55rem;
@@ -323,6 +326,39 @@
 
   .line.short {
     width: 55%;
+  }
+
+  /* The game's icon with the owner's picture on its corner. */
+  .lead {
+    position: relative;
+    display: block;
+    flex: none;
+    width: 38px;
+    height: 38px;
+  }
+
+  .lead-icon {
+    display: block;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--surface-3);
+  }
+
+  .badge {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2.5px var(--surface);
+  }
+
+  .game {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .avatar-link {

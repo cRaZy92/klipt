@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GameIcon from "./GameIcon.svelte";
   import type { MyUpload, Visibility } from "../lib/api";
   import { VISIBILITY } from "../lib/visibility";
   import { menu } from "../lib/a11y";
@@ -152,7 +153,7 @@
   <div class="info">
     <h3 title={upload.title}>{upload.title}</h3>
     <p class="meta">
-      {#if upload.gameName}<span class="game-dot" style:--hue={hueOf(upload.gameName)}></span>{/if}
+      {#if upload.gameName}<GameIcon name={upload.gameName} steamAppId={upload.steamAppId} size="1rem"><span class="game-dot" style:--hue={hueOf(upload.gameName)}></span></GameIcon>{/if}
       <span class="game" class:unknown={!upload.gameName}>{upload.gameName ?? "Unknown game"}</span>
       <span aria-hidden="true">·</span>
       <span class="when" title={clipWhenTitle(upload)}>{clipWhen(upload, now)}</span>

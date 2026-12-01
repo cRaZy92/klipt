@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Klipt recognises thousands more games, using the same game list Discord uses: Battle.net, Riot,
+  Epic and other games outside Steam, and on Linux also Wine/Proton games started from Lutris,
+  Heroic or as a non-Steam game in Steam. Games you named yourself keep your name.
+- Games show their icon in the game filters and on clips; Feed cards show the game's icon with
+  the person's picture on its corner.
+
 ### Fixed
 
 ## 1.5.0 — 2026-12-01

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GameIcon from "./GameIcon.svelte";
   import { api, fileUrl, type ClipView, type Visibility } from "../lib/api";
   import { toVisibility, VISIBILITY } from "../lib/visibility";
   import { editedLength } from "../lib/cuts";
@@ -305,7 +306,7 @@
   <div class="info">
     <h3 title={clip.title}>{clip.title}</h3>
     <p class="meta">
-      {#if clip.gameName}<span class="game-dot" style:--hue={hueOf(clip.gameName)}></span>{/if}
+      {#if clip.gameName}<GameIcon name={clip.gameName} steamAppId={clip.steamAppId} size="1rem"><span class="game-dot" style:--hue={hueOf(clip.gameName)}></span></GameIcon>{/if}
       <span class="game" class:unknown={!clip.gameName}>{clip.gameName ?? "Unknown game"}</span>
       <span aria-hidden="true">·</span>
       <span class="when">{relativeDate(clip.createdAt, now)}</span>

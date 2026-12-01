@@ -61,6 +61,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const games = createGamesStore({ dir: join(deps.config.dataDir, 'games'), fetch: deps.fetch, log: (msg) => app.log.info(msg) });
   await games.load();
   app.decorate('games', games);
+  app.decorate('outgoingFetch', deps.fetch);
   const disk = new DiskGuard(deps.config.dataDir, deps.config.minFreeBytes);
   app.decorate('disk', disk);
   const hiddenClips = new HiddenClips();
@@ -135,6 +136,8 @@ declare module 'fastify' {
     hiddenClips: HiddenClips;
     /** Discord's game list (refreshed by main.ts). */
     games: GamesStore;
+    /** Set in tests to stub requests to Discord/Steam. */
+    outgoingFetch: Fetch | undefined;
     /** Present when background media work is on. */
     embedBackfill?: EmbedBackfill;
   }

@@ -15,6 +15,9 @@ const RAW = [
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 const steamcmd = (appId: number, clienticon: string) => json({ data: { [appId]: { common: { clienticon } } }, status: 'success' });
 
+const iconFn = (icons: ReturnType<typeof createGameIcons>) => async (q: { steam: number | null; name: string | null }) =>
+  (await icons.iconFor(q)).url;
+
 let t: TestApp;
 let games: GamesStore;
 let seq = 0;
@@ -39,7 +42,7 @@ afterEach(async () => {
 describe('createGameIcons', () => {
   it('gives the Steam icon and caches the lookup', async () => {
     const fetch = vi.fn(async (_u: string) => steamcmd(730, CS2_ICON));
-    const icon = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch });
+    const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));
     expect(await icon({ steam: 730, name: null })).toBe(STEAM_CS2);
     expect(await icon({ steam: 730, name: null })).toBe(STEAM_CS2);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -48,14 +51,14 @@ describe('createGameIcons', () => {
 
   it("falls back to Discord's icon when steamcmd fails or has no icon", async () => {
     for (const reply of [() => Promise.reject(new Error('down')), async () => steamcmd(730, 'not-a-hash')]) {
-      const icon = createGameIcons({ dir: `${t.dataDir}/games-${seq++}`, games, db: t.db, fetch: reply });
+      const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games-${seq++}`, games, db: t.db, fetch: reply }));
       expect(await icon({ steam: 730, name: null })).toBe('https://cdn.discordapp.com/app-icons/10/aaaa.png?size=64');
     }
   });
 
   it("finds non-Steam games by name, odd characters included", async () => {
     const fetch = vi.fn(async () => json({}));
-    const icon = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch });
+    const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));
     expect(await icon({ steam: null, name: 'Valorant' })).toBe('https://cdn.discordapp.com/app-icons/11/bbbb.png?size=64');
     expect(await icon({ steam: null, name: "Tom Clancy's Rainbow Six® Siege & Co" })).toBe('https://cdn.discordapp.com/app-icons/12/cccc.png?size=64');
     expect(fetch).not.toHaveBeenCalled();
@@ -63,7 +66,7 @@ describe('createGameIcons', () => {
 
   it('never asks Steam about ids that are neither in the list nor on a clip', async () => {
     const fetch = vi.fn(async () => steamcmd(999, CS2_ICON));
-    const icon = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch });
+    const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));
     expect(await icon({ steam: 999, name: 'Nope' })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -71,27 +74,53 @@ describe('createGameIcons', () => {
   it('asks Steam about an id that is only on a clip', async () => {
     await addClip(555, 'Indie');
     const fetch = vi.fn(async () => steamcmd(555, CS2_ICON));
-    const icon = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch });
+    const icon = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch }));
     expect(await icon({ steam: 555, name: 'Indie' })).toBe(`https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/555/${CS2_ICON}.ico`);
   });
 
   it('keeps found icons across restarts and retries missing ones after an hour', async () => {
     let now = 1_000_000;
     const fetch = vi.fn(async () => steamcmd(730, CS2_ICON));
-    const first = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch, now: () => now });
+    const first = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch, now: () => now }));
     await first({ steam: 730, name: null });
-    const second = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch, now: () => now });
+    const second = iconFn(createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch, now: () => now }));
     expect(await second({ steam: 730, name: null })).toBe(STEAM_CS2);
     expect(fetch).toHaveBeenCalledTimes(1);
 
     const down = vi.fn(async () => Promise.reject(new Error('down')));
-    const third = createGameIcons({ dir: `${t.dataDir}/games-x`, games, db: t.db, fetch: down, now: () => now });
+    const third = iconFn(createGameIcons({ dir: `${t.dataDir}/games-x`, games, db: t.db, fetch: down, now: () => now }));
     await third({ steam: 730, name: null });
     await third({ steam: 730, name: null });
     expect(down).toHaveBeenCalledTimes(1);
     now += 61 * 60 * 1000;
     await third({ steam: 730, name: null });
     expect(down).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('slow Steam lookups', () => {
+  it('share one lookup between concurrent requests for the same game', async () => {
+    const fetch = vi.fn(async () => steamcmd(730, CS2_ICON));
+    const icons = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch });
+    const [a, b] = await Promise.all([icons.iconFor({ steam: 730, name: null }), icons.iconFor({ steam: 730, name: null })]);
+    expect(a.url).toBe(STEAM_CS2);
+    expect(b.url).toBe(STEAM_CS2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("answer with Discord's icon for now instead of waiting, and fill the cache later", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetch = vi.fn(async () => {
+      await gate;
+      return steamcmd(730, CS2_ICON);
+    });
+    const icons = createGameIcons({ dir: `${t.dataDir}/games`, games, db: t.db, fetch, waitMs: 20 });
+    const first = await icons.iconFor({ steam: 730, name: null });
+    expect(first).toEqual({ url: 'https://cdn.discordapp.com/app-icons/10/aaaa.png?size=64', temporary: true });
+    release();
+    await vi.waitFor(async () => expect((await icons.iconFor({ steam: 730, name: null })).url).toBe(STEAM_CS2));
+    expect((await icons.iconFor({ steam: 730, name: null })).temporary).toBe(false);
   });
 });
 

@@ -23,8 +23,11 @@ export async function gameRoutes(app: FastifyInstance): Promise<void> {
     const q = req.query as { steam?: unknown; name?: unknown };
     const steam = typeof q.steam === 'string' ? parseAppId(q.steam) : null;
     const name = typeof q.name === 'string' && q.name.trim() && q.name.length <= 200 ? q.name.trim() : null;
-    const url = steam !== null || name ? await icons({ steam, name }) : null;
-    if (!url) return reply.code(404).header('cache-control', 'public, max-age=600').send();
-    return reply.header('cache-control', 'public, max-age=86400').redirect(url, 302);
+    const { url, temporary } = steam !== null || name ? await icons.iconFor({ steam, name }) : { url: null, temporary: false };
+    // A stand-in while Steam's icon is being looked up: ask again soon.
+    const maxAge = temporary ? 60 : url ? 86400 : 600;
+    reply.header('cache-control', `public, max-age=${maxAge}`);
+    if (!url) return reply.code(404).send();
+    return reply.redirect(url, 302);
   });
 }

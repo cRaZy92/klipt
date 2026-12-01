@@ -19,6 +19,10 @@ const FOUND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MISSING_TTL_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 8000;
 const CACHE_FILE = 'steam-icons.json';
+/** How long a request waits for a Steam lookup before answering with Discord's icon for now. */
+const WAIT_MS = 1500;
+/** Lookups waiting beyond this many aren't started; they're retried on a later request. */
+const MAX_QUEUED = 50;
 
 type Entry = { hash: string | null; expires: number };
 
@@ -30,12 +34,15 @@ function discordIconUrl(g: SlimGame | undefined): string | null {
   return g?.i ? `https://cdn.discordapp.com/app-icons/${g.d}/${g.i}.png?size=64` : null;
 }
 
-export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; fetch?: Fetch; now?: () => number }) {
+export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; fetch?: Fetch; now?: () => number; waitMs?: number }) {
   const fetchFn: Fetch = opts.fetch ?? ((url, init) => fetch(url, init));
   const now = opts.now ?? Date.now;
   let cache: Map<number, Entry> | null = null;
   // One steamcmd.net request at a time.
   let queue: Promise<unknown> = Promise.resolve();
+  let queued = 0;
+  const inFlight = new Map<number, Promise<string | null>>();
+  const waitMs = opts.waitMs ?? WAIT_MS;
 
   async function loadCache(): Promise<Map<number, Entry>> {
     if (cache) return cache;
@@ -71,16 +78,38 @@ export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; 
     }
   }
 
-  async function steamHash(appId: number): Promise<string | null> {
+  /** The cached hash; `undefined` while not known yet (a lookup may be under way). */
+  async function steamHash(appId: number): Promise<string | null | undefined> {
     const map = await loadCache();
     const hit = map.get(appId);
     if (hit && hit.expires > now()) return hit.hash;
-    const run = queue.then(() => lookup(appId));
-    queue = run.catch(() => null);
-    const hash = await run;
-    map.set(appId, { hash, expires: now() + (hash ? FOUND_TTL_MS : MISSING_TTL_MS) });
-    if (hash) await saveCache(map).catch(() => {});
-    return hash;
+    let run = inFlight.get(appId);
+    if (!run) {
+      if (queued >= MAX_QUEUED) return undefined;
+      queued++;
+      run = queue
+        .then(() => lookup(appId))
+        .then(async (hash) => {
+          map.set(appId, { hash, expires: now() + (hash ? FOUND_TTL_MS : MISSING_TTL_MS) });
+          if (hash) await saveCache(map).catch(() => {});
+          return hash;
+        })
+        .finally(() => {
+          queued--;
+          inFlight.delete(appId);
+        });
+      inFlight.set(appId, run);
+      queue = run.catch(() => null);
+    }
+    // Don't hold the picture up (and the browser's connections to this server) behind a slow
+    // steamcmd.net: answer now and let the lookup fill the cache for the next request.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)));
+    try {
+      return await Promise.race([run, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function onAClip(appId: number): Promise<boolean> {
@@ -88,17 +117,24 @@ export function createGameIcons(opts: { dir: string; games: GamesStore; db: Db; 
     return rows.length > 0;
   }
 
-  /** The icon's URL, or null when the game has none (the client shows its coloured dot). */
-  return async function iconUrl(q: { steam: number | null; name: string | null }): Promise<string | null> {
+  /**
+   * The icon's URL, or null when the game has none (the client shows its coloured dot).
+   * `temporary`: the Steam icon isn't known yet, so this answer shouldn't be cached for long.
+   */
+  async function iconFor(q: { steam: number | null; name: string | null }): Promise<{ url: string | null; temporary: boolean }> {
+    let temporary = false;
     if (q.steam !== null) {
       const listed = opts.games.bySteamId(q.steam);
       if (listed || (await onAClip(q.steam))) {
         const hash = await steamHash(q.steam);
-        if (hash) return steamIconUrl(q.steam, hash);
+        if (hash) return { url: steamIconUrl(q.steam, hash), temporary: false };
+        temporary = hash === undefined;
         const discord = discordIconUrl(listed);
-        if (discord) return discord;
+        if (discord) return { url: discord, temporary };
       }
     }
-    return q.name ? discordIconUrl(opts.games.byName(q.name)) : null;
-  };
+    return { url: q.name ? discordIconUrl(opts.games.byName(q.name)) : null, temporary };
+  }
+
+  return { iconFor };
 }

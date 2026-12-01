@@ -72,9 +72,12 @@ export function formatGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-/** Our redirect to the game's Steam header art (the real URL needs a lookup: see steamArt.ts). */
-export function steamHeader(appId: number): string {
-  return `/steam-art/${appId}`;
+/** A game's round icon: our redirect to Steam's or Discord's (games/icons.ts). Same query as the app's. */
+export function gameIconPath(g: { gameName: string; steamAppId: number | null }): string {
+  const q = new URLSearchParams();
+  if (g.steamAppId !== null) q.set('steam', String(g.steamAppId));
+  q.set('name', g.gameName);
+  return `/game-icon?${q}`;
 }
 
 /** "1 view", "12 views". */
@@ -131,7 +134,16 @@ export function ClipCard(props: { item: ClipWithOwner }): JSX.Element {
       </div>
       <div class="card-body">
         <a class="person-link card-avatar" href={profile} tabindex="-1" aria-hidden="true">
-          <AvatarOf who={owner} />
+          {clip.gameName ? (
+            <span class="card-lead">
+              <img class="lead-icon" src={e(gameIconPath({ gameName: clip.gameName, steamAppId: clip.steamAppId }))} alt="" loading="lazy" />
+              <span class="lead-badge">
+                <AvatarOf who={owner} />
+              </span>
+            </span>
+          ) : (
+            <AvatarOf who={owner} />
+          )}
         </a>
         <div class="card-text">
           <a class="card-title card-link" href={`/c/${clip.id}`}>{e(clip.title)}</a>
@@ -192,7 +204,7 @@ export function GameFilter(props: { games: GameCount[]; active?: string; basePat
           href={e(href(props.basePath, { game: g.gameName, q: props.search }))}
           title={e(g.gameName)}
         >
-          {g.steamAppId ? <img class="chip-art" src={steamHeader(g.steamAppId)} alt="" loading="lazy" /> : ''}
+          <img class="chip-icon" src={e(gameIconPath(g))} alt="" loading="lazy" />
           <span class="chip-name">{e(g.gameName)}</span>
           <span class="chip-count">{String(g.count)}</span>
         </a>

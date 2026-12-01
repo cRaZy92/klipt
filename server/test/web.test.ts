@@ -105,7 +105,7 @@ describe('web pages', () => {
     const res = await get('/?game=Valorant', a.cookie);
     expect(res.body).toContain('Val One');
     expect(res.body).not.toContain('Cs One');
-    expect(res.body).toContain('src="/steam-art/730"');
+    expect(res.body).toContain('src="/game-icon?steam=730&amp;name=CS2"');
   });
 
   it('escapes user strings', async () => {

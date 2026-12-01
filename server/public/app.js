@@ -557,13 +557,14 @@
     fetch(img.dataset.viewUrl, { method: 'POST', credentials: 'same-origin' }).catch(function () {});
   });
 
-  // Game chips: drop the art when Steam has none, so the chip shows just its name.
+  // Game icons and pictures that fail: drop them, so the chip shows just its name and the card
+  // shows the owner's picture alone.
   // Errors don't bubble, hence the capture listener; the sweep catches any that failed before this ran.
   function dropBrokenArt(img) {
-    if (img.matches && img.matches('img.chip-art, img.avatar-img')) img.remove();
+    if (img.matches && img.matches('img.chip-icon, img.lead-icon, img.avatar-img')) img.remove();
   }
   document.addEventListener('error', function (ev) { dropBrokenArt(ev.target); }, true);
-  document.querySelectorAll('img.chip-art, img.avatar-img').forEach(function (img) {
+  document.querySelectorAll('img.chip-icon, img.lead-icon, img.avatar-img').forEach(function (img) {
     if (img.complete && img.naturalWidth === 0) dropBrokenArt(img);
   });
 

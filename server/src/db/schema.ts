@@ -190,6 +190,7 @@ export const clips = pgTable(
     index('clips_created_idx').on(t.createdAt.desc(), t.id.desc()),
     index('clips_user_idx').on(t.userId, t.createdAt.desc()),
     index('clips_game_idx').on(t.gameName),
+    index('clips_steam_app_idx').on(t.steamAppId),
     index('clips_transcode_idx').on(t.transcodeState),
   ],
 );

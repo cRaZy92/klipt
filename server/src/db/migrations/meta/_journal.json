@@ -148,6 +148,13 @@
       "when": 1796083423054,
       "tag": "0020_clip_recorded_at",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796127024166,
+      "tag": "0021_clips_steam_app_idx",
+      "breakpoints": true
     }
   ]
 }

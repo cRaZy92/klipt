@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
 import { clips } from '../src/db/schema.js';
 import { createGameIcons } from '../src/games/icons.js';
 import { createGamesStore, type GamesStore } from '../src/games/store.js';
@@ -108,5 +109,12 @@ describe('GET /game-icon', () => {
     expect(encoded.statusCode).toBe(302);
     expect((await t.app.inject({ method: 'GET', url: '/game-icon?steam=abc&name=Nope' })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: '/game-icon' })).statusCode).toBe(404);
+  });
+});
+
+describe('clips.steam_app_id', () => {
+  it('is indexed, as the public /game-icon looks clips up by it', async () => {
+    const res = await t.db.execute(sql`select indexname from pg_indexes where tablename = 'clips' and indexdef like '%steam_app_id%'`);
+    expect((res as unknown as { rows: unknown[] }).rows.length).toBe(1);
   });
 });

@@ -1,0 +1,1 @@
+CREATE INDEX "clips_steam_app_idx" ON "clips" USING btree ("steam_app_id");

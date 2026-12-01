@@ -20,13 +20,13 @@ Discord publishes the exe → game list its own game detection uses
 - The list stays fresh without app releases: the server pulls it, the app asks the server.
 - Game chips (app: My clips, Feed, Profile; website: same chips) show a round game icon:
   Steam app icon first, Discord icon as fallback, today's coloured dot when there's neither.
+- Clip cards show the game icon too (owner picked demo option J, 2026-12-01): see "Clip cards".
 
 ## Non-goals
 
 - Big game art (headers/covers). Nothing uses it today and no option looked good (owner,
   2026-12-01). The website's 54×26 header strip on chips is replaced by the round icon.
 - Native Linux games outside Steam (Discord lists only 8 Linux exes): manual mappings stay the way.
-- Icons on clip cards (shown in the demo, not chosen).
 
 ## Anti-goals
 
@@ -122,6 +122,18 @@ for "game running") — only the new step 4.
   "+N more" menu rows.
 - App: GameFilter.svelte (all three screens use it). Website: components.tsx chip, replacing
   `chip-art`.
+
+### Clip cards
+
+- **Feed cards** (app `FeedCard.svelte`, used by Feed and Profile) and **website cards**
+  (`components.tsx` `ClipCard`), owner's choice J: the game tag on the thumbnail goes away; the
+  avatar spot becomes a 38px round game icon with the owner's avatar as a 20px round badge on its
+  bottom-right corner (2.5px ring in the card background; no avatar frame at that size). The meta
+  line reads `<owner> · <game>`. Clicking the icon/badge opens the owner's profile, as the avatar
+  does today; the hover card stays on the owner's name and badge. A clip with no game, or whose
+  icon fails to load, shows today's 32px avatar alone.
+- **My clips cards** (`ClipCard.svelte`, `OnlineClipCard.svelte`, no avatar — your own clips):
+  the coloured dot before the game name becomes a 1rem round game icon; dot on load error.
 
 ## Constraints
 

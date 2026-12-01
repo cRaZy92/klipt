@@ -100,6 +100,11 @@ fn load_from(data_dir: &Path) -> (Table, String) {
     }
 }
 
+#[cfg(test)]
+pub fn bundled_for_test() -> Table {
+    bundled()
+}
+
 static TABLE: RwLock<Option<(Arc<Table>, String)>> = RwLock::new(None);
 
 fn install(table: Table, version: String) {

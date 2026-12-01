@@ -64,6 +64,30 @@ const IDLE_APP_IDS: &[u32] = &[
     228980,  // Steamworks Common Redistributables (installers Steam runs before a game)
     1905180, // OBS Studio
     3301060, // Desktop Mate
+    // Tools, editors and desktop companions from Discord's game list: open for hours, not games.
+    280680,  // Krita
+    431730,  // Aseprite
+    2113850, // Spirit City: Lofi Sessions
+    1477830, // HudSight (crosshair overlay)
+    1749630, // Chill Corner
+    2276930, // Chillquarium
+    3213850, // gogh: Focus with Your Avatar
+    1980920, // DPET: Desktop Pet Engine
+    2989820, // Pocket Waifu: Desktop Pet
+    1284820, // Desktop Kanojo
+    2264090, // Desktop Garage Kit
+    2852770, // Placid Plastic Desktop
+    682130,  // Discord Bot Maker
+    223850,  // 3DMark
+    363890,  // RPG Maker MV
+    1096900, // RPG Maker MZ
+    220700,  // RPG Maker VX Ace
+    224280,  // RPG Maker VX Ace Lite
+    235900,  // RPG Maker XP
+    362870,  // RPG Maker 2003
+    1670460, // GameMaker
+    495480,  // Visual Novel Maker
+    857320,  // SRPG Studio
 ];
 
 pub fn is_idle_app(app_id: u32) -> bool {

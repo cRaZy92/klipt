@@ -254,6 +254,19 @@ mod tests {
     }
 
     #[test]
+    fn creative_and_background_tools_from_the_list_are_not_games() {
+        // Discord lists these, but they run all day next to (or instead of) a game.
+        let dir = tempfile::tempdir().unwrap();
+        let bundled = discord::bundled_for_test();
+        for path in [
+            r"C:\Program Files\Krita (x64)\bin\krita.exe",
+            r"C:\Tools\Aseprite\aseprite.exe",
+        ] {
+            assert_eq!(identify_with(path, &[], dir.path(), &bundled), None, "{path}");
+        }
+    }
+
+    #[test]
     fn detected_serializes_camel_case() {
         let json = serde_json::to_value(Detected { game_name: Some("A".into()), steam_app_id: Some(1), exe: None })
             .unwrap();

@@ -12,6 +12,12 @@ const TIMEOUT_MS = 60_000;
 const LIST_FILE = 'detectable.json';
 const META_FILE = 'detectable.meta.json';
 
+/** A name for lookups: letters and digits only, so "Counter-Strike:Global Offensive" (as some
+ * clips were tagged) finds "Counter-Strike: Global Offensive". */
+export function nameKey(name: string): string {
+  return name.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 interface Meta {
@@ -27,7 +33,7 @@ export interface GamesStore {
   refresh(): Promise<void>;
   current(): { version: string; gzip: Buffer; games: SlimGame[] } | null;
   bySteamId(id: number): SlimGame | undefined;
-  /** Case-insensitive exact name. */
+  /** The name ignoring case, spaces and punctuation. */
   byName(name: string): SlimGame | undefined;
 }
 
@@ -46,8 +52,8 @@ export function createGamesStore(opts: { dir: string; fetch?: Fetch; log?: (msg:
     names = new Map();
     for (const g of games) {
       if (g.s !== null && !steam.has(g.s)) steam.set(g.s, g);
-      const key = g.n.toLowerCase();
-      if (!names.has(key)) names.set(key, g);
+      const key = nameKey(g.n);
+      if (key && !names.has(key)) names.set(key, g);
     }
   }
 
@@ -111,6 +117,6 @@ export function createGamesStore(opts: { dir: string; fetch?: Fetch; log?: (msg:
 
     current: () => state,
     bySteamId: (id) => steam.get(id),
-    byName: (name) => names.get(name.toLowerCase()),
+    byName: (name) => names.get(nameKey(name)),
   };
 }

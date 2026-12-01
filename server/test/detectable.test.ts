@@ -113,6 +113,14 @@ describe('games store', () => {
     expect(store.byName('valorant')?.d).toBe('11');
     expect(store.byName('nope')).toBeUndefined();
   });
+
+  it('finds a name written with different spaces or punctuation', async () => {
+    const store = createGamesStore({ dir, fetch: async () => ok([...RAW, { id: '12', name: 'Counter-Strike: Global Offensive', executables: [{ name: 'csgo.exe' }] }]) });
+    await store.refresh();
+    expect(store.byName('Counter-Strike:Global Offensive')?.d).toBe('12');
+    expect(store.byName('counter strike global offensive')?.d).toBe('12');
+    expect(store.byName('Counter-Strike')).toBeUndefined();
+  });
 });
 
 describe('GET /api/games/detectable', () => {

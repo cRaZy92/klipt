@@ -15,6 +15,8 @@ import { registerLegacyVisibility } from './compat/legacyVisibility.js';
 import { referralRoutes } from './referrals/routes.js';
 import { achievementRoutes } from './achievements/routes.js';
 import { webRoutes } from './web/routes.js';
+import { gameRoutes } from './games/routes.js';
+import { createGamesStore, type Fetch, type GamesStore } from './games/store.js';
 import { join } from 'node:path';
 import { Transcoder } from './clips/transcoder.js';
 import { EMBED_THREADS, EmbedBackfill } from './clips/embed.js';
@@ -30,6 +32,8 @@ export interface AppDeps {
   logger?: boolean;
   /** Where log lines go when `logger` is on (stdout by default; tests capture them). */
   logStream?: { write(line: string): void };
+  /** Outgoing requests to Discord/Steam (tests stub it). */
+  fetch?: Fetch;
 }
 
 /**
@@ -54,6 +58,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.decorate('config', deps.config);
   app.decorate('db', deps.db);
+  const games = createGamesStore({ dir: join(deps.config.dataDir, 'games'), fetch: deps.fetch, log: (msg) => app.log.info(msg) });
+  await games.load();
+  app.decorate('games', games);
   const disk = new DiskGuard(deps.config.dataDir, deps.config.minFreeBytes);
   app.decorate('disk', disk);
   const hiddenClips = new HiddenClips();
@@ -112,6 +119,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await referralRoutes(app);
   await achievementRoutes(app);
   await albumRoutes(app);
+  await gameRoutes(app);
   await webRoutes(app);
 
   return app;
@@ -125,6 +133,8 @@ declare module 'fastify' {
     disk: DiskGuard;
     /** Clips an admin hid, whose media isn't served. */
     hiddenClips: HiddenClips;
+    /** Discord's game list (refreshed by main.ts). */
+    games: GamesStore;
     /** Present when background media work is on. */
     embedBackfill?: EmbedBackfill;
   }

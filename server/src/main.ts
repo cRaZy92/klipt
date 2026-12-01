@@ -45,10 +45,14 @@ async function main(): Promise<void> {
   };
   await cleanup();
   const timer = setInterval(cleanup, HOUR_MS);
+  // Discord's game list for the desktop app's game detection: now, then every 6 h.
+  void app.games.refresh();
+  const gamesTimer = setInterval(() => void app.games.refresh(), 6 * HOUR_MS);
 
   const shutdown = (signal: string) => {
     console.log(`${signal} received, shutting down`);
     clearInterval(timer);
+    clearInterval(gamesTimer);
     app.close().then(
       () => process.exit(0),
       (err) => {

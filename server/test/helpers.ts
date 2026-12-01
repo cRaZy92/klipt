@@ -20,7 +20,7 @@ export interface TestApp {
 }
 
 export async function makeTestApp(
-  opts: { maxUploadMb?: number; minFreeMb?: number; bigUploadMb?: number; logStream?: { write(line: string): void }; transcode?: boolean } = {},
+  opts: { maxUploadMb?: number; minFreeMb?: number; bigUploadMb?: number; logStream?: { write(line: string): void }; transcode?: boolean; fetch?: (url: string, init?: RequestInit) => Promise<Response> } = {},
 ): Promise<TestApp> {
   const dataDir = await mkdtemp(join(tmpdir(), 'klipt-test-'));
   const env: Record<string, string> = {
@@ -36,7 +36,7 @@ export async function makeTestApp(
   if (opts.bigUploadMb !== undefined) env.BIG_UPLOAD_MB = String(opts.bigUploadMb);
   const config = loadConfig(env);
   const db = await createTestDb();
-  const app = await buildApp({ config, db, logger: !!opts.logStream, logStream: opts.logStream });
+  const app = await buildApp({ config, db, logger: !!opts.logStream, logStream: opts.logStream, fetch: opts.fetch });
   return {
     app,
     db,

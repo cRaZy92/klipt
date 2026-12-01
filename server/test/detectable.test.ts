@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { slimDetectable, versionOf } from '../src/games/detectable.js';
+import { createGamesStore } from '../src/games/store.js';
+import { makeTestApp, type TestApp } from './helpers.js';
 
 describe('slimDetectable', () => {
   it('keeps exe patterns, lower-cased with / separators, drops launchers and > patterns', () => {
@@ -43,5 +49,96 @@ describe('versionOf', () => {
     expect(versionOf('[1]')).toBe(versionOf('[1]'));
     expect(versionOf('[1]')).not.toBe(versionOf('[2]'));
     expect(versionOf('[1]')).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe('games store', () => {
+  const RAW = [
+    { id: '10', name: 'Counter-Strike 2', icon_hash: 'aa', third_party_skus: [{ distributor: 'steam', id: '730' }], executables: [{ name: 'win64/cs2.exe' }] },
+    { id: '11', name: 'VALORANT', icon_hash: 'bb', third_party_skus: [], executables: [{ name: 'valorant.exe' }] },
+  ];
+  const ok = (body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', ...headers } });
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'klipt-games-'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('pulls the list, writes it, and a restarted store loads the same version', async () => {
+    const store = createGamesStore({ dir, fetch: async () => ok(RAW, { etag: 'W/"e1"' }) });
+    await store.refresh();
+    const v = store.current()?.version;
+    expect(v).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.parse(gunzipSync(store.current()!.gzip).toString())).toHaveLength(2);
+    const again = createGamesStore({ dir, fetch: async () => Promise.reject(new Error('offline')) });
+    await again.load();
+    expect(again.current()?.version).toBe(v);
+  });
+
+  it('asks Discord with the stored etag and keeps the list on 304', async () => {
+    const fetch = vi.fn(async (_u: string, _i?: RequestInit) => ok(RAW, { etag: 'W/"e1"', 'last-modified': 'Tue, 01 Dec 2026 10:03:38 GMT' }));
+    const store = createGamesStore({ dir, fetch });
+    await store.refresh();
+    const v = store.current()?.version;
+    fetch.mockImplementationOnce(async () => new Response(null, { status: 304 }));
+    await store.refresh();
+    const headers = new Headers(fetch.mock.calls[1]?.[1]?.headers);
+    expect(headers.get('if-none-match')).toBe('W/"e1"');
+    expect(headers.get('if-modified-since')).toBe('Tue, 01 Dec 2026 10:03:38 GMT');
+    expect(fetch.mock.calls[1]?.[0]).toBe('https://discord.com/api/v9/applications/detectable');
+    expect(store.current()?.version).toBe(v);
+  });
+
+  it('keeps the list on errors and on a reply that is not a list', async () => {
+    const replies = [new Response('busy', { status: 500 }), ok({ message: 'rate limited' }), null];
+    const store = createGamesStore({ dir, fetch: async () => ok(RAW) });
+    await store.refresh();
+    const v = store.current()?.version;
+    for (const r of replies) {
+      const s = createGamesStore({ dir, fetch: async () => (r ? r : Promise.reject(new Error('offline'))) });
+      await s.load();
+      await s.refresh();
+      expect(s.current()?.version).toBe(v);
+    }
+  });
+
+  it('finds games by Steam id and by name ignoring case', async () => {
+    const store = createGamesStore({ dir, fetch: async () => ok(RAW) });
+    await store.refresh();
+    expect(store.bySteamId(730)?.n).toBe('Counter-Strike 2');
+    expect(store.byName('counter-strike 2')?.d).toBe('10');
+    expect(store.byName('valorant')?.d).toBe('11');
+    expect(store.byName('nope')).toBeUndefined();
+  });
+});
+
+describe('GET /api/games/detectable', () => {
+  let t: TestApp;
+  afterEach(async () => {
+    await t.close();
+  });
+
+  it('is 503 before there is a list', async () => {
+    t = await makeTestApp({ fetch: async () => Promise.reject(new Error('offline')) });
+    expect((await t.app.inject({ method: 'GET', url: '/api/games/detectable' })).statusCode).toBe(503);
+  });
+
+  it('serves the gzip list with an etag, and 304 for the same version', async () => {
+    t = await makeTestApp({
+      fetch: async () =>
+        new Response(JSON.stringify([{ id: '1', name: 'A', third_party_skus: [], executables: [{ name: 'a.exe' }] }]), { status: 200 }),
+    });
+    await t.app.games.refresh();
+    const res = await t.app.inject({ method: 'GET', url: '/api/games/detectable' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-encoding']).toBe('gzip');
+    const etag = res.headers.etag as string;
+    expect(etag).toBe(`"${t.app.games.current()!.version}"`);
+    expect(JSON.parse(gunzipSync(res.rawPayload).toString())).toEqual([{ n: 'A', d: '1', i: null, s: null, x: ['a.exe'] }]);
+    const again = await t.app.inject({ method: 'GET', url: '/api/games/detectable', headers: { 'if-none-match': etag } });
+    expect(again.statusCode).toBe(304);
   });
 });

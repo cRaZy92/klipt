@@ -7,7 +7,7 @@ import type { Clip, Visibility } from '@klipt/shared';
 import { clips, uploads } from '../db/schema.js';
 import fastifyStatic from '@fastify/static';
 import { requireUser } from '../auth/plugin.js';
-import { isUploadComplete, removeTusFiles, removeUpload, tusFilePath } from '../uploads/tus.js';
+import { isUploadComplete, removeTusData, removeUpload, tusFilePath } from '../uploads/tus.js';
 import { assertPlayable, makeThumbnail, MediaError, probeImage, probeVideo, remuxFaststart, toPng } from './media.js';
 import { newClipId } from './ids.js';
 import { toUserRef } from '../users/ref.js';
@@ -596,7 +596,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
       throw err;
     }
     // The clip is committed; tus file removal is best-effort (stale cleanup will catch leftovers).
-    await removeTusFiles(config.dataDir, upload.id).catch((e) => req.log.error(e, 'upload cleanup failed'));
+    // The sidecar stays with the tombstone, so a resumed HEAD can say the upload is complete.
+    await removeTusData(config.dataDir, upload.id).catch((e) => req.log.error(e, 'upload cleanup failed'));
     if (target) {
       // A compression of the old video is pointless now (its result wouldn't be saved anyway).
       app.transcoder.cancel(id);

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -43,7 +43,8 @@ describe('uploads and finalize', () => {
     expect(clip.videoUrl).toBe(`http://localhost/media/${clip.id}.mp4`);
     expect(existsSync(join(t.dataDir, 'clips', `${clip.id}.mp4`))).toBe(true);
     expect(existsSync(join(t.dataDir, 'clips', `${clip.id}.jpg`))).toBe(true);
-    expect(await tusFiles()).toEqual([]);
+    // Only the sidecar stays (with the tombstone): it holds the size a resumed HEAD answers with.
+    expect(await tusFiles()).toEqual([`${uploadId}.json`]);
     expect(await t.db.select({ id: uploads.id, clipId: uploads.clipId }).from(uploads)).toEqual([{ id: uploadId, clipId: clip.id }]);
   });
 
@@ -145,15 +146,74 @@ describe('uploads and finalize', () => {
     expect((await finalize(uploadId)).statusCode).toBe(404);
   });
 
-  it('removes finalized tombstones after the max age', async () => {
+  it('removes finalized tombstones (and their sidecars) after 30 days', async () => {
     const { uploadId } = await tusUpload(t.app, token, fixture);
     expect((await finalize(uploadId)).statusCode).toBe(201);
     const now = Date.now();
-    expect(await cleanupStaleUploads(t.db, t.dataDir, new Date(now + 3600_000))).toBe(0);
+    const days = (n: number) => new Date(now + n * 24 * 3600_000);
+    expect(await cleanupStaleUploads(t.db, t.dataDir, days(29))).toBe(0);
     expect(await t.db.select().from(uploads)).toHaveLength(1);
-    expect(await cleanupStaleUploads(t.db, t.dataDir, new Date(now + 25 * 3600_000))).toBe(1);
+    expect((await finalize(uploadId)).statusCode).toBe(200);
+    expect(await cleanupStaleUploads(t.db, t.dataDir, days(31))).toBe(1);
     expect(await t.db.select().from(uploads)).toHaveLength(0);
+    expect(await tusFiles()).toEqual([]);
     expect((await finalize(uploadId)).statusCode).toBe(404);
+  });
+
+  it('HEAD on a finalized upload says it is complete, so a resuming app finalizes instead of uploading again', async () => {
+    // The app finalized, then was closed before it saved the clip; on its next start it resumes.
+    const { uploadId, location } = await tusUpload(t.app, token, fixture);
+    const first = await finalize(uploadId);
+    expect(first.statusCode).toBe(201);
+    const url = `${await listenOrigin(t.app)}${new URL(location).pathname}`;
+    const head = (bearer: string) =>
+      fetch(url, { method: 'HEAD', headers: { authorization: `Bearer ${bearer}`, 'tus-resumable': '1.0.0' } });
+    const res = await head(token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('upload-offset')).toBe(String(fixture.length));
+    expect(res.headers.get('upload-length')).toBe(String(fixture.length));
+    expect(res.headers.get('tus-resumable')).toBe('1.0.0');
+    // …and its finalize gets the clip the upload already became: no second clip.
+    const again = await finalize(uploadId);
+    expect(again.statusCode).toBe(200);
+    expect(again.json().id).toBe(first.json().id);
+    const [{ n }] = await t.db.select({ n: count() }).from(clips);
+    expect(n).toBe(1);
+    // Still hidden from everyone else, and a PATCH can't add to it.
+    const bob = await createUser(t.db, { username: 'bob' });
+    const b = await sessionFor(t.db, bob.id, 'desktop');
+    expect((await head(b.token)).status).toBe(404);
+    const patch = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'tus-resumable': '1.0.0',
+        'content-type': 'application/offset+octet-stream',
+        'upload-offset': String(fixture.length),
+      },
+      body: new Uint8Array([1]),
+    });
+    expect(patch.status).toBe(404);
+  });
+
+  it('HEAD on a finalized upload whose clip was deleted is 404; the cleanup takes its sidecar later', async () => {
+    const { uploadId, location } = await tusUpload(t.app, token, fixture);
+    const first = await finalize(uploadId);
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${first.json().id}`, headers });
+    const res = await fetch(`${await listenOrigin(t.app)}${new URL(location).pathname}`, {
+      method: 'HEAD',
+      headers: { authorization: `Bearer ${token}`, 'tus-resumable': '1.0.0' },
+    });
+    expect(res.status).toBe(404);
+    // The orphaned sidecar goes once it's older than the max age; an unfinished upload's files
+    // (it has a row) stay.
+    const { uploadId: open } = await tusUpload(t.app, token, fixture, { chunkSize: 1000, stopAfterChunks: 1 });
+    expect(await cleanupStaleUploads(t.db, t.dataDir, new Date())).toBe(0);
+    expect(await tusFiles()).toContain(`${uploadId}.json`);
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600_000);
+    await utimes(join(t.dataDir, 'tus', `${uploadId}.json`), twoDaysAgo, twoDaysAgo);
+    expect(await cleanupStaleUploads(t.db, t.dataDir, new Date())).toBe(0);
+    expect((await tusFiles()).sort()).toEqual([open, `${open}.json`].sort());
   });
 
   it('rejects unauthenticated uploads with 401', async () => {

@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FileStore } from '@tus/file-store';
 import { Server } from '@tus/server';
@@ -13,6 +13,12 @@ import type { DiskGuard } from '../disk.js';
 
 const UPLOAD_PATH = '/api/uploads';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long a finalized upload's tombstone is kept. An app that finalized but was closed before it
+ * saved the clip (a long clip waits up to 30 min for its share link first) resumes the upload on
+ * its next start, maybe days later: the tombstone must still be there, or it uploads a duplicate.
+ */
+const TOMBSTONE_MAX_AGE_MS = 30 * DAY_MS;
 const DISK_FULL = { status_code: 507, body: 'The server is low on disk space\n' };
 
 const tusDir = (dataDir: string) => join(dataDir, 'tus');
@@ -24,6 +30,24 @@ type RawWithUser = IncomingMessage & { klipUser?: AuthUser | null };
 export async function removeTusFiles(dataDir: string, id: string): Promise<void> {
   const base = tusFilePath(dataDir, id);
   await Promise.all([rm(base, { force: true }), rm(`${base}.json`, { force: true })]);
+}
+
+/**
+ * Deletes a finalized upload's data file but keeps its small `.json` sidecar, which holds the
+ * upload's size: a HEAD on the tombstone answers with it (see [`finishedUploadSize`]).
+ */
+export async function removeTusData(dataDir: string, id: string): Promise<void> {
+  await rm(tusFilePath(dataDir, id), { force: true });
+}
+
+/** The size declared at creation, from the upload's sidecar (null when it's gone or unreadable). */
+async function declaredSize(dataDir: string, id: string): Promise<number | null> {
+  try {
+    const meta = JSON.parse(await readFile(`${tusFilePath(dataDir, id)}.json`, 'utf8')) as { size?: number | null };
+    return typeof meta.size === 'number' ? meta.size : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whether every byte declared at creation has been received. */
@@ -48,8 +72,10 @@ export async function cleanupStaleUploads(
   dataDir: string,
   now: Date,
   maxAgeMs = DAY_MS,
+  tombstoneMaxAgeMs = TOMBSTONE_MAX_AGE_MS,
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - maxAgeMs);
+  const tombstoneCutoff = new Date(now.getTime() - tombstoneMaxAgeMs);
   // Unfinished uploads age from creation; finalized tombstones age from when they were finalized.
   const stale = await db
     .select({ id: uploads.id })
@@ -57,11 +83,29 @@ export async function cleanupStaleUploads(
     .where(
       or(
         and(isNull(uploads.clipId), lt(uploads.createdAt, cutoff)),
-        and(isNotNull(uploads.clipId), lt(uploads.finalizingAt, cutoff)),
+        and(isNotNull(uploads.clipId), lt(uploads.finalizingAt, tombstoneCutoff)),
       ),
     );
   for (const { id } of stale) await removeUpload(db, dataDir, id);
+  await removeOrphanFiles(db, dataDir, cutoff);
   return stale.length;
+}
+
+/**
+ * Deletes tus files (data or sidecar) older than `cutoff` whose upload has no row: a deleted clip
+ * or account takes its tombstone row with it, but not the sidecar the tombstone kept.
+ */
+async function removeOrphanFiles(db: Db, dataDir: string, cutoff: Date): Promise<void> {
+  const names = await readdir(tusDir(dataDir)).catch(() => [] as string[]);
+  if (names.length === 0) return;
+  const known = new Set((await db.select({ id: uploads.id }).from(uploads)).map((r) => r.id));
+  for (const name of names) {
+    const id = name.endsWith('.json') ? name.slice(0, -'.json'.length) : name;
+    if (known.has(id)) continue;
+    const path = join(tusDir(dataDir), name);
+    const modified = await stat(path).then((s) => s.mtime, () => null);
+    if (modified && modified < cutoff) await rm(path, { force: true });
+  }
 }
 
 export async function mountTus(
@@ -108,10 +152,37 @@ export async function mountTus(
   // tus reads the raw stream itself, so Fastify must leave this body untouched.
   app.addContentTypeParser('application/offset+octet-stream', (_req, _payload, done) => done(null));
 
+  /**
+   * A HEAD on the caller's own finalized upload: it's all there. An app resuming an upload it
+   * finished (but never heard the clip back from, e.g. it was closed meanwhile) then goes on to
+   * finalize it, and finalize answers with the clip the upload became. A 404 here would make it
+   * upload the whole file again as a second clip.
+   */
+  const finishedUploadSize = async (userId: string, uploadId: string): Promise<number | null> => {
+    const [row] = await db.select().from(uploads).where(eq(uploads.id, uploadId));
+    if (!row || row.userId !== userId || !row.clipId) return null;
+    return declaredSize(config.dataDir, uploadId);
+  };
+
   const handler = async (
     req: import('fastify').FastifyRequest,
     reply: import('fastify').FastifyReply,
   ) => {
+    const uploadId = (req.params as { '*'?: string })['*'];
+    if (req.method === 'HEAD' && req.user && uploadId) {
+      const size = await finishedUploadSize(req.user.id, uploadId);
+      if (size !== null) {
+        return reply
+          .code(200)
+          .headers({
+            'tus-resumable': '1.0.0',
+            'upload-offset': String(size),
+            'upload-length': String(size),
+            'cache-control': 'no-store',
+          })
+          .send();
+      }
+    }
     (req.raw as RawWithUser).klipUser = req.user;
     reply.hijack();
     await tus.handle(req.raw, reply.raw);

@@ -94,6 +94,7 @@ function fold(text: string): string {
 /** Every word of `search` appears in one of `fields` (case and accents ignored); blank matches all. */
 export function matchesSearch(fields: (string | null | undefined)[], search: string): boolean {
   const words = fold(search).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
   const haystack = fields.filter(Boolean).map((f) => fold(f!));
   return words.every((w) => haystack.some((f) => f.includes(w)));
 }

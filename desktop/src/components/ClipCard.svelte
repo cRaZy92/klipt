@@ -138,6 +138,21 @@
     if (menuOpen && !menuWrap?.contains(e.target as Node)) menuOpen = false;
   }
 
+  // Only an open menu listens for clicks elsewhere: a thousand cards each listening slowed every click.
+  $effect(() => {
+    if (!menuOpen) return;
+    // After the click or right-click that opened it has finished, so that one doesn't close it.
+    const start = setTimeout(() => {
+      window.addEventListener("click", closeMenuOutside);
+      window.addEventListener("contextmenu", closeMenuOutside);
+    });
+    return () => {
+      clearTimeout(start);
+      window.removeEventListener("click", closeMenuOutside);
+      window.removeEventListener("contextmenu", closeMenuOutside);
+    };
+  });
+
   /** Opens the clip, or selects it while selecting or with Ctrl/Shift held. */
   function open(e: MouseEvent, action: () => void) {
     if (onselect && (selecting || e.ctrlKey || e.metaKey || e.shiftKey)) {
@@ -164,7 +179,6 @@
   const pickVisibility = (v: Visibility) => pick(() => onvisibility?.(v));
 </script>
 
-<svelte:window onclick={closeMenuOutside} oncontextmenu={closeMenuOutside} />
 
 {#snippet linkOnly()}
   <button

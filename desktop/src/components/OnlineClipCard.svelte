@@ -73,6 +73,21 @@
     if (menuOpen && !menuWrap?.contains(e.target as Node)) menuOpen = false;
   }
 
+  // Only an open menu listens for clicks elsewhere: a thousand cards each listening slowed every click.
+  $effect(() => {
+    if (!menuOpen) return;
+    // After the click or right-click that opened it has finished, so that one doesn't close it.
+    const start = setTimeout(() => {
+      window.addEventListener("click", closeMenuOutside);
+      window.addEventListener("contextmenu", closeMenuOutside);
+    });
+    return () => {
+      clearTimeout(start);
+      window.removeEventListener("click", closeMenuOutside);
+      window.removeEventListener("contextmenu", closeMenuOutside);
+    };
+  });
+
   /** Right-click: the same menu as ⋯ (a card without one keeps the usual right-click). */
   function oncontextmenu(e: MouseEvent) {
     e.preventDefault();
@@ -86,7 +101,6 @@
   const pickVisibility = (v: Visibility) => pick(() => onvisibility(v));
 </script>
 
-<svelte:window onclick={closeMenuOutside} oncontextmenu={closeMenuOutside} />
 
 <article class="card clip-card rise" class:menu-open={menuOpen} class:selected class:selecting style:--i={index} {oncontextmenu}>
   <div class="thumb">

@@ -15,6 +15,7 @@
   import { isBusy, uploadInTurn, uploads as uploadJobs } from "../lib/uploads.svelte";
   import { WHERE, gameChips, gameCounts, matchesPlace, mergeClips, visibleClips, type MediaKind, type Place } from "../lib/myClips";
   import { stickyTop } from "../lib/stickyTop";
+  import { nearEnd, REVEAL_PAGE, takeGroups } from "../lib/reveal";
   import { toast } from "../lib/toasts.svelte";
   import ClipCard from "../components/ClipCard.svelte";
   import ClipPlayer from "../components/ClipPlayer.svelte";
@@ -114,6 +115,14 @@
   const groups = $derived(groupByDay(visible, (i) => i.at, now));
   /** The cards in the order they're shown, for Shift+click runs and "Select all". */
   const order = $derived(groups.flatMap((g) => g.items.map((i) => i.key)));
+  /** How many cards are drawn; more as you scroll near the end (reveal.ts). */
+  let revealed = $state(REVEAL_PAGE);
+  const shownGroups = $derived(takeGroups(groups, revealed));
+  $effect(() => {
+    // Another filter or sort: start again from the top's first page.
+    void [place, game, sort, search, media];
+    revealed = REVEAL_PAGE;
+  });
   const picked = $derived.by(() => {
     const chosen = visible.filter((i) => selected.has(i.key));
     return {
@@ -711,7 +720,7 @@
     {/if}
   {:else}
     <div class="clip-groups">
-      {#each groups as group (group.key)}
+      {#each shownGroups as group (group.key)}
         <section aria-label={group.label}>
           <h2 class="group-label">{group.label}</h2>
           <div class="clip-grid">
@@ -768,6 +777,9 @@
           </div>
         </section>
       {/each}
+      {#if revealed < visible.length}
+        <div class="reveal-more" aria-hidden="true" use:nearEnd={{ key: revealed, onnear: () => (revealed += REVEAL_PAGE) }}></div>
+      {/if}
     </div>
   {/if}
 
@@ -966,6 +978,11 @@
 {/if}
 
 <style>
+  /* Watched to draw the next page of cards (reveal.ts); keeps a little room under the last row. */
+  .reveal-more {
+    height: 1px;
+  }
+
   .bulk-albums {
     margin-top: 1rem;
   }

@@ -20,6 +20,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Imported clips show when they were recorded, not when the files were copied: Klipt reads the
   date from the file name (ShadowPlay, OBS and others put it there) or from the video itself.
   Clips you already imported get their real dates, uploaded ones on the website too.
+- In the editor on Linux, pausing sometimes left the video playing on without sound. It now
+  stops.
 
 ## 1.6.0 — 2026-12-01
 

@@ -627,6 +627,7 @@
     // The audio clock moves the playhead; the video follows it.
     let frame = requestAnimationFrame(function tick() {
       if (playing) follow();
+      else holdStill();
       frame = requestAnimationFrame(tick);
     });
 
@@ -917,6 +918,20 @@
       // flashes a black frame.
       if (!mediaError && !video.seeking) position = video.currentTime * 1000;
     }
+    stillUntil = performance.now() + HOLD_STILL_MS;
+  }
+
+  /**
+   * Until then, the video is told to pause again on every frame. WebKitGTK drops a pause that
+   * comes while the video is still getting going (or mid-seek while playing): the picture then
+   * played on, silent, with the sound already stopped. A pause sent once it really plays works.
+   */
+  let stillUntil = 0;
+  const HOLD_STILL_MS = 1500;
+
+  function holdStill() {
+    if (!video || starting || performance.now() > stillUntil) return;
+    video.pause();
   }
 
   /** Each frame while playing: the playhead follows the audio, and the video follows both. */
@@ -996,6 +1011,8 @@
   }
 
   function onseeked() {
+    // A seek from before the pause landed: WebKitGTK may put the video back to playing.
+    if (!playing) stillUntil = performance.now() + HOLD_STILL_MS;
     if (seekStartedAt !== null) {
       seekAverageMs = seekLatency(seekAverageMs, performance.now() - seekStartedAt);
       seekStartedAt = null;

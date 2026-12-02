@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { ACCENTS, BANNERS, FRAMES, rarityLabel, rarityTier, THEMES, type CosmeticKind } from "@klipt/shared";
+  import { ACCENTS, BANNERS, FRAMES, rarityTier, THEMES, type CosmeticKind } from "@klipt/shared";
+  import { locale, t, type Key } from "../lib/i18n.svelte";
+  import { achievementDescription, achievementName, lookName, rarityText, tierName } from "../lib/sharedText";
   import { TIP_ID, type Tip } from "../lib/achievementTip.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -8,8 +10,8 @@
   // preview of the look), and whether you have it. A secret one you haven't earned stays a secret.
   let { tip, name = "?", avatarUrl = null, onclose }: { tip: Tip | null; name?: string; avatarUrl?: string | null; onclose: () => void } = $props();
 
-  const CATEGORY: Record<string, string> = { milestones: "Milestone", social: "With friends", editor: "Editor", hidden: "Secret" };
-  const KIND: Record<CosmeticKind, string> = { accent: "Accent colour", theme: "Theme", frame: "Avatar frame", banner: "Profile banner" };
+  const CATEGORY = (c: string) => (["milestones", "social", "editor", "hidden"].includes(c) ? t(`achievements.card.${c}` as Key) : c);
+  const KIND = (k: CosmeticKind) => t(`appearance.${k}` as Key);
 
   const a = $derived(tip?.achievement);
   const secret = $derived(!!a?.hidden && !tip?.earnedAt);
@@ -19,7 +21,7 @@
     const [kind, id] = a.reward.split(":") as [CosmeticKind, string];
     const list = { accent: ACCENTS, theme: THEMES, frame: FRAMES, banner: BANNERS }[kind];
     const item = list.find((c) => c.id === id);
-    return item ? { kind, id, name: item.name, item } : null;
+    return item ? { kind, id, name: lookName(kind, id, item.name), item } : null;
   });
 
   // Placed above the hovered element (below when there's no room), kept inside the window.
@@ -47,7 +49,7 @@
   });
 
   function dateOf(iso: string): string {
-    return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    return new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
   }
 </script>
 
@@ -69,16 +71,16 @@
         {#if secret}<Icon name="lock" size={26} />{:else}{a.icon}{/if}
       </span>
       <span class="title">
-        <small>{CATEGORY[a.category] ?? a.category}</small>
-        <strong>{secret ? "Secret achievement" : a.name}</strong>
+        <small>{CATEGORY(a.category)}</small>
+        <strong>{secret ? t("achievements.card.secretTitle") : achievementName(a)}</strong>
       </span>
     </div>
 
     <div class="body">
-      <p>{secret ? "Nobody's saying how. Keep clipping." : `${a.description}.`}</p>
+      <p>{secret ? t("achievements.card.secretBody") : `${achievementDescription(a)}.`}</p>
 
       {#if tier && tip.rarity !== null}
-        <div class="rarity"><b>{tier.name}</b><span>{rarityLabel(tip.rarity)}</span></div>
+        <div class="rarity"><b>{tierName(tier)}</b><span>{rarityText(tip.rarity)}</span></div>
       {/if}
 
       {#if reward}
@@ -87,8 +89,8 @@
             {#if reward.kind === "accent"}
               <span class="swatch" style:--c={ACCENTS.find((x) => x.id === reward.id)?.color}></span>
             {:else if reward.kind === "theme"}
-              {@const t = THEMES.find((x) => x.id === reward.id)}
-              <span class="theme-chip" style:--b={t?.tokens["--bg"]} style:--s={t?.tokens["--surface-3"]}></span>
+              {@const th = THEMES.find((x) => x.id === reward.id)}
+              <span class="theme-chip" style:--b={th?.tokens["--bg"]} style:--s={th?.tokens["--surface-3"]}></span>
             {:else if reward.kind === "frame"}
               <Avatar {name} url={avatarUrl} frame={reward.id} size={30} />
             {:else}
@@ -96,7 +98,7 @@
             {/if}
           </span>
           <span class="reward-text">
-            <small>{tip.earnedAt ? "Unlocked" : "Unlocks"} · {KIND[reward.kind]}</small>
+            <small>{tip.earnedAt ? t("achievements.card.unlocked") : t("achievements.card.unlocks")} · {KIND(reward.kind)}</small>
             <strong>{reward.name}</strong>
           </span>
         </div>
@@ -105,9 +107,9 @@
 
     <div class="foot">
       {#if tip.earnedAt}
-        <Icon name="check" size={14} /> Earned {dateOf(tip.earnedAt)}
+        <Icon name="check" size={14} /> {t("achievements.card.earned", { date: dateOf(tip.earnedAt) })}
       {:else}
-        <Icon name="lock" size={13} /> Not earned yet
+        <Icon name="lock" size={13} /> {t("achievements.card.notEarned")}
       {/if}
     </div>
   </div>

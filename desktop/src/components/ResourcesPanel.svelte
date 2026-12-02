@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings → Resources: what Klipt's processes use, sampled once a second while this is open.
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, type ResourceUsage } from "../lib/api";
   import { formatSize } from "../lib/format";
   import {
@@ -68,10 +69,10 @@
       };
     };
     return [
-      tile("ram", "RAM", formatSize, 256 * MB, `of ${formatSize(u.totalRamBytes)}`),
-      tile("cpu", "CPU", formatPercent, 5, `of ${u.cpuThreads} threads`),
+      tile("ram", "RAM", formatSize, 256 * MB, t("resources.of", { total: formatSize(u.totalRamBytes) })),
+      tile("cpu", "CPU", formatPercent, 5, t("resources.ofThreads", { count: u.cpuThreads })),
       tile("gpu", "GPU", formatPercent, 5, u.gpuName),
-      tile("vram", "VRAM", formatSize, 256 * MB, u.totalVramBytes ? `of ${formatSize(u.totalVramBytes)}` : null),
+      tile("vram", "VRAM", formatSize, 256 * MB, u.totalVramBytes ? t("resources.of", { total: formatSize(u.totalVramBytes) }) : null),
     ];
   });
 
@@ -91,42 +92,42 @@
 
   function ago(index: number): string {
     const s = history.length - 1 - index;
-    return s === 0 ? "now" : `${s} s ago`;
+    return s === 0 ? t("resources.now") : t("resources.secondsAgo", { n: s });
   }
 </script>
 
 <section>
-  <h2>Resources</h2>
-  <p class="intro muted">What Klipt uses right now. Measured every second, only while this page is open.</p>
+  <h2>{t("settings.tab.resources")}</h2>
+  <p class="intro muted">{t("resources.intro")}</p>
 
   {#if error && !usage}
     <p class="form-error" role="alert">{error}</p>
   {:else if !usage}
-    <p class="muted">Measuring…</p>
+    <p class="muted">{t("resources.measuring")}</p>
   {:else}
     <div class="tiles">
-      {#each tiles as t (t.metric)}
-        {@const missing = t.now == null}
-        {@const h = hover?.metric === t.metric ? hover.index : null}
+      {#each tiles as tl (tl.metric)}
+        {@const missing = tl.now == null}
+        {@const h = hover?.metric === tl.metric ? hover.index : null}
         <div class="tile" class:missing>
-          <span class="label">{t.label}</span>
-          <strong class="value">{missing ? "—" : t.format(h != null ? (t.values[h] ?? 0) : t.now!)}</strong>
+          <span class="label">{tl.label}</span>
+          <strong class="value">{missing ? "—" : tl.format(h != null ? (tl.values[h] ?? 0) : tl.now!)}</strong>
           <small class="muted">
-            {#if h != null}{ago(h)}{:else if missing}Not available{:else}<span title={t.of}>{t.of ?? " "}</span>{/if}
+            {#if h != null}{ago(h)}{:else if missing}{t("resources.notAvailable")}{:else}<span title={tl.of}>{tl.of ?? " "}</span>{/if}
           </small>
           <svg
             class="spark"
             viewBox="0 0 {W} {H}"
             preserveAspectRatio="none"
             role="img"
-            aria-label="{t.label} over the last minute"
-            onpointermove={(e) => onMove(e, t.metric)}
+            aria-label={t("resources.sparkAria", { metric: tl.label })}
+            onpointermove={(e) => onMove(e, tl.metric)}
             onpointerleave={() => (hover = null)}
           >
             <line class="base" x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} />
-            <path class="area" d={t.area} />
-            <path class="line" d={t.line} />
-            {#if h != null && t.values[h] != null}
+            <path class="area" d={tl.area} />
+            <path class="line" d={tl.line} />
+            {#if h != null && tl.values[h] != null}
               <line class="cross" x1={hoverX(h)} y1="0" x2={hoverX(h)} y2={H} />
             {/if}
           </svg>
@@ -138,7 +139,7 @@
     <table>
       <thead>
         <tr>
-          <th scope="col">Part</th>
+          <th scope="col">{t("resources.part")}</th>
           <th scope="col">RAM</th>
           <th scope="col">CPU</th>
           <th scope="col">GPU</th>
@@ -151,7 +152,7 @@
           <tr class:idle>
             <th scope="row">
               <strong>{PART_INFO[p.part].label}</strong><br />
-              <small class="muted">{idle ? "Not running" : PART_INFO[p.part].detail}</small>
+              <small class="muted">{idle ? t("resources.notRunning") : PART_INFO[p.part].detail}</small>
             </th>
             <td>{idle ? "—" : formatSize(p.ramBytes)}</td>
             <td>{idle ? "—" : formatPercent(p.cpuPercent)}</td>

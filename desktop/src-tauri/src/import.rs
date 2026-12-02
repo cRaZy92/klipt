@@ -651,6 +651,21 @@ pub enum Outcome {
     Stopped,
 }
 
+/// A plan's skip reason for the user, in the app's language.
+fn skip_text(reason: &str) -> String {
+    use crate::i18n::t;
+    match reason {
+        "not a picture Klipt can show" => t("import.skip.notPicture"),
+        "no video in it" => t("import.skip.noVideo"),
+        "empty or damaged video" => t("import.skip.damaged"),
+        "not a video or picture" => t("import.skip.notMedia"),
+        "already in Klipt" => t("import.skip.alreadyThere"),
+        "not a video or picture ffmpeg can read" => t("import.skip.unreadable"),
+        "can't be read" => t("import.skip.cantRead"),
+        other => other.to_string(),
+    }
+}
+
 /// Imports one checked file. `copies_dir` is where copies go; `progress` hears 0..=1 while a
 /// copy is written; `stop` interrupts a copy.
 pub fn import_planned(
@@ -667,12 +682,12 @@ pub fn import_planned(
     }
     let (Some(info), plan) = (file.info.as_ref(), &file.plan) else {
         let reason = if let Plan::Skip(r) = file.plan { r } else { "can't be read" };
-        return Ok(Outcome::Skipped(reason.into()));
+        return Ok(Outcome::Skipped(skip_text(reason)));
     };
     let source = &file.path;
     // `copied`: `path` is a file this import made (removed again if the import fails).
     let (path, converted, copied) = match *plan {
-        Plan::Skip(reason) => return Ok(Outcome::Skipped(reason.into())),
+        Plan::Skip(reason) => return Ok(Outcome::Skipped(skip_text(reason))),
         Plan::InPlace => (source.clone(), false, false),
         Plan::Copy => {
             std::fs::create_dir_all(copies_dir)?;
@@ -681,14 +696,14 @@ pub fn import_planned(
             match copy_file(source, &out, stop, &mut progress) {
                 Ok(true) => (out, false, true),
                 Ok(false) => return Ok(Outcome::Stopped),
-                Err(e) => return Ok(Outcome::Skipped(format!("couldn't copy it: {e}"))),
+                Err(e) => return Ok(Outcome::Skipped(crate::i18n::tf("import.skip.copyFailed", &[("reason", &e)]))),
             }
         }
         Plan::Convert { reencode_video, audio } => {
             let encoder_args: &[&str] = if reencode_video {
                 match encoder {
                     Some(e) => &e.args,
-                    None => return Ok(Outcome::Skipped("no H.264 encoder works on this PC".into())),
+                    None => return Ok(Outcome::Skipped(crate::i18n::t("import.skip.noEncoder"))),
                 }
             } else {
                 &[]
@@ -701,7 +716,7 @@ pub fn import_planned(
                 if stop.load(Ordering::SeqCst) {
                     return Ok(Outcome::Stopped);
                 }
-                return Ok(Outcome::Skipped(format!("couldn't convert it: {e}")));
+                return Ok(Outcome::Skipped(crate::i18n::tf("import.skip.convertFailed", &[("reason", &e)])));
             }
             (out, true, true)
         }
@@ -960,12 +975,12 @@ fn start_import(app: AppHandle, source: Source) -> Result<bool> {
     let copies = copies_dir(&app);
     let title = match &source {
         Source::Folder(root) => root.file_name().map_or_else(|| root.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned()),
-        Source::Drop => "Dropped files".to_string(),
+        Source::Drop => crate::i18n::t("job.droppedFiles"),
     };
     let spawned = std::thread::Builder::new().name("klipt-import".into()).spawn(move || {
         let _running = RunningGuard;
         let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Import, &title, None);
-        job.step("Importing", 0.0, 1.0, true);
+        job.step(&crate::i18n::t("job.importing"), 0.0, 1.0, true);
         job.items(0, checked.files.len() as u64);
         let summary = run(&app, &tools, &checked, &copies, &job);
         let result = Some(import_result(&summary));
@@ -1004,13 +1019,13 @@ pub fn eta_secs(files: &[Planned], current: usize, current_fraction: f64, rates:
 
 /// "Imported 12 clips, 2 skipped" for the Jobs list.
 fn import_result(summary: &Summary) -> String {
-    let clips = |n: usize| if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
-    let mut text = format!("Imported {}", clips(summary.imported));
+    use crate::i18n::tn;
+    let mut text = tn("job.imported", summary.imported as u64, &[]);
     if summary.already_there > 0 {
-        text.push_str(&format!(", {} already in the library", summary.already_there));
+        text.push_str(&tn("job.importedAlreadyThere", summary.already_there as u64, &[]));
     }
     if !summary.skipped.is_empty() {
-        text.push_str(&format!(", {} skipped", summary.skipped.len()));
+        text.push_str(&tn("job.importedSkipped", summary.skipped.len() as u64, &[]));
     }
     text
 }

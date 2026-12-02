@@ -1,6 +1,7 @@
 <script lang="ts">
   // The picked zoom's area over the video: drag it to move it, drag a corner to resize it (it
   // keeps the picture's shape). Outside it the picture is dimmed.
+  import { t } from "../lib/i18n.svelte";
   import type { ZoomRange } from "../lib/api";
   import { boxFromRect, boxRect, MAX_ZOOM, MIN_ZOOM } from "../lib/zoom";
 
@@ -88,7 +89,7 @@
     style:top="{box.top * 100}%"
     style:width="{box.width * 100}%"
     style:height="{box.height * 100}%"
-    title="Drag to move the zoom, drag a corner to zoom further in or out"
+    title={t("zoomBox.title")}
     onpointerdown={(e) => down(e, "move")}
     onpointermove={move}
     onpointerup={up}

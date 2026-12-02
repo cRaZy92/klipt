@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { clockLabel, nextSpeed, savePlayerPrefs } from "../lib/player";
   import Icon from "./Icon.svelte";
 
@@ -101,7 +102,7 @@
   onfocusin={() => onfocuschange(true)}
   onfocusout={() => onfocuschange(false)}
   role="group"
-  aria-label="Player controls"
+  aria-label={t("player.controls")}
 >
   <div
     class="seek"
@@ -114,11 +115,11 @@
     onkeydown={onseekkey}
     role="slider"
     tabindex="0"
-    aria-label="Seek"
+    aria-label={t("player.seek")}
     aria-valuemin={0}
     aria-valuemax={Math.round(duration)}
     aria-valuenow={Math.round(current)}
-    aria-valuetext={`${clockLabel(current)} of ${clockLabel(duration)}`}
+    aria-valuetext={t("progress.of", { sent: clockLabel(current), total: clockLabel(duration) })}
   >
     <div class="rail">
       <div class="loaded" style:width="{loaded * 100}%"></div>
@@ -127,10 +128,10 @@
     <div class="knob" style:left="{played * 100}%"></div>
   </div>
   <div class="row">
-    <button class="ctl" onclick={toggle} aria-label={paused ? "Play" : "Pause"} title={paused ? "Play (Space)" : "Pause (Space)"}>
+    <button class="ctl" onclick={toggle} aria-label={paused ? t("player.play") : t("player.pause")} title={paused ? t("editor.playKey") : t("editor.pauseKey")}>
       <Icon name={paused ? "play" : "pause"} size={20} />
     </button>
-    <button class="ctl" onclick={toggleMute} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute (M)" : "Mute (M)"}>
+    <button class="ctl" onclick={toggleMute} aria-label={muted ? t("player.unmute") : t("player.mute")} title={muted ? t("player.unmuteKey") : t("player.muteKey")}>
       <Icon name={muted || volume === 0 ? "volumeOff" : "volume"} size={20} />
     </button>
     <input
@@ -142,18 +143,18 @@
       value={muted ? 0 : volume}
       style:--level="{(muted ? 0 : volume) * 100}%"
       oninput={(e) => setVolume(Number(e.currentTarget.value))}
-      aria-label="Volume"
+      aria-label={t("player.volume")}
     />
     <span class="time">{clockLabel(current)} / {clockLabel(duration)}</span>
     <span class="spacer"></span>
-    <button class="ctl speed" onclick={() => (video.playbackRate = nextSpeed(rate))} aria-label="Speed {rate}×" title="Playback speed">
+    <button class="ctl speed" onclick={() => (video.playbackRate = nextSpeed(rate))} aria-label={t("player.speedAria", { rate })} title={t("player.speed")}>
       {rate}×
     </button>
     <button
       class="ctl"
       onclick={ontogglefullscreen}
-      aria-label={fullscreen ? "Leave fullscreen" : "Fullscreen"}
-      title={fullscreen ? "Leave fullscreen (F)" : "Fullscreen (F)"}
+      aria-label={fullscreen ? t("player.leaveFullscreen") : t("player.fullscreen")}
+      title={fullscreen ? t("player.leaveFullscreenKey") : t("player.fullscreenKey")}
     >
       <Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={20} />
     </button>

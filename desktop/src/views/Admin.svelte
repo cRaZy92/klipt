@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type Key } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
   import {
     api,
@@ -112,19 +113,8 @@
     await c?.run();
   }
 
-  const REASON: Record<ReportReason, string> = {
-    spam: "Spam or ads",
-    sexual: "Sexual content",
-    violent: "Violence or gore",
-    hateful: "Hate or harassment",
-    other: "Something else",
-  };
-  const RESOLUTION: Record<NonNullable<QueueItem["resolution"]>, string> = {
-    dismissed: "dismissed",
-    hidden: "clip hidden",
-    deleted: "clip deleted",
-    disabled: "user disabled",
-  };
+  const REASON = (r: ReportReason) => t(`report.reason.${r}` as Key);
+  const RESOLUTION = (r: NonNullable<QueueItem["resolution"]>) => t(`admin.resolution.${r}` as Key);
 
   function queueAction(q: QueueItem, action: QueueAction) {
     const run = () =>
@@ -133,8 +123,8 @@
         queue = await api.adminGet("queue");
         if (action === "disable") users = await api.adminGet("users");
       });
-    if (action === "delete") ask(`Delete “${q.clip?.title}”?`, "It's deleted from the server for good: its link stops working for everyone.", "Delete clip", run);
-    else if (action === "disable") ask(`Disable ${q.subject.displayName}?`, "They're signed out everywhere and can't log in until you enable them again.", "Disable user", run);
+    if (action === "delete") ask(t("admin.deleteClipTitle", { title: q.clip?.title ?? "" }), t("admin.deleteClipBody"), t("admin.deleteClip"), run);
+    else if (action === "disable") ask(t("admin.disableTitle", { name: q.subject.displayName }), t("admin.disableBody"), t("admin.disableUser"), run);
     else void run();
   }
 
@@ -144,7 +134,7 @@
     void withBusy(q.id, async () => {
       await api.adminSetClipHidden(id, false);
       queue = await api.adminGet("queue");
-      toast("The clip is shown again", "success");
+      toast(t("admin.unhidden"), "success");
     });
   }
 
@@ -155,7 +145,7 @@
         users = await api.adminGet("users");
         toast(disabled ? `${u.displayName} is disabled` : `${u.displayName} can log in again`, "success");
       });
-    if (disabled) ask(`Disable ${u.displayName}?`, "They're signed out everywhere and can't log in until you enable them again.", "Disable", run);
+    if (disabled) ask(t("admin.disableTitle", { name: u.displayName }), t("admin.disableBody"), t("admin.disable"), run);
     else void run();
   }
 
@@ -163,7 +153,7 @@
     void withBusy(`pw-${u.id}`, async () => {
       const link = await api.adminPasswordLink(u.id);
       await api.copyText(link.url);
-      toast("Password link copied. Send it to them; it works once, for a day.", "success");
+      toast(t("admin.passwordLinkCopied"), "success");
     });
   }
 
@@ -175,7 +165,7 @@
   }
 
   function deleteFeedback(f: FeedbackItem) {
-    ask("Delete this report?", "It's gone for good, with its log.", "Delete", () =>
+    ask(t("admin.deleteReportTitle"), t("admin.deleteReportBody"), t("common.delete"), () =>
       withBusy(f.id, async () => {
         await api.adminDeleteFeedback(f.id);
         feedback = (feedback ?? []).filter((x) => x.id !== f.id);
@@ -191,17 +181,11 @@
     void withBusy(j.clipId, async () => {
       await api.adminRetryTranscode(j.clipId);
       transcodes = await api.adminGet("transcodes");
-      toast("Back in the queue", "success");
+      toast(t("admin.backInQueue"), "success");
     });
   }
 
-  const STATE_LABEL: Record<TranscodeJob["state"], string> = {
-    queued: "Queued",
-    running: "Compressing",
-    done: "Done",
-    skipped: "Kept original",
-    failed: "Failed",
-  };
+  const STATE_LABEL = (s: TranscodeJob["state"]) => t(`admin.state.${s}` as Key);
 
   function sizes(j: TranscodeJob): string {
     if (j.state === "done" && j.originalBytes) {
@@ -218,22 +202,22 @@
   <div class="page-top" use:stickyTop>
     <header class="page-head">
       <div>
-        <h1>Admin</h1>
-        <p class="subtitle">Reports, users and the server's work, like the website's admin page.</p>
+        <h1>{t("nav.admin")}</h1>
+        <p class="subtitle">{t("admin.subtitle")}</p>
       </div>
       <div class="page-tools">
-        <button class="btn" onclick={load} aria-label="Refresh" title="Refresh"><Icon name="retry" size={16} /></button>
+        <button class="btn" onclick={load} aria-label={t("common.refresh")} title={t("common.refresh")}><Icon name="retry" size={16} /></button>
       </div>
     </header>
-    <div class="tabs" role="tablist" aria-label="Admin sections">
+    <div class="tabs" role="tablist" aria-label={t("admin.sections")}>
       <button role="tab" class:on={tab === "queue"} aria-selected={tab === "queue"} onclick={() => (tab = "queue")}>
-        Queue {#if openQueue > 0}<span class="count">{openQueue}</span>{/if}
+        {t("admin.tab.queue")} {#if openQueue > 0}<span class="count">{openQueue}</span>{/if}
       </button>
-      <button role="tab" class:on={tab === "users"} aria-selected={tab === "users"} onclick={() => (tab = "users")}>Users</button>
+      <button role="tab" class:on={tab === "users"} aria-selected={tab === "users"} onclick={() => (tab = "users")}>{t("admin.tab.users")}</button>
       <button role="tab" class:on={tab === "feedback"} aria-selected={tab === "feedback"} onclick={() => (tab = "feedback")}>
-        Reports and ideas {#if openFeedback > 0}<span class="count">{openFeedback}</span>{/if}
+        {t("admin.tab.feedback")} {#if openFeedback > 0}<span class="count">{openFeedback}</span>{/if}
       </button>
-      <button role="tab" class:on={tab === "compression"} aria-selected={tab === "compression"} onclick={() => (tab = "compression")}>Compression</button>
+      <button role="tab" class:on={tab === "compression"} aria-selected={tab === "compression"} onclick={() => (tab = "compression")}>{t("admin.tab.compression")}</button>
     </div>
   </div>
 
@@ -241,23 +225,23 @@
     <div class="empty">
       <div class="empty-icon error"><Icon name="alert" size={28} /></div>
       <p>{loadError}</p>
-      <button class="btn" onclick={load}><Icon name="retry" size={16} /> Try again</button>
+      <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     </div>
   {:else if !stats}
-    <p class="muted loading"><span class="spinner"></span> Loading…</p>
+    <p class="muted loading"><span class="spinner"></span> {t("common.loading")}</p>
   {:else}
     <div class="stats">
-      <div><b>{stats.users}</b><span>users</span></div>
-      <div><b>{stats.clips}</b><span>clips</span></div>
-      <div><b>{formatSize(stats.storageBytes)}</b><span>storage</span></div>
+      <div><b>{stats.users}</b><span>{t("admin.stat.users", { count: stats.users })}</span></div>
+      <div><b>{stats.clips}</b><span>{t("profile.clipsWord", { count: stats.clips })}</span></div>
+      <div><b>{formatSize(stats.storageBytes)}</b><span>{t("admin.stat.storage")}</span></div>
       {#if stats.freeBytes !== null}
-        <div class:low={stats.diskLow}><b>{formatSize(stats.freeBytes)}</b><span>{stats.diskLow ? "free, uploads wait" : "free"}</span></div>
+        <div class:low={stats.diskLow}><b>{formatSize(stats.freeBytes)}</b><span>{stats.diskLow ? t("admin.stat.freeLow") : t("admin.stat.free")}</span></div>
       {/if}
     </div>
 
     {#if tab === "queue"}
       {#if !queue || queue.length === 0}
-        <p class="muted empty-line">Nothing to look at. Reports from users and big uploads by people who aren't admins land here.</p>
+        <p class="muted empty-line">{t("admin.queueEmpty")}</p>
       {:else}
         <ul class="rows">
           {#each queue as q (q.id)}
@@ -267,32 +251,32 @@
               {/if}
               <div class="main">
                 <div class="line">
-                  <span class="badge" class:bad={q.kind === "report"}>{q.kind === "report" ? "Report" : "Big upload"}</span>
-                  {#if q.reason}<strong>{REASON[q.reason]}</strong>{/if}
+                  <span class="badge" class:bad={q.kind === "report"}>{q.kind === "report" ? t("admin.report") : t("admin.bigUpload")}</span>
+                  {#if q.reason}<strong>{REASON(q.reason)}</strong>{/if}
                   {#if q.kind === "big_upload" && q.sizeBytes !== null}<strong>{formatSize(q.sizeBytes)}</strong>{/if}
                 </div>
                 <div class="meta">
-                  {#if q.clip}<span>clip “{q.clip.title}”{q.clip.hidden ? " (hidden)" : ""}</span>
-                  {:else if q.resolution === "deleted"}<span>clip (deleted)</span>
-                  {:else if q.kind === "report"}<span>profile</span>{/if}
-                  <span>by <button class="link" onclick={() => openProfile(q.subject.username)}>{q.subject.displayName}</button>{q.subject.disabled ? " (disabled)" : ""}</span>
-                  {#if q.reporter}<span>reported by {q.reporter.displayName}</span>{/if}
+                  {#if q.clip}<span>{t("admin.clipTitle", { title: q.clip.title })}{q.clip.hidden ? ` (${t("admin.hidden")})` : ""}</span>
+                  {:else if q.resolution === "deleted"}<span>{t("admin.clipDeleted")}</span>
+                  {:else if q.kind === "report"}<span>{t("admin.profile")}</span>{/if}
+                  <span>{t("admin.by")} <button class="link" onclick={() => openProfile(q.subject.username)}>{q.subject.displayName}</button>{q.subject.disabled ? ` (${t("admin.disabled")})` : ""}</span>
+                  {#if q.reporter}<span>{t("admin.reportedBy", { name: q.reporter.displayName })}</span>{/if}
                   <span>{ago(q.createdAt)}</span>
-                  {#if q.resolution}<span>{RESOLUTION[q.resolution]}</span>{/if}
+                  {#if q.resolution}<span>{RESOLUTION(q.resolution)}</span>{/if}
                 </div>
                 {#if q.message}<p class="message">{q.message}</p>{/if}
               </div>
               <div class="actions">
                 {#if !q.resolvedAt}
-                  {#if q.clip && !q.clip.hidden}<button class="btn btn-sm" onclick={() => queueAction(q, "hide")}>Hide clip</button>{/if}
-                  {#if q.clip}<button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "delete")}>Delete clip</button>{/if}
+                  {#if q.clip && !q.clip.hidden}<button class="btn btn-sm" onclick={() => queueAction(q, "hide")}>{t("admin.hideClip")}</button>{/if}
+                  {#if q.clip}<button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "delete")}>{t("admin.deleteClip")}</button>{/if}
                   {#if !q.subject.disabled && q.subject.username !== myUsername}
-                    <button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "disable")}>Disable user</button>
+                    <button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "disable")}>{t("admin.disableUser")}</button>
                   {/if}
-                  <button class="btn btn-sm" onclick={() => queueAction(q, "dismiss")}>Dismiss</button>
+                  <button class="btn btn-sm" onclick={() => queueAction(q, "dismiss")}>{t("admin.dismiss")}</button>
                 {:else}
-                  {#if q.clip?.hidden}<button class="btn btn-sm" onclick={() => unhide(q)}>Unhide clip</button>{/if}
-                  <button class="btn btn-sm btn-ghost" onclick={() => queueAction(q, "reopen")}>Reopen</button>
+                  {#if q.clip?.hidden}<button class="btn btn-sm" onclick={() => unhide(q)}>{t("admin.unhideClip")}</button>{/if}
+                  <button class="btn btn-sm btn-ghost" onclick={() => queueAction(q, "reopen")}>{t("admin.reopen")}</button>
                 {/if}
               </div>
             </li>
@@ -308,32 +292,32 @@
               <div class="line">
                 <button class="link strong" onclick={() => openProfile(u.username)}>{u.displayName}</button>
                 {#if u.displayName !== u.username}<span class="muted">@{u.username}</span>{/if}
-                {#if u.isAdmin}<span class="badge">admin</span>{/if}
-                {#if u.disabled}<span class="badge bad">disabled</span>{/if}
+                {#if u.isAdmin}<span class="badge">{t("admin.adminBadge")}</span>{/if}
+                {#if u.disabled}<span class="badge bad">{t("admin.disabled")}</span>{/if}
               </div>
               <div class="meta">
-                <span>{u.clipCount === 1 ? "1 clip" : `${u.clipCount} clips`}</span>
-                <span>joined {ago(u.createdAt)}</span>
-                <span>{u.lastSeenAt ? `seen ${ago(u.lastSeenAt)}` : "never seen"}</span>
+                <span>{t("common.clipCount", { count: u.clipCount })}</span>
+                <span>{t("admin.joined", { when: ago(u.createdAt) })}</span>
+                <span>{u.lastSeenAt ? t("admin.seen", { when: ago(u.lastSeenAt) }) : t("admin.neverSeen")}</span>
               </div>
               <div class="meta">
                 {#if u.app}
-                  <span>{u.app.version ? `Klipt ${u.app.version}` : "Klipt app"}</span>
+                  <span>{u.app.version ? `Klipt ${u.app.version}` : t("admin.kliptApp")}</span>
                   {#if u.app.os}<span>{u.app.os}</span>{/if}
                   {#if u.app.gpu}<span>{u.app.gpu}</span>{/if}
                 {:else}
-                  <span>No app signed in</span>
+                  <span>{t("admin.noApp")}</span>
                 {/if}
               </div>
             </div>
-            <div class="usage" title="Storage on the server">
+            <div class="usage" title={t("admin.storageTitle")}>
               <span class="track"><span class="bar" style:--v={u.storageBytes / maxBytes}></span></span>
               <span>{formatSize(u.storageBytes)}</span>
             </div>
             <div class="actions">
-              <button class="btn btn-sm" disabled={busy.has(`pw-${u.id}`)} onclick={() => passwordLink(u)} title="Copies a one-time link to set a new password">Password link</button>
+              <button class="btn btn-sm" disabled={busy.has(`pw-${u.id}`)} onclick={() => passwordLink(u)} title={t("admin.passwordLinkTitle")}>{t("admin.passwordLink")}</button>
               {#if u.username !== myUsername}
-                <button class="btn btn-sm" class:btn-danger={!u.disabled} onclick={() => setDisabled(u, !u.disabled)}>{u.disabled ? "Enable" : "Disable"}</button>
+                <button class="btn btn-sm" class:btn-danger={!u.disabled} onclick={() => setDisabled(u, !u.disabled)}>{u.disabled ? t("admin.enable") : t("admin.disable")}</button>
               {/if}
             </div>
           </li>
@@ -341,25 +325,25 @@
       </ul>
     {:else if tab === "feedback"}
       {#if !feedback || feedback.length === 0}
-        <p class="muted empty-line">Nothing yet. People send problems and ideas from the app's Settings or their Account page.</p>
+        <p class="muted empty-line">{t("admin.feedbackEmpty")}</p>
       {:else}
         <ul class="rows">
           {#each feedback as f (f.id)}
             <li class:resolved={!!f.resolvedAt} class:busy={busy.has(f.id)}>
               <div class="main">
                 <div class="line">
-                  <span class="badge" class:bad={f.kind === "bug"}>{f.kind === "bug" ? "Problem" : "Idea"}</span>
+                  <span class="badge" class:bad={f.kind === "bug"}>{f.kind === "bug" ? t("admin.problem") : t("admin.idea")}</span>
                   <strong>{f.user.displayName}</strong>
                 </div>
                 <div class="meta">
                   <span>{ago(f.createdAt)}</span>
-                  <span>{f.source === "desktop" ? "from the app" : "from the website"}</span>
-                  {#if f.resolvedAt}<span>resolved</span>{/if}
+                  <span>{f.source === "desktop" ? t("admin.fromApp") : t("admin.fromWebsite")}</span>
+                  {#if f.resolvedAt}<span>{t("admin.resolved")}</span>{/if}
                 </div>
                 <p class="message">{f.message}</p>
                 {#if f.system}
                   <details>
-                    <summary>System info</summary>
+                    <summary>{t("admin.systemInfo")}</summary>
                     <dl>
                       {#each Object.entries(f.system) as [k, v] (k)}<dt>{k}</dt><dd>{v}</dd>{/each}
                     </dl>
@@ -367,9 +351,9 @@
                 {/if}
               </div>
               <div class="actions">
-                {#if f.hasLogs}<button class="btn btn-sm" disabled={busy.has(`log-${f.id}`)} onclick={() => openLog(f)}>Open log</button>{/if}
-                <button class="btn btn-sm" onclick={() => resolveFeedback(f)}>{f.resolvedAt ? "Reopen" : "Resolve"}</button>
-                <button class="btn btn-sm btn-ghost danger" onclick={() => deleteFeedback(f)}>Delete</button>
+                {#if f.hasLogs}<button class="btn btn-sm" disabled={busy.has(`log-${f.id}`)} onclick={() => openLog(f)}>{t("admin.openLog")}</button>{/if}
+                <button class="btn btn-sm" onclick={() => resolveFeedback(f)}>{f.resolvedAt ? t("admin.reopen") : t("admin.resolve")}</button>
+                <button class="btn btn-sm btn-ghost danger" onclick={() => deleteFeedback(f)}>{t("common.delete")}</button>
               </div>
             </li>
           {/each}
@@ -377,12 +361,11 @@
       {/if}
     {:else if transcodes}
       {@const c = transcodes.counts}
-      {#if !transcodes.enabled}<p class="muted empty-line">Compression is turned off on this server (TRANSCODE=off).</p>{/if}
+      {#if !transcodes.enabled}<p class="muted empty-line">{t("admin.compressionOff")}</p>{/if}
       <p class="muted summary">
-        <strong>{formatSize(transcodes.savedBytes)}</strong> saved by compressing · {c.done} compressed · {c.skipped} kept original ·
-        {c.queued + c.running} waiting · {c.failed} failed
+        <strong>{formatSize(transcodes.savedBytes)}</strong> {t("admin.summary", { done: c.done, skipped: c.skipped, waiting: c.queued + c.running, failed: c.failed })}
       </p>
-      {#each [{ title: "Now", list: transcodes.active }, { title: "Recently finished", list: transcodes.recent }] as group (group.title)}
+      {#each [{ title: t("admin.now"), list: transcodes.active }, { title: t("admin.recent"), list: transcodes.recent }] as group (group.title)}
         {#if group.list.length > 0}
           <h2 class="group">{group.title}</h2>
           <ul class="rows">
@@ -391,7 +374,7 @@
                 <div class="main">
                   <div class="line">
                     <strong>{j.title}</strong>
-                    <span class="badge" class:bad={j.state === "failed"}>{STATE_LABEL[j.state]}</span>
+                    <span class="badge" class:bad={j.state === "failed"}>{STATE_LABEL(j.state)}</span>
                   </div>
                   <div class="meta">
                     <span>{j.owner}</span>
@@ -403,18 +386,18 @@
                     <div class="progress"><span style:width="{Math.round(j.progress * 100)}%"></span></div>
                   {/if}
                   {#if j.error}
-                    <details><summary>What went wrong</summary><pre>{j.error}</pre></details>
+                    <details><summary>{t("admin.whatWentWrong")}</summary><pre>{j.error}</pre></details>
                   {/if}
                 </div>
                 {#if j.state === "failed"}
-                  <div class="actions"><button class="btn btn-sm" onclick={() => retry(j)}>Retry</button></div>
+                  <div class="actions"><button class="btn btn-sm" onclick={() => retry(j)}>{t("common.retry")}</button></div>
                 {/if}
               </li>
             {/each}
           </ul>
         {/if}
       {/each}
-      {#if transcodes.active.length === 0 && transcodes.recent.length === 0}<p class="muted empty-line">Nothing waiting.</p>{/if}
+      {#if transcodes.active.length === 0 && transcodes.recent.length === 0}<p class="muted empty-line">{t("admin.nothingWaiting")}</p>{/if}
     {/if}
   {/if}
 </section>
@@ -424,7 +407,7 @@
   <Modal title={c.title} onclose={() => (confirming = null)}>
     <p>{c.body}</p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (confirming = null)}>Cancel</button>
+      <button class="btn" onclick={() => (confirming = null)}>{t("common.cancel")}</button>
       <button class="btn btn-danger" onclick={confirmed}>{c.label}</button>
     {/snippet}
   </Modal>

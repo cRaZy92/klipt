@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
   import { api, errorCode, errorMessage, type FeedClip, type GameCount } from "../lib/api";
   import { neighbors } from "../lib/clipNav";
@@ -177,7 +178,7 @@
   async function copyLink(clip: FeedClip) {
     try {
       await api.copyText(clip.shareUrl);
-      toast("Link copied!", "success");
+      toast(t("common.linkCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -205,38 +206,38 @@
     if (!active) playing = null;
   });
 
-  const SHOWS: { value: typeof show; label: string; title?: string; icon?: IconName }[] = [
-    { value: "all", label: "All" },
-    { value: "withMe", label: "I'm in it", title: "Clips your friends tagged you in" },
-    { value: "favorites", label: "Favorites", title: "Clips you starred", icon: "star" },
-  ];
+  const SHOWS = $derived<{ value: typeof show; label: string; title?: string; icon?: IconName }[]>([
+    { value: "all", label: t("library.place.all") },
+    { value: "withMe", label: t("feed.withMe"), title: t("feed.withMeTitle") },
+    { value: "favorites", label: t("library.place.favorites"), title: t("feed.favoritesTitle"), icon: "star" },
+  ]);
 
-  const MEDIA: { value: typeof kind; label: string }[] = [
-    { value: null, label: "Everything" },
-    { value: "clip", label: "Clips" },
-    { value: "screenshot", label: "Screenshots" },
-  ];
+  const MEDIA = $derived<{ value: typeof kind; label: string }[]>([
+    { value: null, label: t("library.media.all") },
+    { value: "clip", label: t("library.media.clips") },
+    { value: "screenshot", label: t("library.media.screenshots") },
+  ]);
 </script>
 
 <section class="page">
   <div class="page-top" use:stickyTop>
     <header class="page-head">
       <div>
-        <h1>Feed</h1>
-        <p class="subtitle">Clips your friends shared{server ? ` on ${server}` : ""}.</p>
+        <h1>{t("nav.feed")}</h1>
+        <p class="subtitle">{server ? t("feed.subtitleOn", { server }) : t("feed.subtitle")}</p>
       </div>
       <div class="page-tools">
         <button class="btn btn-ghost" onclick={() => api.openWebsite().catch((e) => toast(errorMessage(e), "error"))}>
-          <Icon name="external" size={16} /> Open website
+          <Icon name="external" size={16} /> {t("nav.openWebsite")}
         </button>
         <button class="btn" onclick={refresh} disabled={loading}>
-          <span class="refresh-icon" class:spinning={loading}><Icon name="retry" size={16} /></span> Refresh
+          <span class="refresh-icon" class:spinning={loading}><Icon name="retry" size={16} /></span> {t("common.refresh")}
         </button>
       </div>
     </header>
 
     <div class="filters">
-      <div class="segmented" role="group" aria-label="Show clips">
+      <div class="segmented" role="group" aria-label={t("library.showClips")}>
         {#each SHOWS as sh (sh.value)}
           <button
             class:active={show === sh.value}
@@ -252,7 +253,7 @@
           </button>
         {/each}
       </div>
-      <div class="segmented" role="group" aria-label="Clips or screenshots">
+      <div class="segmented" role="group" aria-label={t("library.clipsOrScreenshots")}>
         {#each MEDIA as m (m.label)}
           <button
             class:active={kind === m.value}
@@ -270,8 +271,8 @@
         bind:value={search}
         bind:input={searchInput}
         shortcut="/"
-        placeholder="Search by title, game or friend"
-        label="Search the feed"
+        placeholder={t("feed.searchPlaceholder")}
+        label={t("feed.searchLabel")}
         delay={300}
         onsearch={() => void load()}
       />
@@ -286,10 +287,10 @@
     <div class="empty">
       <div class="empty-icon error"><Icon name="alert" size={28} /></div>
       <p>{loadError}</p>
-      <button class="btn" onclick={refresh}><Icon name="retry" size={16} /> Try again</button>
+      <button class="btn" onclick={refresh}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     </div>
   {:else if !loaded}
-    <div class="clip-grid" aria-busy="true" aria-label="Loading the feed">
+    <div class="clip-grid" aria-busy="true" aria-label={t("feed.loading")}>
       {#each { length: 8 }, i (i)}
         <FeedCard clip={null} />
       {/each}
@@ -298,21 +299,21 @@
     <div class="empty">
       <div class="empty-icon"><Icon name="users" size={28} /></div>
       {#if search.trim()}
-        <p>No clips match “{search.trim()}”.</p>
+        <p>{t("library.empty.search", { search: search.trim() })}</p>
       {:else if favoritesOnly}
-        <p>No favorites yet. Star a clip to keep it here.</p>
+        <p>{t("library.empty.favorites")}</p>
       {:else if withMe}
-        <p>Nobody has tagged you in a clip yet.</p>
+        <p>{t("feed.emptyWithMe")}</p>
       {:else if game}
-        <p>No clips for this game yet.</p>
+        <p>{t("feed.emptyGame")}</p>
       {:else if kind}
-        <p>No {kind === "screenshot" ? "screenshots" : "clips"} shared yet.</p>
+        <p>{kind === "screenshot" ? t("feed.emptyScreenshots") : t("feed.emptyClips")}</p>
       {:else}
-        <h2>Nothing shared yet</h2>
-        <p>Upload a clip from My clips and it shows up here for everyone.</p>
+        <h2>{t("feed.emptyTitle")}</h2>
+        <p>{t("feed.emptyBody")}</p>
       {/if}
       {#if filtered}
-        <button class="btn" onclick={clearFilters}><Icon name="close" size={16} /> Clear filters</button>
+        <button class="btn" onclick={clearFilters}><Icon name="close" size={16} /> {t("common.clearFilters")}</button>
       {/if}
     </div>
   {:else}
@@ -339,10 +340,10 @@
       <div class="more" use:watchEnd>
         {#if moreFailed}
           <button class="btn" onclick={() => load(true)} disabled={loading}>
-            <Icon name="retry" size={16} /> Load older clips
+            <Icon name="retry" size={16} /> {t("feed.loadOlder")}
           </button>
         {:else}
-          <span class="spinner" role="status" aria-label="Loading older clips"></span>
+          <span class="spinner" role="status" aria-label={t("common.loadingOlder")}></span>
         {/if}
       </div>
     {/if}

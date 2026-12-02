@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale, t, type Key } from "../lib/i18n.svelte";
+  import { achievementDescription, achievementName } from "../lib/sharedText";
   import { untrack } from "svelte";
   import { ACHIEVEMENTS, type AchievementDef, type EarnedAchievement, type MyAchievements } from "@klipt/shared";
   import { api, errorCode, errorMessage } from "../lib/api";
@@ -40,37 +42,37 @@
   });
 
   const earned = $derived(new Map((mine?.earned ?? []).map((e) => [e.id, e] as [string, EarnedAchievement])));
-  const CATEGORIES: { id: AchievementDef["category"]; label: string }[] = [
-    { id: "milestones", label: "Milestones" },
-    { id: "social", label: "With friends" },
-    { id: "editor", label: "Editor" },
-    { id: "hidden", label: "Secret" },
+  const CATEGORIES: { id: AchievementDef["category"]; label: Key }[] = [
+    { id: "milestones", label: "achievements.group.milestones" },
+    { id: "social", label: "achievements.card.social" },
+    { id: "editor", label: "achievements.card.editor" },
+    { id: "hidden", label: "achievements.card.hidden" },
   ];
   const hiddenLeft = $derived(ACHIEVEMENTS.filter((a) => a.hidden && !earned.has(a.id)).length);
   const progress = $derived(mine ? mine.earned.length / ACHIEVEMENTS.length : 0);
 
   function dateOf(iso: string): string {
-    return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    return new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
   }
 </script>
 
 <section class="page achievements">
   <header>
-    <h1>Achievements</h1>
-    <p class="muted">Earned by clipping, editing and sharing. Some unlock new looks in Appearance.</p>
-    <div class="tally" aria-label={mine ? `${mine.earned.length} of ${ACHIEVEMENTS.length} achievements` : undefined}>
+    <h1>{t("nav.achievements")}</h1>
+    <p class="muted">{t("achievements.intro")}</p>
+    <div class="tally" aria-label={mine ? t("achievements.tallyAria", { n: mine.earned.length, of: ACHIEVEMENTS.length }) : undefined}>
       <div class="progress" style:--value={progress}><div></div></div>
-      <span class="count">{mine ? `${mine.earned.length} of ${ACHIEVEMENTS.length}` : "…"}</span>
+      <span class="count">{mine ? t("progress.of", { sent: mine.earned.length, total: ACHIEVEMENTS.length }) : "…"}</span>
     </div>
   </header>
 
   {#if loadError}
-    <p class="error" role="alert">{loadError} <button class="btn btn-sm" onclick={load}>Try again</button></p>
+    <p class="error" role="alert">{loadError} <button class="btn btn-sm" onclick={load}>{t("common.tryAgain")}</button></p>
   {/if}
 
   {#each CATEGORIES as cat (cat.id)}
     <section class="group">
-      <h2>{cat.label}</h2>
+      <h2>{t(cat.label)}</h2>
       <ul class="badges">
         {#each ACHIEVEMENTS.filter((a) => a.category === cat.id && (!a.hidden || earned.has(a.id))) as a (a.id)}
           {@const got = earned.get(a.id)}
@@ -81,8 +83,8 @@
               {#if !got}<span class="lock-pin"><Icon name="lock" size={11} /></span>{/if}
             </span>
             <span class="text">
-              <strong>{a.name}</strong>
-              <small>{a.description}</small>
+              <strong>{achievementName(a)}</strong>
+              <small>{achievementDescription(a)}</small>
               {#if got}<small class="when">{dateOf(got.earnedAt)}</small>{/if}
             </span>
           </li>
@@ -91,12 +93,12 @@
           {#each Array.from({ length: hiddenLeft }) as _, i (i)}
             <li class="badge secret">
               <span class="medal" aria-hidden="true"><Icon name="lock" size={20} /></span>
-              <span class="text"><strong>???</strong><small>A secret. Keep clipping.</small></span>
+              <span class="text"><strong>???</strong><small>{t("achievements.secretCard")}</small></span>
             </li>
           {/each}
         {/if}
       </ul>
-      {#if cat.id === "hidden" && hiddenLeft > 0}<p class="muted">+{hiddenLeft} hidden</p>{/if}
+      {#if cat.id === "hidden" && hiddenLeft > 0}<p class="muted">{t("achievements.hiddenLeft", { n: hiddenLeft })}</p>{/if}
     </section>
   {/each}
 </section>

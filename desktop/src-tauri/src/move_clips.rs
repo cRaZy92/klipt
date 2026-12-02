@@ -43,7 +43,7 @@ pub fn is_moving() -> bool {
 /// Refuses work that touches clip files while a move runs.
 pub fn check_not_moving() -> Result<()> {
     if is_moving() {
-        return Err(AppError::Refused("Klipt is moving your clips to the new folder. Try again when that's done.".into()));
+        return Err(AppError::Refused(crate::i18n::t("move.blocked")));
     }
     Ok(())
 }
@@ -178,11 +178,11 @@ struct Outcome {
 impl Outcome {
     /// The line the Jobs list and the move window show.
     fn message(&self) -> String {
-        let clips = |n: usize| if n == 1 { "1 clip".to_string() } else { format!("{n} clips") };
+        use crate::i18n::{tf, tn};
         if self.moved == self.total {
-            return format!("Moved {}.", clips(self.total));
+            return tn("move.moved", self.total as u64, &[]);
         }
-        let mut text = format!("Moved {} of {}. The rest are still in the old folder and still work.", self.moved, self.total);
+        let mut text = tf("move.movedSome", &[("moved", &self.moved), ("total", &self.total)]);
         if let Some(e) = &self.error {
             text.push_str(&format!(" ({e})"));
         }
@@ -227,7 +227,7 @@ fn run(library: &Mutex<Library>, files: &[Planned], new_root: &Path, cancel: &At
             if let Err(e) = fs::rename(&dest, &file.from) {
                 crate::elog!("klipt: can't put {} back: {e}", file.from.display());
             }
-            out.error = Some("Klipt couldn't update its library".into());
+            out.error = Some(crate::i18n::t("move.libraryFailed"));
             break;
         }
         out.moved += 1;
@@ -240,10 +240,10 @@ fn run(library: &Mutex<Library>, files: &[Planned], new_root: &Path, cancel: &At
 /// A short reason for the user.
 fn reason(e: &io::Error) -> String {
     match e.kind() {
-        io::ErrorKind::StorageFull => "the new folder's drive is full".into(),
-        io::ErrorKind::PermissionDenied => "Klipt isn't allowed to write there".into(),
-        io::ErrorKind::ResourceBusy => "a clip is in use by another program".into(),
-        _ if e.raw_os_error() == Some(32) => "a clip is in use by another program".into(),
+        io::ErrorKind::StorageFull => crate::i18n::t("move.driveFull"),
+        io::ErrorKind::PermissionDenied => crate::i18n::t("move.notAllowed"),
+        io::ErrorKind::ResourceBusy => crate::i18n::t("move.inUse"),
+        _ if e.raw_os_error() == Some(32) => crate::i18n::t("move.inUse"),
         _ => e.to_string(),
     }
 }
@@ -286,28 +286,28 @@ pub fn cancel_move_clips() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-fn busy_reason(app: &AppHandle) -> Option<&'static str> {
+fn busy_reason(app: &AppHandle) -> Option<String> {
     if app.state::<Uploads>().count() > 0 {
-        return Some("A clip is uploading or exporting. Try again once that's done.");
+        return Some(crate::i18n::t("move.busyUploading"));
     }
     if crate::import::is_running() {
-        return Some("Clips are being imported. Try again once that's done.");
+        return Some(crate::i18n::t("move.busyImporting"));
     }
     let busy = app
         .state::<JobList>()
         .views()
         .into_iter()
         .any(|j| j.state == JobState::Running && matches!(j.kind, JobKind::Combine | JobKind::Download));
-    busy.then_some("Clips are being combined or downloaded. Try again once that's done.")
+    busy.then(|| crate::i18n::t("move.busyCombining"))
 }
 
 fn start(app: AppHandle, from: PathBuf) -> Result<u64> {
     if MOVING.swap(true, Ordering::SeqCst) {
-        return Err(AppError::Refused("Your clips are already being moved.".into()));
+        return Err(AppError::Refused(crate::i18n::t("move.alreadyMoving")));
     }
     let guard = MovingGuard;
     if let Some(reason) = busy_reason(&app) {
-        return Err(AppError::Refused(reason.into()));
+        return Err(AppError::Refused(reason));
     }
     let (files, new_root) = files_to_move(&app, &from)?;
     CANCEL.store(false, Ordering::SeqCst);
@@ -315,7 +315,7 @@ fn start(app: AppHandle, from: PathBuf) -> Result<u64> {
     let job = Job::start(&app, JobKind::Move, &title, None);
     let id = job.id();
     let total_bytes: u64 = files.iter().map(|f| f.bytes).sum();
-    job.step("Moving clips", 0.0, 1.0, true);
+    job.step(&crate::i18n::t("job.moving"), 0.0, 1.0, true);
     job.bytes(0, total_bytes);
     let worker = app.clone();
     std::thread::Builder::new()

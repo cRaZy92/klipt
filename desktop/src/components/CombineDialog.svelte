@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, fileUrl, on, type ClipView } from "../lib/api";
   import { combinedLength, combinedTitle, moveItem } from "../lib/combine";
   import { formatDuration, uploadTitle } from "../lib/format";
@@ -55,7 +56,7 @@
   }
 </script>
 
-<Modal title="Combine {order.length} clips" onclose={close} closeOnBackdrop={false} width="32rem">
+<Modal title={t("combine.title", { count: order.length })} onclose={close} closeOnBackdrop={false} width="32rem">
   {#if !working}
     <form
       id="combine-form"
@@ -65,12 +66,12 @@
       }}
     >
       <label class="field">
-        <span>Title</span>
+        <span>{t("common.title")}</span>
         <!-- svelte-ignore a11y_autofocus -->
         <input class="input" bind:value={title} maxlength="100" autofocus />
       </label>
       <div class="order">
-        <p class="label">Order <span class="muted">· {length} in all</span></p>
+        <p class="label">{t("combine.order")} <span class="muted">· {t("albums.total", { length })}</span></p>
         <ol>
           {#each order as clip, i (clip.id)}
             <li>
@@ -88,22 +89,22 @@
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  aria-label="Move {uploadTitle(clip)} up"
+                  aria-label={t("combine.moveUp", { title: uploadTitle(clip) })}
                   disabled={i === 0}
                   onclick={() => (order = moveItem(order, i, -1))}><Icon name="arrowUp" size={15} /></button
                 >
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  aria-label="Move {uploadTitle(clip)} down"
+                  aria-label={t("combine.moveDown", { title: uploadTitle(clip) })}
                   disabled={i === order.length - 1}
                   onclick={() => (order = moveItem(order, i, 1))}><Icon name="arrowDown" size={15} /></button
                 >
                 <button
                   type="button"
                   class="btn btn-ghost btn-icon btn-sm"
-                  aria-label="Leave {uploadTitle(clip)} out"
-                  title="Leave out"
+                  aria-label={t("combine.leaveOutAria", { title: uploadTitle(clip) })}
+                  title={t("combine.leaveOut")}
                   disabled={order.length <= 2}
                   onclick={() => (order = order.filter((c) => c.id !== clip.id))}><Icon name="close" size={15} /></button
                 >
@@ -113,29 +114,27 @@
         </ol>
       </div>
       <p class="muted small">
-        Each clip goes in with its trim, cuts, zooms, blurred parts, subtitles and volumes. The result is a new clip in My clips; these
-        clips stay as they are.
+        {t("combine.help")}
       </p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </form>
   {:else}
-    <p class="status" role="status">Joining {order.length} clips into “{trimmedTitle}”…</p>
+    <p class="status" role="status">{t("combine.joining", { count: order.length, title: trimmedTitle })}</p>
     <div class="progress" style:--value={progress}><div></div></div>
     <p class="muted small">
-      The picture is encoded again, so this takes a while for long clips. You can close this window: the new clip shows
-      up in My clips when it's done.
+      {t("combine.workingHelp")}
     </p>
   {/if}
 
   {#snippet footer()}
     {#if !working}
-      <button class="btn" type="button" onclick={close}>Cancel</button>
-      <button class="btn" type="button" disabled={!trimmedTitle} onclick={() => combine(false)}>Just combine</button>
+      <button class="btn" type="button" onclick={close}>{t("common.cancel")}</button>
+      <button class="btn" type="button" disabled={!trimmedTitle} onclick={() => combine(false)}>{t("combine.just")}</button>
       <button class="btn btn-primary" type="submit" form="combine-form" disabled={!trimmedTitle}>
-        <Icon name="upload" size={16} /> Combine and upload
+        <Icon name="upload" size={16} /> {t("combine.andUpload")}
       </button>
     {:else}
-      <button class="btn" onclick={close}>Hide</button>
+      <button class="btn" onclick={close}>{t("uploadDialog.hide")}</button>
     {/if}
   {/snippet}
 </Modal>

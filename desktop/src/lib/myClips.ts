@@ -1,6 +1,7 @@
 // My clips merges the clips on this PC with your uploads on the server. Pure logic, tested in
 // myClips.test.ts; Library.svelte renders it.
 
+import { t } from "./i18n.svelte";
 import type { IconName } from "../components/Icon.svelte";
 import type { ClipView, GameCount, MyUpload, Sort } from "./api";
 
@@ -8,10 +9,21 @@ import type { ClipView, GameCount, MyUpload, Sort } from "./api";
 export type Where = "localOnly" | "both" | "online";
 
 /** Each place's icon (on the filter and the card) and name. */
+const where = (icon: IconName, key: "localOnly" | "both" | "online") => ({
+  icon,
+  get label() {
+    return t(`where.${key}` as const);
+  },
+  get title() {
+    return t(`where.${key}Title` as const);
+  },
+});
+
+/** Labels are getters, read in the current language where they're shown. */
 export const WHERE: Record<Where, { icon: IconName; label: string; title: string }> = {
-  localOnly: { icon: "pc", label: "Only on this PC", title: "Only on this PC: not uploaded" },
-  both: { icon: "cloudCheck", label: "On PC & uploaded", title: "On this PC and uploaded" },
-  online: { icon: "cloud", label: "Only uploaded", title: "Uploaded; not on this PC" },
+  localOnly: where("pc", "localOnly"),
+  both: where("cloudCheck", "both"),
+  online: where("cloud", "online"),
 };
 
 /** Which clips to show: everything, one place, or starred ones. */

@@ -147,70 +147,48 @@ impl AppError {
         }
     }
 
-    /// What the user sees. Never contains raw codes or internal details.
+    /// What the user sees, in the app's language. Never contains raw codes or internal details.
     pub fn user_message(&self) -> String {
+        use crate::i18n::{t, tf};
         match self {
-            AppError::ClipNotFound(_) => "That clip isn't in your library anymore.".into(),
-            AppError::ToolsMissing => "Klipt can't find FFmpeg, which it needs to read and export clips.".into(),
-            AppError::ToolFailed { .. } => {
-                "Klipt couldn't process this clip. The file may be damaged or missing.".into()
-            }
-            AppError::InvalidInput(_) => "That change isn't valid.".into(),
-            AppError::InvalidSettings(_) => "Some settings need fixing before they can be saved.".into(),
-            AppError::RecorderMissing(_) if cfg!(target_os = "linux") => {
-                "Klipt needs GPU Screen Recorder to record. Install it from your distribution's packages.".into()
-            }
-            AppError::RecorderMissing(_) => "Klipt's recorder is missing. Try reinstalling Klipt.".into(),
-            AppError::RecorderFailed(_) => "Recording couldn't start. Check your recording settings.".into(),
-            AppError::NotRecording => "Klipt isn't recording right now.".into(),
-            AppError::RecorderStarting => "Recording is still starting. Try again in a few seconds.".into(),
-            AppError::HotkeyTaken => {
-                "That shortcut is already used by another app (often an NVIDIA, AMD, Discord or Steam overlay). Pick a different one in Settings.".into()
-            }
-            AppError::HotkeyUnavailable(_) => {
-                "Klipt couldn't set up the save-clip shortcut. You can still save clips from the tray icon.".into()
-            }
-            AppError::HotkeyLost => "The save shortcut stopped working. Use the tray menu to save, or restart Klipt.".into(),
-            AppError::Unauthorized => "Your session has expired. Please log in again.".into(),
-            AppError::WrongCredentials => "Wrong username or password.".into(),
-            AppError::InvalidServerAddress => {
-                "That doesn't look like a server address. It should look like clips.example.com.".into()
-            }
-            AppError::ServerNotFound(_) => {
-                "Klipt couldn't find a Klipt server at that address. Check the address and your connection.".into()
-            }
-            AppError::InvalidTitle => "Give the clip a title (up to 100 characters).".into(),
-            AppError::AlreadyUploading => "This clip is already uploading.".into(),
-            AppError::FileMissing => "This clip's video file is missing. It may have been moved or deleted.".into(),
-            AppError::TooBig { size, limit } => {
-                let what = match (size, limit) {
-                    (Some(size), Some(limit)) => {
-                        format!("this clip is about {} and the server takes up to {}", gigabytes(*size), gigabytes(*limit))
-                    }
-                    (None, Some(limit)) => format!("the server takes clips up to {}", gigabytes(*limit)),
-                    (Some(size), None) => format!("the server refused this {} clip", gigabytes(*size)),
-                    (None, None) => "the server refused a clip this big".into(),
-                };
-                format!("Too big to upload: {what}. Make it shorter and try again.")
-            }
-            AppError::ClipBusy => {
-                "This clip is uploading or exporting right now. Try again when that's done.".into()
-            }
-            AppError::OverwriteOriginal => {
-                "That's the original clip. Choose a different name so it isn't overwritten.".into()
-            }
-            AppError::Internal(_) => "Something went wrong. Please try again.".into(),
+            AppError::ClipNotFound(_) => t("error.clipNotFound"),
+            AppError::ToolsMissing => t("error.toolsMissing"),
+            AppError::ToolFailed { .. } => t("error.toolFailed"),
+            AppError::InvalidInput(_) => t("error.invalidInput"),
+            AppError::InvalidSettings(_) => t("error.invalidSettings"),
+            AppError::RecorderMissing(_) if cfg!(target_os = "linux") => t("error.recorderMissingLinux"),
+            AppError::RecorderMissing(_) => t("error.recorderMissing"),
+            AppError::RecorderFailed(_) => t("error.recorderFailed"),
+            AppError::NotRecording => t("error.notRecording"),
+            AppError::RecorderStarting => t("error.recorderStarting"),
+            AppError::HotkeyTaken => t("error.hotkeyTaken"),
+            AppError::HotkeyUnavailable(_) => t("error.hotkeyUnavailable"),
+            AppError::HotkeyLost => t("error.hotkeyLost"),
+            AppError::Unauthorized => t("error.unauthorized"),
+            AppError::WrongCredentials => t("error.wrongCredentials"),
+            AppError::InvalidServerAddress => t("error.invalidServerAddress"),
+            AppError::ServerNotFound(_) => t("error.serverNotFound"),
+            AppError::InvalidTitle => t("error.invalidTitle"),
+            AppError::AlreadyUploading => t("error.alreadyUploading"),
+            AppError::FileMissing => t("error.fileMissing"),
+            AppError::TooBig { size, limit } => match (size, limit) {
+                (Some(size), Some(limit)) => {
+                    tf("error.tooBigBoth", &[("size", &gigabytes(*size)), ("limit", &gigabytes(*limit))])
+                }
+                (None, Some(limit)) => tf("error.tooBigLimit", &[("limit", &gigabytes(*limit))]),
+                (Some(size), None) => tf("error.tooBigSize", &[("size", &gigabytes(*size))]),
+                (None, None) => t("error.tooBig"),
+            },
+            AppError::ClipBusy => t("error.clipBusy"),
+            AppError::OverwriteOriginal => t("error.overwriteOriginal"),
+            AppError::Internal(_) => t("error.internal"),
             AppError::Refused(message) => message.clone(),
-            AppError::Network(_) => "Can't reach the Klipt server. Check your connection and try again.".into(),
-            AppError::ServerError(_) => "The server had a problem. Try again in a moment.".into(),
-            AppError::InvalidVideo(_) => "The server couldn't read this video. It may be damaged.".into(),
-            AppError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                "Klipt doesn't have permission to use that file or folder.".into()
-            }
-            AppError::Io(_) => "Something went wrong reading or writing a file.".into(),
-            AppError::Db(_) | AppError::Json(_) => {
-                "Something went wrong with Klipt's data. Try restarting the app.".into()
-            }
+            AppError::Network(_) => t("error.network"),
+            AppError::ServerError(_) => t("error.serverError"),
+            AppError::InvalidVideo(_) => t("error.invalidVideo"),
+            AppError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => t("error.permissionDenied"),
+            AppError::Io(_) => t("error.io"),
+            AppError::Db(_) | AppError::Json(_) => t("error.data"),
         }
     }
 }

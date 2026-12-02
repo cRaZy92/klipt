@@ -135,14 +135,14 @@ async fn run_session(
     let (screenshot, screenshot_error) = match &screenshot_trigger {
         None => (None, None),
         Some(_) if screenshot.is_empty() => {
-            (None, Some("The screenshot shortcut is taken by another app. Pick another one in Settings.".to_string()))
+            (None, Some(crate::i18n::t("hotkey.screenshotTaken")))
         }
         Some(_) => (Some(screenshot), None),
     };
     let (record, record_error) = match &record_trigger {
         None => (None, None),
         Some(_) if record.is_empty() => {
-            (None, Some("The recording shortcut is taken by another app. Pick another one in Settings.".to_string()))
+            (None, Some(crate::i18n::t("hotkey.recordTaken")))
         }
         Some(_) => (Some(record), None),
     };

@@ -118,19 +118,15 @@ pub fn notices(earned: &[Earned]) -> (Vec<AchievementNotice>, Vec<String>) {
     let quiet = unseen.iter().filter(|e| e.quiet).count();
     let mut out = Vec::new();
     if quiet > 0 {
-        let title = if quiet == 1 {
-            "You've already earned an achievement".to_string()
-        } else {
-            format!("You've already earned {quiet} achievements")
-        };
-        out.push(AchievementNotice { title, body: "See them in your profile.".into() });
+        let title = crate::i18n::tn("notify.alreadyEarned", quiet as u64, &[]);
+        out.push(AchievementNotice { title, body: crate::i18n::t("notify.alreadyEarnedBody") });
     }
     for e in unseen.iter().filter(|e| !e.quiet) {
         let body = match &e.reward_name {
-            Some(reward) => format!("{} · unlocked {reward}", e.description),
+            Some(reward) => crate::i18n::tf("notify.achievementReward", &[("description", &e.description), ("reward", reward)]),
             None => e.description.clone(),
         };
-        out.push(AchievementNotice { title: format!("Achievement unlocked: {}", e.name), body });
+        out.push(AchievementNotice { title: crate::i18n::tf("notify.achievementUnlocked", &[("name", &e.name)]), body });
     }
     (out, unseen.iter().map(|e| e.id.clone()).collect())
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { joinedLabel } from "@klipt/shared";
+  import { formatNumber, t } from "../lib/i18n.svelte";
+  import { joinedText } from "../lib/format";
   import { api, errorMessage, type UserProfile } from "../lib/api";
   import { forgetProfiles, hideCard, holdCard, hoverCard, loadProfile, openProfile, releaseCard } from "../lib/profiles.svelte";
   import { toast } from "../lib/toasts.svelte";
@@ -27,8 +28,7 @@
     return { left, top };
   });
 
-  const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-  const plural = (n: number, one: string) => `${n === 1 ? "1" : compact.format(n)} ${one}${n === 1 ? "" : "s"}`;
+  const compact = (n: number) => formatNumber(n, { notation: "compact", maximumFractionDigits: 1 });
 
   async function friend(p: UserProfile, add: boolean) {
     busy = true;
@@ -40,10 +40,10 @@
       if (hoverCard.profile?.user.username === p.user.username) hoverCard.profile = fresh;
       const was = p.friendState;
       toast(
-        fresh.friendState === "friends" ? `You and ${p.user.displayName} are friends now`
-        : fresh.friendState === "outgoing" ? "Friend request sent"
-        : was === "incoming" ? "Request declined"
-        : "Request cancelled",
+        fresh.friendState === "friends" ? t("friends.nowFriends", { name: p.user.displayName })
+        : fresh.friendState === "outgoing" ? t("friends.requestSent")
+        : was === "incoming" ? t("friends.requestDeclined")
+        : t("friends.requestCancelled"),
         "success",
       );
     } catch (e) {
@@ -76,7 +76,7 @@
     onmouseleave={releaseCard}
   >
     <div class="banner"></div>
-    <button class="head" onclick={() => openProfile(profile.user.username)} title="Open profile">
+    <button class="head" onclick={() => openProfile(profile.user.username)} title={t("friends.openProfile")}>
       <span class="ring"><Avatar name={profile.user.displayName} url={profile.user.avatarUrl ?? null} frame={profile.user.frame ?? null} size={56} /></span>
       <span class="names">
         <strong>{profile.user.displayName}</strong>
@@ -85,26 +85,26 @@
     </button>
 
     {#if profile.joinedAt}
-      <p class="joined">{joinedLabel(profile.joinedAt)}</p>
+      <p class="joined">{joinedText(profile.joinedAt)}</p>
     {/if}
     {#if profile.stats}
-      <p class="line">{plural(profile.stats.clips, "clip")} · {plural(profile.stats.views, "view")}</p>
+      <p class="line">{compact(profile.stats.clips)} {t("profile.clipsWord", { count: profile.stats.clips })} · {compact(profile.stats.views)} {t("profile.viewsWord", { count: profile.stats.views })}</p>
     {:else if !profile.full}
-      <p class="line">Only friends see everything {profile.user.displayName} posts.</p>
+      <p class="line">{t("hover.onlyFriends", { name: profile.user.displayName })}</p>
     {/if}
 
     <div class="actions">
       {#if profile.friendState === "none"}
-        <button class="btn btn-primary btn-sm" disabled={busy} onclick={() => friend(profile, true)}>Add friend</button>
+        <button class="btn btn-primary btn-sm" disabled={busy} onclick={() => friend(profile, true)}>{t("friends.add")}</button>
       {:else if profile.friendState === "outgoing"}
-        <button class="btn btn-sm" disabled={busy} onclick={() => friend(profile, false)}>Requested · Cancel</button>
+        <button class="btn btn-sm" disabled={busy} onclick={() => friend(profile, false)}>{t("friends.requestedCancel")}</button>
       {:else if profile.friendState === "incoming"}
-        <button class="btn btn-primary btn-sm" disabled={busy} onclick={() => friend(profile, true)}>Accept</button>
-        <button class="btn btn-sm" disabled={busy} onclick={() => friend(profile, false)}>Decline</button>
+        <button class="btn btn-primary btn-sm" disabled={busy} onclick={() => friend(profile, true)}>{t("friends.accept")}</button>
+        <button class="btn btn-sm" disabled={busy} onclick={() => friend(profile, false)}>{t("friends.decline")}</button>
       {:else if profile.friendState === "friends"}
-        <span class="friends">Friends</span>
+        <span class="friends">{t("friends.pill")}</span>
       {/if}
-      <button class="view" onclick={() => openProfile(profile.user.username)}>View profile</button>
+      <button class="view" onclick={() => openProfile(profile.user.username)}>{t("hover.viewProfile")}</button>
     </div>
   </div>
 {/if}

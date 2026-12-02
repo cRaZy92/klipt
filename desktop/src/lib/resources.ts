@@ -1,5 +1,6 @@
 // Settings → Resources: totals, the last minute of samples and the small graphs' shapes.
 
+import { t } from "./i18n.svelte";
 import type { ResourcePart, ResourceUsage } from "./api";
 
 /** One sample is taken a second while the page is open; the graphs show this many. */
@@ -10,11 +11,21 @@ export type Metric = "ram" | "cpu" | "gpu" | "vram";
 /** Klipt as a whole at one moment. GPU numbers are null when they can't be read. */
 export type Totals = Record<Metric, number | null>;
 
+const part = (key: ResourcePart) => ({
+  get label() {
+    return t(`resources.part.${key}` as const);
+  },
+  get detail() {
+    return t(`resources.part.${key}Detail` as const);
+  },
+});
+
+/** Labels are getters, read in the current language where they're shown. */
 export const PART_INFO: Record<ResourcePart, { label: string; detail: string }> = {
-  app: { label: "Klipt", detail: "The app itself: library, uploads, game detection." },
-  window: { label: "Window", detail: "Draws Klipt's screens. Closed after 5 minutes in the tray to free its memory." },
-  recorder: { label: "Recorder", detail: "Records in the background and keeps the last moments in memory." },
-  videoJobs: { label: "Video jobs", detail: "Exports, imports, screenshots and editor pictures, while they run." },
+  app: part("app"),
+  window: part("window"),
+  recorder: part("recorder"),
+  videoJobs: part("videoJobs"),
 };
 
 export function totals(usage: ResourceUsage): Totals {

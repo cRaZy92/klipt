@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
+  import { achievementDescription, achievementName, lookName } from "../lib/sharedText";
   import { untrack } from "svelte";
   import { ACCENTS, ACHIEVEMENTS, BANNERS, FRAMES, THEMES, type CosmeticId, type Looks, type MyAchievements } from "@klipt/shared";
   import { api, errorCode, errorMessage, type Account } from "../lib/api";
@@ -55,8 +57,8 @@
 
   function unlocksWith(id: CosmeticId): string {
     const a = ACHIEVEMENTS.find((x) => x.reward === id);
-    if (!a) return "Locked";
-    return a.hidden ? "Unlocks with a secret achievement" : `Unlocks with ${a.name}: ${a.description}`;
+    if (!a) return t("appearance.locked");
+    return a.hidden ? t("appearance.unlocksSecret") : t("appearance.unlocksWith", { name: achievementName(a), description: achievementDescription(a) });
   }
 
   async function equip(change: Partial<Looks>) {
@@ -98,8 +100,8 @@
 
 <section class="page appearance">
   <header>
-    <h1>Appearance</h1>
-    <p class="muted">Colours and themes change what you see. Your picture, frame and banner are what friends see on you.</p>
+    <h1>{t("nav.appearance")}</h1>
+    <p class="muted">{t("appearance.intro")}</p>
   </header>
 
   <div class="hero banner-{looks.banner ?? 'none'}" class:has-banner={!!looks.banner}>
@@ -111,17 +113,17 @@
   </div>
 
   {#if loadError}
-    <p class="error" role="alert">{loadError} <button class="btn btn-sm" onclick={load}>Try again</button></p>
+    <p class="error" role="alert">{loadError} <button class="btn btn-sm" onclick={load}>{t("common.tryAgain")}</button></p>
   {/if}
 
   <section class="group">
-    <h3>Picture</h3>
+    <h3>{t("settings.picture.title")}</h3>
     <div class="row">
-      <button class="btn btn-primary" onclick={choosePicture} disabled={busy}>Change picture</button>
-      {#if account.avatarUrl}<button class="btn" onclick={removePicture} disabled={busy}>Remove</button>{/if}
+      <button class="btn btn-primary" onclick={choosePicture} disabled={busy}>{t("settings.picture.change")}</button>
+      {#if account.avatarUrl}<button class="btn" onclick={removePicture} disabled={busy}>{t("card.remove")}</button>{/if}
     </div>
 
-    <h3>Accent colour</h3>
+    <h3>{t("appearance.accent")}</h3>
     <div class="choices">
       {#each ACCENTS as a (a.id)}
         {@const locked = !unlocked.has(`accent:${a.id}`)}
@@ -131,43 +133,43 @@
           class:locked
           disabled={busy && !locked}
           aria-disabled={locked || undefined}
-          title={locked ? undefined : a.name}
+          title={locked ? undefined : lookName("accent", a.id, a.name)}
           aria-pressed={looks.accent === a.id}
           use:tips.trigger={locked ? unlocker(`accent:${a.id}`) : null}
           onclick={() => !locked && equip({ accent: a.id })}
         >
           <span class="swatch" style:--c={a.color}></span>
-          {a.name}
+          {lookName("accent", a.id, a.name)}
           {#if locked}{@render lock(`accent:${a.id}`)}{/if}
         </button>
       {/each}
     </div>
 
-    <h3>Theme</h3>
+    <h3>{t("appearance.theme")}</h3>
     <div class="choices">
-      {#each THEMES as t (t.id)}
-        {@const locked = !unlocked.has(`theme:${t.id}`)}
+      {#each THEMES as th (th.id)}
+        {@const locked = !unlocked.has(`theme:${th.id}`)}
         <button
           class="choice"
-          class:on={looks.theme === t.id}
+          class:on={looks.theme === th.id}
           class:locked
           disabled={busy && !locked}
           aria-disabled={locked || undefined}
-          title={locked ? undefined : t.name}
-          aria-pressed={looks.theme === t.id}
-          use:tips.trigger={locked ? unlocker(`theme:${t.id}`) : null}
-          onclick={() => !locked && equip({ theme: t.id })}
+          title={locked ? undefined : lookName("theme", th.id, th.name)}
+          aria-pressed={looks.theme === th.id}
+          use:tips.trigger={locked ? unlocker(`theme:${th.id}`) : null}
+          onclick={() => !locked && equip({ theme: th.id })}
         >
-          <span class="theme-chip" style:--b={t.tokens["--bg"]} style:--s={t.tokens["--surface-3"]}></span>
-          {t.name}
-          {#if locked}{@render lock(`theme:${t.id}`)}{/if}
+          <span class="theme-chip" style:--b={th.tokens["--bg"]} style:--s={th.tokens["--surface-3"]}></span>
+          {lookName("theme", th.id, th.name)}
+          {#if locked}{@render lock(`theme:${th.id}`)}{/if}
         </button>
       {/each}
     </div>
 
-    <h3>Avatar frame</h3>
+    <h3>{t("appearance.frame")}</h3>
     <div class="choices">
-      <button class="choice" class:on={!looks.frame} disabled={busy} aria-pressed={!looks.frame} onclick={() => equip({ frame: null })}>None</button>
+      <button class="choice" class:on={!looks.frame} disabled={busy} aria-pressed={!looks.frame} onclick={() => equip({ frame: null })}>{t("appearance.none")}</button>
       {#each FRAMES as f (f.id)}
         {@const locked = !unlocked.has(`frame:${f.id}`)}
         <button
@@ -176,21 +178,21 @@
           class:locked
           disabled={busy && !locked}
           aria-disabled={locked || undefined}
-          title={locked ? undefined : f.name}
+          title={locked ? undefined : lookName("frame", f.id, f.name)}
           aria-pressed={looks.frame === f.id}
           use:tips.trigger={locked ? unlocker(`frame:${f.id}`) : null}
           onclick={() => !locked && equip({ frame: f.id })}
         >
           <Avatar name={account.displayName} url={account.avatarUrl} frame={f.id} size={32} />
-          {f.name}
+          {lookName("frame", f.id, f.name)}
           {#if locked}{@render lock(`frame:${f.id}`)}{/if}
         </button>
       {/each}
     </div>
 
-    <h3>Profile banner</h3>
+    <h3>{t("appearance.banner")}</h3>
     <div class="choices">
-      <button class="choice" class:on={!looks.banner} disabled={busy} aria-pressed={!looks.banner} onclick={() => equip({ banner: null })}>None</button>
+      <button class="choice" class:on={!looks.banner} disabled={busy} aria-pressed={!looks.banner} onclick={() => equip({ banner: null })}>{t("appearance.none")}</button>
       {#each BANNERS as b (b.id)}
         {@const locked = !unlocked.has(`banner:${b.id}`)}
         <button
@@ -199,13 +201,13 @@
           class:locked
           disabled={busy && !locked}
           aria-disabled={locked || undefined}
-          title={locked ? undefined : b.name}
+          title={locked ? undefined : lookName("banner", b.id, b.name)}
           aria-pressed={looks.banner === b.id}
           use:tips.trigger={locked ? unlocker(`banner:${b.id}`) : null}
           onclick={() => !locked && equip({ banner: b.id })}
         >
           <span class="banner-chip banner-{b.id}"></span>
-          {b.name}
+          {lookName("banner", b.id, b.name)}
           {#if locked}{@render lock(`banner:${b.id}`)}{/if}
         </button>
       {/each}
@@ -222,7 +224,7 @@
     onsaved={(a) => {
       cropping = null;
       onaccount(a);
-      toast("Picture saved", "success");
+      toast(t("settings.picture.saved"), "success");
     }}
   />
 {/if}

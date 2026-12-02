@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import Icon from "./Icon.svelte";
 
   // A small pill on a server clip's thumbnail while the server compresses it to save space. The
@@ -10,12 +11,10 @@
   <span
     class="proc"
     class:running={state === "running"}
-    title={state === "running"
-      ? "Compressing on the server to save space. It already plays."
-      : "Waiting to be compressed on the server. It already plays."}
+    title={state === "running" ? t("processing.runningTitle") : t("processing.queuedTitle")}
   >
     <Icon name={state === "running" ? "spinner" : "clock"} size={12} />
-    {state === "running" ? "Processing" : "Queued"}
+    {state === "running" ? t("processing.running") : t("admin.state.queued")}
   </span>
 {/if}
 

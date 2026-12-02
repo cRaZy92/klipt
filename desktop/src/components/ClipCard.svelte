@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import GameIcon from "./GameIcon.svelte";
   import { api, fileUrl, type ClipView, type Visibility } from "../lib/api";
   import { toVisibility, VISIBILITY } from "../lib/visibility";
@@ -173,15 +174,15 @@
       onvisibility?.("friends");
     }}
     disabled={busy || !onvisibility}
-    title="Only people with the link can see it. Click to show it to your friends"
+    title={t("card.linkOnlyTitle")}
   >
-    Link only
+    {t("visibility.link")}
   </button>
 {/snippet}
 
 {#snippet selectPill()}
   <Icon name="check" size={15} />
-  {selected ? "Unselect" : "Select"}
+  {selected ? t("card.unselect") : t("card.select")}
 {/snippet}
 
 <article class="card clip-card rise" class:missing={clip.fileMissing} class:menu-open={menuOpen} class:selected class:selecting class:previewing={previewPlaying} style:--i={index} {oncontextmenu}>
@@ -192,8 +193,8 @@
         class="select"
         role="checkbox"
         aria-checked={selected}
-        aria-label="Select {clip.title}"
-        title={selected ? "Selected" : "Select (or Ctrl+click the picture)"}
+        aria-label={t("card.selectAria", { title: clip.title })}
+        title={selected ? t("card.selected") : t("card.selectTitle")}
         onclick={onselect}
       >
         <Icon name="check" size={14} />
@@ -221,21 +222,21 @@
       ></video>
     {/if}
     {#if onview && !clip.fileMissing}
-      <button class="open" onclick={(e) => open(e, onview)} aria-label="View {clip.title}">
-        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="image" size={15} /> View{/if}</span>
+      <button class="open" onclick={(e) => open(e, onview)} aria-label={t("card.viewAria", { title: clip.title })}>
+        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="image" size={15} /> {t("common.view")}{/if}</span>
       </button>
     {:else if onplay}
-      <button class="open" onclick={(e) => open(e, onplay)} aria-label="Play {clip.title}">
-        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="play" size={15} /> Play{/if}</span>
+      <button class="open" onclick={(e) => open(e, onplay)} aria-label={t("common.playTitle", { title: clip.title })}>
+        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="play" size={15} /> {t("player.play")}{/if}</span>
       </button>
     {:else if onedit && !clip.fileMissing}
       <!-- Not uploaded yet: the whole picture opens the editor, which is also where the clip plays. -->
-      <button class="open" onclick={(e) => open(e, onedit)} disabled={busy && !selecting} aria-label="Edit {clip.title}">
-        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="scissors" size={15} /> Edit{/if}</span>
+      <button class="open" onclick={(e) => open(e, onedit)} disabled={busy && !selecting} aria-label={t("card.editAria", { title: clip.title })}>
+        <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="scissors" size={15} /> {t("card.edit")}{/if}</span>
       </button>
     {/if}
     {#if clip.fileMissing}
-      <span class="badge badge-missing"><Icon name="alert" size={13} /> File missing</span>
+      <span class="badge badge-missing"><Icon name="alert" size={13} /> {t("card.fileMissing")}</span>
     {:else}
       {@const where = WHERE[uploaded ? "both" : "localOnly"]}
       <span class="badge badge-icon {uploaded ? 'badge-uploaded' : 'badge-local'}" role="img" aria-label={where.title} title={where.title}>
@@ -245,18 +246,18 @@
     {#if uploaded && clip.visibility === "link" && !clip.fileMissing}
       {@render linkOnly()}
     {:else if uploaded && clip.visibility === "public" && !clip.fileMissing}
-      <span class="link-only public" title="Public: anyone can find it on your profile"><Icon name="globe" size={12} /> Public</span>
+      <span class="link-only public" title={t("card.publicTitle")}><Icon name="globe" size={12} /> {t("visibility.public")}</span>
     {/if}
     <ProcessingPill state={processing} />
     {#if clip.kind === "screenshot"}
-      <span class="duration" title="Screenshot"><Icon name="image" size={13} /></span>
+      <span class="duration" title={t("card.screenshot")}><Icon name="image" size={13} /></span>
     {:else}
-      <span class="duration" class:edited={length !== recorded} title={clip.isRecording ? "Recording" : undefined}>
+      <span class="duration" class:edited={length !== recorded} title={clip.isRecording ? t("card.recording") : undefined}>
         {#if clip.isRecording}<Icon name="record" size={12} />{/if}
         {#if length !== recorded}
           <Icon name="scissors" size={12} />
           {length}
-          <s aria-label="recorded {recorded}">{recorded}</s>
+          <s aria-label={t("card.recorded", { length: recorded })}>{recorded}</s>
         {:else}
           {length}
         {/if}
@@ -268,12 +269,12 @@
         class:on={clip.favorite}
         onclick={onfavorite}
         aria-pressed={clip.favorite}
-        aria-label={clip.favorite ? "Remove from favorites" : "Add to favorites"}
+        aria-label={clip.favorite ? t("common.unfavorite") : t("common.favorite")}
         title={clip.favorite
           ? cleanupDeletesFavorites
-            ? "Favorite"
-            : "Favorite: kept by the automatic cleanup"
-          : "Add to favorites"}
+            ? t("card.favorite")
+            : t("card.favoriteKept")
+          : t("common.favorite")}
       >
         <Icon name={clip.favorite ? "starFilled" : "star"} size={16} />
       </button>
@@ -284,7 +285,7 @@
         <span class="status" class:failed={job.status === "failed"}>{statusLabel(job)}</span>
         {#if job.status === "queued"}
           <div class="overlay-actions">
-            <button class="btn btn-sm" onclick={() => forgetUpload(clip.id)}>Don't upload</button>
+            <button class="btn btn-sm" onclick={() => forgetUpload(clip.id)}>{t("card.dontUpload")}</button>
           </div>
         {:else if busy}
           <div class="progress" class:indeterminate={progress === null} style:--value={progress ?? undefined}>
@@ -294,9 +295,9 @@
         {:else if job.status === "failed"}
           <div class="overlay-actions">
             <button class="btn btn-sm btn-primary" onclick={() => retryUpload(clip.id)}>
-              <Icon name="retry" size={15} /> Try again
+              <Icon name="retry" size={15} /> {t("common.tryAgain")}
             </button>
-            <button class="btn btn-sm" onclick={() => forgetUpload(clip.id)}>Dismiss</button>
+            <button class="btn btn-sm" onclick={() => forgetUpload(clip.id)}>{t("admin.dismiss")}</button>
           </div>
         {/if}
       </div>
@@ -307,7 +308,7 @@
     <h3 title={clip.title}>{clip.title}</h3>
     <p class="meta">
       {#if clip.gameName}<GameIcon name={clip.gameName} steamAppId={clip.steamAppId} size="1rem"><span class="game-dot" style:--hue={hueOf(clip.gameName)}></span></GameIcon>{/if}
-      <span class="game" class:unknown={!clip.gameName}>{clip.gameName ?? "Unknown game"}</span>
+      <span class="game" class:unknown={!clip.gameName}>{clip.gameName ?? t("common.unknownGame")}</span>
       <span aria-hidden="true">·</span>
       <span class="when">{relativeDate(clip.createdAt, now)}</span>
     </p>
@@ -316,35 +317,35 @@
   <div class="actions">
     {#if clip.fileMissing}
       {#if uploaded}
-        <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> Copy link</button>
-        <button class="btn btn-sm btn-ghost btn-icon" onclick={onremove} aria-label="Remove from library" title="Remove from library">
+        <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> {t("common.copyLink")}</button>
+        <button class="btn btn-sm btn-ghost btn-icon" onclick={onremove} aria-label={t("card.removeFromLibrary")} title={t("card.removeFromLibrary")}>
           <Icon name="trash" size={16} />
         </button>
       {:else}
-        <button class="btn btn-sm grow" onclick={onremove}><Icon name="trash" size={15} /> Remove from library</button>
+        <button class="btn btn-sm grow" onclick={onremove}><Icon name="trash" size={15} /> {t("card.removeFromLibrary")}</button>
       {/if}
     {:else}
       {#if uploaded}
-        <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> Copy link</button>
+        <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> {t("common.copyLink")}</button>
       {:else if onedit}
         <!-- Clips are trimmed before they're shared, so editing leads; a straight upload is in the menu. -->
-        <button class="btn btn-sm btn-soft grow" onclick={onedit} disabled={busy} title="Trim and volume">
-          <Icon name="scissors" size={15} /> Edit
+        <button class="btn btn-sm btn-soft grow" onclick={onedit} disabled={busy} title={t("card.editTitle")}>
+          <Icon name="scissors" size={15} /> {t("card.edit")}
         </button>
       {:else}
         <button class="btn btn-sm btn-soft grow" onclick={onupload} disabled={busy}>
-          <Icon name="upload" size={15} /> Upload
+          <Icon name="upload" size={15} /> {t("common.upload")}
         </button>
       {/if}
       {#if onedit && uploaded}
-        <button class="btn btn-sm btn-ghost btn-icon" onclick={onedit} disabled={busy} aria-label="Edit" title="Trim and volume">
+        <button class="btn btn-sm btn-ghost btn-icon" onclick={onedit} disabled={busy} aria-label={t("card.edit")} title={t("card.editTitle")}>
           <Icon name="scissors" size={16} />
         </button>
       {/if}
       <div class="menu-wrap" bind:this={menuWrap}>
         <button
           class="btn btn-sm btn-ghost btn-icon"
-          aria-label="More actions"
+          aria-label={t("common.moreActions")}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onclick={() => (menuOpen = !menuOpen)}
@@ -353,10 +354,10 @@
         </button>
         {#if menuOpen}
           <div class="menu" role="menu" use:menu={{ close: () => (menuOpen = false) }}>
-            <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> Rename</button>
-            <button role="menuitem" onclick={() => pick(onsetgame)}><Icon name="tag" size={16} /> Set game</button>
+            <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> {t("card.rename")}</button>
+            <button role="menuitem" onclick={() => pick(onsetgame)}><Icon name="tag" size={16} /> {t("library.setGame")}</button>
             <button role="menuitem" onclick={() => pick(onshowfolder)}>
-              <Icon name="folder" size={16} /> Show in folder
+              <Icon name="folder" size={16} /> {t("common.showInFolder")}
             </button>
             {#if uploaded && onvisibility}
               <hr />
@@ -369,20 +370,20 @@
               <hr />
             {/if}
             {#if uploaded && onalbum}
-              <button role="menuitem" onclick={() => pick(onalbum)}><Icon name="album" size={16} /> Add to album</button>
+              <button role="menuitem" onclick={() => pick(onalbum)}><Icon name="album" size={16} /> {t("card.addToAlbum")}</button>
             {/if}
             {#if uploaded}
               <button role="menuitem" onclick={() => pick(onupload)} disabled={busy}>
-                <Icon name="upload" size={16} /> Upload again
+                <Icon name="upload" size={16} /> {t("card.uploadAgain")}
               </button>
             {:else if onedit}
               <button role="menuitem" onclick={() => pick(onupload)} disabled={busy}>
-                <Icon name="upload" size={16} /> Upload full clip
+                <Icon name="upload" size={16} /> {t("card.uploadFull")}
               </button>
             {/if}
             <hr />
             <button role="menuitem" class="danger" onclick={() => pick(onremove)} disabled={busy}>
-              <Icon name="trash" size={16} /> Remove
+              <Icon name="trash" size={16} /> {t("card.remove")}
             </button>
           </div>
         {/if}

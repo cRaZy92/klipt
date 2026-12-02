@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { removalChoices, type RemoveWhere } from "../lib/removal";
   import Modal from "./Modal.svelte";
 
@@ -29,25 +30,25 @@
   let where = $state<RemoveWhere>(choices.initial);
 </script>
 
-<Modal title={one ? "Delete clip?" : `Delete ${total} clips?`} {onclose}>
+<Modal title={one ? t("delete.titleOne") : t("delete.titleMany", { count: total })} {onclose}>
   {#if one}
     <p><strong>{local[0]?.title ?? online[0]?.title}</strong></p>
   {:else if online.length > 0 && local.length > 0}
-    <p class="muted">{local.length} on this PC, {online.length} only online.</p>
+    <p class="muted">{t("delete.split", { local: local.length, online: online.length })}</p>
   {/if}
-  <div class="pick-list" role="radiogroup" aria-label="Where to delete from">
+  <div class="pick-list" role="radiogroup" aria-label={t("delete.where")}>
     {#if choices.library}
       <label class="pick">
         <input type="radio" bind:group={where} value="library" />
         <span>
-          <strong>Remove from library only</strong>
+          <strong>{t("delete.libraryOnly")}</strong>
           <small>
             {#if one}
-              {local[0].fileMissing ? "Its file is already gone" : "The file stays in its folder"}{local[0].uploaded
-                ? " and the link keeps working"
-                : ""}.
+              {local[0].fileMissing
+                ? local[0].uploaded ? t("delete.fileGoneLink") : t("delete.fileGone")
+                : local[0].uploaded ? t("delete.fileStaysLink") : t("delete.fileStays")}
             {:else}
-              Files stay in their folders and links keep working.
+              {t("delete.filesStay")}
             {/if}
           </small>
         </span>
@@ -57,17 +58,14 @@
       <label class="pick">
         <input type="radio" bind:group={where} value="local" />
         <span>
-          <strong>Delete from this PC</strong>
+          <strong>{t("delete.fromPc")}</strong>
           <small>
             {#if one}
-              {local[0].uploaded
-                ? "The upload and its link keep working."
-                : "The video file is deleted. It isn't uploaded, so it's gone for good."}
+              {local[0].uploaded ? t("delete.uploadKeeps") : t("delete.goneForGood")}
             {:else if choices.notUploaded > 0}
-              Uploads keep working, but {choices.notUploaded === 1 ? "1 clip isn't" : `${choices.notUploaded} clips aren't`} uploaded
-              and will be gone for good.
+              {t("delete.someNotUploaded", { count: choices.notUploaded })}
             {:else}
-              The files are deleted. Uploads and their links keep working.
+              {t("delete.filesDeleted")}
             {/if}
           </small>
         </span>
@@ -77,10 +75,10 @@
       <label class="pick danger">
         <input type="radio" bind:group={where} value="everywhere" />
         <span>
-          <strong>{choices.library ? "Delete everywhere" : "Delete from the server"}</strong>
+          <strong>{choices.library ? t("delete.everywhere") : t("delete.fromServer")}</strong>
           <small>
-            {choices.library ? "This PC and the server." : ""}
-            {one ? "The link stops working" : "Links stop working"} for everyone.
+            {choices.library ? t("delete.pcAndServer") : ""}
+            {one ? t("delete.linkStops") : t("delete.linksStop")}
           </small>
         </span>
       </label>
@@ -88,15 +86,14 @@
   </div>
   {#if online.length > 0 && where !== "everywhere"}
     <p class="muted hint">
-      {online.length === 1 ? "1 clip is" : `${online.length} clips are`} only online, so only “Delete everywhere” deletes
-      {online.length === 1 ? "it" : "them"}.
+      {t("delete.onlyOnline", { count: online.length })}
     </p>
   {/if}
   {#snippet footer()}
-    <button class="btn" onclick={onclose} disabled={busy}>Cancel</button>
+    <button class="btn" onclick={onclose} disabled={busy}>{t("common.cancel")}</button>
     <button class="btn btn-danger" onclick={() => onconfirm(where)} disabled={busy}>
       {#if busy}<span class="spinner"></span>{/if}
-      {where === "library" ? "Remove" : "Delete"}
+      {where === "library" ? t("card.remove") : t("common.delete")}
     </button>
   {/snippet}
 </Modal>

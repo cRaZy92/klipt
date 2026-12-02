@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorMessage, on, onWindowHidden, type ClipView, type EditInput, type EditorData, type GameCount, type Visibility } from "../lib/api";
@@ -245,7 +246,7 @@
    * until they end.
    */
   const editLocked = $derived(uploading || exporting);
-  const nothingKept = "Keep at least part of the clip";
+  const nothingKept = $derived(t("editor.nothingKept"));
 
   // An upload saves its title as the clip's: show it here at once, not on the next open.
   $effect(() => {
@@ -282,7 +283,7 @@
   async function copyLink() {
     try {
       await api.copyShareLink(clip.id);
-      toast("Link copied!", "success");
+      toast(t("common.linkCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -424,14 +425,14 @@
       saveStatus = status;
       if (status !== "failed") return;
       if (closed) leaveSaveFailed(error);
-      else toast(`Couldn't save: ${errorMessage(error)}`, "error");
+      else toast(t("editor.saveFailed", { reason: errorMessage(error) }), "error");
     },
   });
 
   /** A save failed after the editor closed: toasts are app-wide, so the library shows it. */
   function leaveSaveFailed(error: unknown) {
     console.error("Couldn't save the edit on leaving", error);
-    toast(`Couldn't save your changes to ${data?.clip.title ?? clip.title}`, "error");
+    toast(t("editor.saveFailedOnLeave", { title: data?.clip.title ?? clip.title }), "error");
   }
 
   // The upload or export ended: save what is still waiting.
@@ -502,14 +503,14 @@
   function audioTracks(d: EditorData): { key: string; url: string; name: string; label: string }[] {
     return [
       // An imported clip with more tracks: Klipt can't know which one is the game.
-      { key: "game", url: d.gameAudioUrl, name: "game", label: d.extraTracks.length > 0 ? "Track 1" : "Game" },
-      ...(d.micAudioUrl ? [{ key: "mic", url: d.micAudioUrl, name: "microphone", label: "Mic" }] : []),
-      ...(d.voiceAudioUrl ? [{ key: "voice", url: d.voiceAudioUrl, name: "voice chat", label: "Voice chat" }] : []),
-      ...d.extraTracks.map((t) => ({
-        key: `track-${t.index}`,
-        url: t.audioUrl,
-        name: `track ${t.index + 1}`,
-        label: `Track ${t.index + 1}`,
+      { key: "game", url: d.gameAudioUrl, name: "game", label: d.extraTracks.length > 0 ? t("editor.track", { n: 1 }) : t("editor.game") },
+      ...(d.micAudioUrl ? [{ key: "mic", url: d.micAudioUrl, name: "microphone", label: t("editor.mic") }] : []),
+      ...(d.voiceAudioUrl ? [{ key: "voice", url: d.voiceAudioUrl, name: "voice chat", label: t("editor.voiceChat") }] : []),
+      ...d.extraTracks.map((tr) => ({
+        key: `track-${tr.index}`,
+        url: tr.audioUrl,
+        name: `track ${tr.index + 1}`,
+        label: t("editor.track", { n: tr.index + 1 }),
       })),
     ];
   }
@@ -606,13 +607,13 @@
       // No sound at all (e.g. Web Audio isn't available): the video still plays, silently.
       if (closed) return;
       silent = true;
-      toast("Couldn't play sound for this clip.", "error");
+      toast(t("editor.noSound"), "error");
       audioReady = true;
       return;
     }
     if (closed) return;
-    for (const t of tracks) {
-      if (failed.includes(t.key)) toast(`Couldn't load the ${t.name} track`, "error");
+    for (const tr of tracks) {
+      if (failed.includes(tr.key)) toast(t("editor.trackFailed", { track: tr.label }), "error");
     }
     audioReady = true;
   }
@@ -1051,7 +1052,7 @@
     if (editLocked) return;
     const next = splitAt(pieces, position, trim);
     if (next) pieces = next;
-    else toast("Can't split here: too close to a split or the trim, or outside the trim", "error");
+    else toast(t("editor.cantSplit"), "error");
   }
 
   /** I / O: the trim starts or ends at the playhead. */
@@ -1068,7 +1069,7 @@
     if (editLocked) return;
     const next = addZoomAt(zooms, position, trim);
     if (!next) {
-      toast("Can't zoom here: inside another zoom, too close to the next one, or outside the trim", "error");
+      toast(t("editor.cantZoom"), "error");
       return;
     }
     zooms = next;
@@ -1083,7 +1084,7 @@
     if (editLocked) return;
     const next = addBlurAt(blurs, position, trim);
     if (!next) {
-      toast("Can't blur here: inside another blurred part, too close to the next one, or outside the trim", "error");
+      toast(t("editor.cantBlur"), "error");
       return;
     }
     blurs = next;
@@ -1110,7 +1111,7 @@
     if (editLocked) return;
     const next = addSubtitleAt(subtitles, position, trim);
     if (!next) {
-      toast("Can't add a subtitle here: inside another one, too close to the next one, or outside the trim", "error");
+      toast(t("editor.cantSubtitle"), "error");
       return;
     }
     if (playing) pause();
@@ -1194,7 +1195,7 @@
     if (editLocked) return;
     const next = addPart(audioParts, track, position, trim);
     if (!next) {
-      toast("Can't mute a part here: inside another one on this track, too close to the next one, or outside the trim", "error");
+      toast(t("editor.cantMute"), "error");
       return;
     }
     audioParts = next.parts;
@@ -1329,9 +1330,9 @@
     let dest: string | null;
     try {
       dest = await saveDialog({
-        title: "Export a copy",
+        title: t("editor.exportTitle"),
         defaultPath: exportFileName(data.clip.title),
-        filters: [{ name: "MP4 video", extensions: ["mp4"] }],
+        filters: [{ name: t("editor.mp4Video"), extensions: ["mp4"] }],
       });
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -1342,7 +1343,7 @@
     exportProgress = 0;
     try {
       await api.exportCopy(clip.id, dest, edit, quality);
-      toast("Copy exported", "success");
+      toast(t("editor.exported"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     } finally {
@@ -1419,11 +1420,11 @@
     try {
       const failedOnline = await api.setThumbnailImage(clip.id, path);
       thumbImage = path !== null;
-      if (failedOnline) toast(`Thumbnail set on this PC, but the online clip couldn't be updated: ${failedOnline}`, "error");
-      else if (path && online) toast("Thumbnail changed here and on the online clip.", "success");
-      else if (path) toast("Thumbnail set. It goes up with the clip.", "success");
-      else if (online) toast("Thumbnail is a frame again. The online clip keeps the picture until you upload again.", "info");
-      else toast("Thumbnail is a frame again.", "success");
+      if (failedOnline) toast(t("editor.thumb.onlineFailed", { reason: failedOnline }), "error");
+      else if (path && online) toast(t("editor.thumb.bothChanged"), "success");
+      else if (path) toast(t("editor.thumb.set"), "success");
+      else if (online) toast(t("editor.thumb.frameOnline"), "info");
+      else toast(t("editor.thumb.frame"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -1465,7 +1466,7 @@
       if (where === "everywhere" && target.serverClipId) await api.deleteUpload(target.serverClipId);
       await api.deleteClip(target.id, where !== "library" && !target.fileMissing);
       toast(
-        where === "everywhere" ? "Deleted from this PC and the server." : where === "local" ? "Clip deleted." : "Removed from library.",
+        where === "everywhere" ? t("library.deletedEverywhere") : where === "local" ? t("library.clipDeleted") : t("library.removedFromLibrary"),
         "success",
       );
       removing = null;
@@ -1499,7 +1500,7 @@
   <header class="bar">
     <button class="btn btn-ghost back" onclick={onclose}>
       <Icon name="back" />
-      Clips
+      {t("nav.clips")}
     </button>
     <div class="title">
       <h1 title={data?.clip.title ?? clip.title}>{data?.clip.title ?? clip.title}</h1>
@@ -1509,69 +1510,69 @@
           class:on={data.clip.favorite}
           onclick={toggleFavorite}
           aria-pressed={data.clip.favorite}
-          aria-label={data.clip.favorite ? "Remove from favorites" : "Add to favorites"}
-          title={data.clip.favorite ? "In your favorites" : "Add to favorites"}
+          aria-label={data.clip.favorite ? t("common.unfavorite") : t("common.favorite")}
+          title={data.clip.favorite ? t("common.inFavorites") : t("common.favorite")}
         >
           <Icon name={data.clip.favorite ? "starFilled" : "star"} size={18} />
         </button>
       {/if}
-      <button class="game" class:unknown={!gameName} onclick={setGame} title="Set game">
+      <button class="game" class:unknown={!gameName} onclick={setGame} title={t("library.setGame")}>
         {#if gameName}<span class="game-dot" style:--hue={hueOf(gameName)}></span>{/if}
-        {gameName ?? "Unknown game"}
+        {gameName ?? t("common.unknownGame")}
         <Icon name="chevronDown" size={13} />
       </button>
     </div>
     <div class="actions">
       {#if data}
         {#if !audioReady}
-          <span class="save-status" role="status" title="Play starts once the audio is loaded">
+          <span class="save-status" role="status" title={t("editor.audio.playAfter")}>
             <span class="spinner"></span>
             {#if audioLoad?.total && audioLoad.loaded < audioLoad.total}
-              Loading audio… {Math.round((audioLoad.loaded / audioLoad.total) * 100)}% · {formatSize(audioLoad.total)}
+              {t("editor.audio.loading")} {Math.round((audioLoad.loaded / audioLoad.total) * 100)}% · {formatSize(audioLoad.total)}
             {:else if audioLoad?.total}
-              Decoding audio…
+              {t("editor.audio.decoding")}
             {:else}
-              Loading audio…
+              {t("editor.audio.loading")}
             {/if}
           </span>
         {/if}
         {#if changed && !kept.length}
-          <span class="save-status warn" role="status">Not saved: {nothingKept.toLowerCase()}</span>
+          <span class="save-status warn" role="status">{t("editor.notSaved", { reason: nothingKept.toLowerCase() })}</span>
         {:else if editLocked || saveStatus === "waiting"}
-          <span class="save-status" role="status">{exporting ? "Exporting" : "Uploading"} — you can edit when it's done</span>
+          <span class="save-status" role="status">{exporting ? t("editor.lockedExporting") : t("editor.lockedUploading")}</span>
         {:else if saveStatus === "saving"}
-          <span class="save-status" role="status"><span class="spinner"></span> Saving…</span>
+          <span class="save-status" role="status"><span class="spinner"></span> {t("common.saving")}</span>
         {:else if saveStatus === "saved"}
-          <span class="save-status" role="status">✓ Saved</span>
+          <span class="save-status" role="status">✓ {t("editor.saved")}</span>
         {:else}
           <span class="save-status failed" role="status">
-            <Icon name="alert" size={15} /> Couldn't save
-            <button class="btn btn-sm" onclick={() => autosave.flush()}><Icon name="retry" size={14} /> Retry</button>
+            <Icon name="alert" size={15} /> {t("editor.couldntSave")}
+            <button class="btn btn-sm" onclick={() => autosave.flush()}><Icon name="retry" size={14} /> {t("common.retry")}</button>
           </span>
         {/if}
-        <button class="btn" onclick={askExport} disabled={busy || !kept.length} title={kept.length ? "Export a copy of the edited clip" : nothingKept}>
+        <button class="btn" onclick={askExport} disabled={busy || !kept.length} title={kept.length ? t("editor.exportCopyTitle") : nothingKept}>
           {#if exporting}
-            <span class="spinner"></span> Exporting… {Math.round((exportProgress ?? 0) * 100)}%
+            <span class="spinner"></span> {t("editor.exporting")} {Math.round((exportProgress ?? 0) * 100)}%
           {:else}
-            <Icon name="film" size={16} /> Export…
+            <Icon name="film" size={16} /> {t("editor.export")}
           {/if}
         </button>
         <button
           class="btn"
           onclick={askPart}
           disabled={mediaError || !kept.length || parting?.making}
-          title={kept.length ? "Make a new clip from the trimmed part (I and O set the trim at the playhead). This clip stays as it is" : nothingKept}
+          title={kept.length ? t("editor.newClipTitle") : nothingKept}
         >
-          <Icon name="scissors" size={16} /> New clip
+          <Icon name="scissors" size={16} /> {t("editor.newClip")}
         </button>
         {#if data?.clip.shareUrl && !uploading}
-          <button class="btn" onclick={copyLink}><Icon name="link" size={16} /> Copy link</button>
+          <button class="btn" onclick={copyLink}><Icon name="link" size={16} /> {t("common.copyLink")}</button>
         {/if}
         <button class="btn btn-primary" onclick={onupload} disabled={busy || !kept.length} title={kept.length ? undefined : nothingKept}>
           {#if uploading}
-            <span class="spinner"></span> Uploading…
+            <span class="spinner"></span> {t("common.uploading")}
           {:else}
-            <Icon name="upload" size={16} /> {data?.clip.shareUrl ? "Reupload" : "Upload"}
+            <Icon name="upload" size={16} /> {data?.clip.shareUrl ? t("editor.reupload") : t("common.upload")}
           {/if}
         </button>
       {/if}
@@ -1581,8 +1582,8 @@
           onclick={() => (moreOpen = !moreOpen)}
           aria-expanded={moreOpen}
           aria-haspopup="menu"
-          aria-label="More actions"
-          title="More actions"
+          aria-label={t("common.moreActions")}
+          title={t("common.moreActions")}
         >
           <Icon name="more" size={18} />
         </button>
@@ -1599,23 +1600,23 @@
             {/if}
             {#if data && data.clip.kind !== "screenshot"}
               <button role="menuitem" onclick={pickThumbImage} disabled={uploading}>
-                <Icon name="image" size={16} /> {thumbImage ? "Change thumbnail picture…" : "Thumbnail from a picture…"}
+                <Icon name="image" size={16} /> {thumbImage ? t("editor.thumb.changePicture") : t("editor.thumb.fromPicture")}
               </button>
               {#if thumbImage}
                 <button role="menuitem" onclick={() => setThumbImage(null)} disabled={uploading}>
-                  <Icon name="film" size={16} /> Use a frame for the thumbnail
+                  <Icon name="film" size={16} /> {t("editor.thumb.useFrame")}
                 </button>
               {/if}
             {/if}
-            <button role="menuitem" onclick={showInFolder}><Icon name="folder" size={16} /> Show in folder</button>
+            <button role="menuitem" onclick={showInFolder}><Icon name="folder" size={16} /> {t("common.showInFolder")}</button>
             <button
               role="menuitem"
               class="danger"
               onclick={askDelete}
               disabled={uploading || deleting}
-              title={uploading ? "Wait for the upload to finish" : undefined}
+              title={uploading ? t("editor.waitForUpload") : undefined}
             >
-              <Icon name="trash" size={16} /> Delete
+              <Icon name="trash" size={16} /> {t("common.delete")}
             </button>
           </div>
         {/if}
@@ -1628,13 +1629,13 @@
       <Icon name="alert" size={32} />
       <p>{loadError}</p>
       <div class="row">
-        <button class="btn" onclick={onclose}>Back to clips</button>
-        <button class="btn btn-primary" onclick={load}><Icon name="retry" size={16} /> Try again</button>
+        <button class="btn" onclick={onclose}>{t("editor.backToClips")}</button>
+        <button class="btn btn-primary" onclick={load}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
       </div>
     </div>
   {:else if !data}
     <div class="center" role="status">
-      <p class="prep-title">Preparing the clip</p>
+      <p class="prep-title">{t("editor.preparing")}</p>
       <div class="prep">
         <div class="progress" class:indeterminate={prepStep.fraction === null} style:--value={prepStep.fraction ?? undefined}>
           <div></div>
@@ -1697,8 +1698,8 @@
             style:--size="{subtitleFontPx(videoRect.height)}px"
             value={subtitles[editingSubtitle].text}
             maxlength={MAX_SUBTITLE_CHARS * 2}
-            placeholder="Type the subtitle, then Enter"
-            aria-label="Subtitle text"
+            placeholder={t("editor.subtitlePlaceholder")}
+            aria-label={t("editor.subtitleAria")}
             spellcheck="false"
             use:focusText
             onkeydown={ontextkey}
@@ -1712,7 +1713,7 @@
       {#if mediaError}
         <div class="media-error">
           <Icon name="alert" size={28} />
-          <p>Klipt can't play this clip here. You can still trim, export and upload it.</p>
+          <p>{t("editor.cantPlay")}</p>
         </div>
       {/if}
     </div>
@@ -1721,7 +1722,7 @@
       <div class="transport">
         <span class="transport-side"></span>
         <div class="transport-main">
-        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(-frameMs)} aria-label="Previous frame" title="Previous frame (←)">
+        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(-frameMs)} aria-label={t("editor.prevFrame")} title={t("editor.prevFrameKey")}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M6 5h2v14H6zM18.2 5.6v12.8a.7.7 0 0 1-1.1.6L9.4 12.6a.7.7 0 0 1 0-1.2l7.7-6.4a.7.7 0 0 1 1.1.6z" />
           </svg>
@@ -1730,8 +1731,8 @@
           class="btn btn-primary btn-icon play"
           onclick={togglePlay}
           disabled={(mediaError || !audioReady) && !playing}
-          aria-label={playing ? "Pause" : "Play"}
-          title={!audioReady ? "Loading audio…" : playing ? "Pause (Space)" : "Play (Space)"}
+          aria-label={playing ? t("player.pause") : t("player.play")}
+          title={!audioReady ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             {#if playing}
@@ -1741,47 +1742,47 @@
             {/if}
           </svg>
         </button>
-        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(frameMs)} aria-label="Next frame" title="Next frame (→)">
+        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(frameMs)} aria-label={t("editor.nextFrame")} title={t("editor.nextFrameKey")}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M16 5h2v14h-2zM5.8 5.6v12.8a.7.7 0 0 0 1.1.6l7.7-6.4a.7.7 0 0 0 0-1.2L6.9 5a.7.7 0 0 0-1.1.6z" />
           </svg>
         </button>
         <span class="clock"><strong>{formatTenths(position)}</strong> / {formatClock(duration)}</span>
-        <span class="kept">Kept <strong>{formatClock(keptLength(pieces, trim))}</strong></span>
+        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim))}</strong></span>
         <button
           class="btn btn-sm split-btn"
           onclick={splitHere}
           disabled={mediaError || editLocked}
-          title="Split at the playhead (S), then switch the parts you don't want off"
+          title={t("editor.splitTitle")}
         >
-          <Icon name="scissors" size={15} /> Split
+          <Icon name="scissors" size={15} /> {t("editor.split")}
         </button>
         <button
           class="btn btn-sm"
           onclick={zoomHere}
           disabled={mediaError || editLocked}
-          title="Zoom in at the playhead (Z), then drag the box on the video"
+          title={t("editor.zoomTitle")}
         >
-          <Icon name="zoom" size={15} /> Zoom
+          <Icon name="zoom" size={15} /> {t("editor.zoom")}
         </button>
         <button
           class="btn btn-sm"
           onclick={subtitleHere}
           disabled={mediaError || editLocked}
-          title="Add a subtitle at the playhead (T)"
+          title={t("editor.subtitleTitle")}
         >
-          <Icon name="subtitles" size={15} /> Subtitle
+          <Icon name="subtitles" size={15} /> {t("editor.subtitle")}
         </button>
         <button
           class="btn btn-sm"
           onclick={blurHere}
           disabled={mediaError || editLocked}
-          title="Blur the picture from the playhead (B), then drag the part on the Blur lane"
+          title={t("editor.blurTitle")}
         >
-          <Icon name="eye" size={15} /> Blur
+          <Icon name="eye" size={15} /> {t("editor.blur")}
         </button>
         </div>
-        <label class="master" title="The whole clip: every track together">
+        <label class="master" title={t("editor.masterTitle")}>
           <Icon name="volume" size={17} />
           <input
             class="range"
@@ -1792,12 +1793,12 @@
             value={masterVolume}
             disabled={editLocked}
             style:--fill="{masterVolume}%"
-            aria-label="Master volume"
+            aria-label={t("editor.masterVolume")}
             oninput={(e) => {
               if (!editLocked) masterVolume = Number(e.currentTarget.value);
             }}
           />
-          <output>{masterVolume === 0 ? "Off" : `${masterVolume}%`}</output>
+          <output>{masterVolume === 0 ? t("common.off") : `${masterVolume}%`}</output>
         </label>
       </div>
       <TrackLanes
@@ -1890,17 +1891,17 @@
         {/snippet}
       </TrackLanes>
       <p class="hints">
-        <span><kbd>Space</kbd> play</span>
-        <span><kbd>I</kbd><kbd>O</kbd> trim start / end here</span>
-        <span><kbd>S</kbd> split</span>
-        <span><kbd>Z</kbd> zoom</span>
-        <span><kbd>T</kbd> subtitle</span>
-        <span><kbd>B</kbd> blur a part</span>
-        <span><kbd>Shift</kbd>+drag on a sound lane: mute part of it</span>
-        <span><kbd>←</kbd><kbd>→</kbd> one frame</span>
-        <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> one second</span>
-        <span><kbd>+</kbd><kbd>−</kbd> or <kbd>Ctrl</kbd>+scroll zoom the timeline</span>
-        <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</span>
+        <span><kbd>Space</kbd> {t("editor.hint.play")}</span>
+        <span><kbd>I</kbd><kbd>O</kbd> {t("editor.hint.trim")}</span>
+        <span><kbd>S</kbd> {t("editor.hint.split")}</span>
+        <span><kbd>Z</kbd> {t("editor.hint.zoom")}</span>
+        <span><kbd>T</kbd> {t("editor.hint.subtitle")}</span>
+        <span><kbd>B</kbd> {t("editor.hint.blur")}</span>
+        <span><kbd>Shift</kbd>+{t("editor.hint.mute")}</span>
+        <span><kbd>←</kbd><kbd>→</kbd> {t("editor.hint.frame")}</span>
+        <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> {t("editor.hint.second")}</span>
+        <span><kbd>+</kbd><kbd>−</kbd> {t("editor.hint.or")} <kbd>Ctrl</kbd>+{t("editor.hint.timelineZoom")}</span>
+        <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> {t("editor.hint.undo")}</span>
       </p>
     </div>
   {/if}
@@ -1911,33 +1912,32 @@
 {/if}
 
 {#if parting}
-  <Modal title="New clip from this part" onclose={() => parting && !parting.making && (parting = null)}>
+  <Modal title={t("editor.part.title")} onclose={() => parting && !parting.making && (parting = null)}>
     <form id="editor-part-form" onsubmit={makePart}>
       <label class="field">
-        <span>Title</span>
+        <span>{t("common.title")}</span>
         <!-- svelte-ignore a11y_autofocus -->
         <input class="input" bind:value={parting.title} maxlength="100" autofocus disabled={parting.making} />
       </label>
     </form>
     <p class="part-info">
-      {formatClock(trim.start)} – {formatClock(trim.end)} · {formatTenths(keptLength(pieces, trim))} long.
-      Its cuts, zooms, blurred parts, subtitles and volumes come along, and the game stays {gameName ?? "unknown"}. This clip
-      stays as it is.
+      {formatClock(trim.start)} – {formatClock(trim.end)} · {t("editor.part.long", { length: formatTenths(keptLength(pieces, trim)) })}
+      {t("editor.part.body", { game: gameName ?? t("editor.part.unknown") })}
     </p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (parting = null)} disabled={parting?.making}>Cancel</button>
+      <button class="btn" onclick={() => (parting = null)} disabled={parting?.making}>{t("common.cancel")}</button>
       <button class="btn btn-primary" type="submit" form="editor-part-form" disabled={parting?.making || !parting?.title.trim()}>
-        {#if parting?.making}<span class="spinner"></span> Making…{:else}Make clip{/if}
+        {#if parting?.making}<span class="spinner"></span> {t("editor.part.making")}{:else}{t("editor.part.make")}{/if}
       </button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if exportChoice}
-  <Modal title="Export a copy" onclose={() => (exportChoice = null)}>
+  <Modal title={t("editor.exportTitle")} onclose={() => (exportChoice = null)}>
     <form id="editor-export-form" onsubmit={onexport}>
       <fieldset class="qualities">
-        <legend>Video quality <span class="optional">the sound is the same in all</span></legend>
+        <legend>{t("editor.exportQuality")} <span class="optional">{t("editor.exportQualityNote")}</span></legend>
         {#each EXPORT_QUALITIES as q (q.value)}
           <label class="quality" class:selected={exportChoice.quality === q.value}>
             <input type="radio" name="export-quality" value={q.value} bind:group={exportChoice.quality} />
@@ -1951,27 +1951,27 @@
       </fieldset>
     </form>
     {#snippet footer()}
-      <button class="btn" onclick={() => (exportChoice = null)}>Cancel</button>
-      <button class="btn btn-primary" type="submit" form="editor-export-form"><Icon name="film" size={16} /> Export…</button>
+      <button class="btn" onclick={() => (exportChoice = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" type="submit" form="editor-export-form"><Icon name="film" size={16} /> {t("editor.export")}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if tagging}
-  <Modal title="Set game" onclose={() => (tagging = null)}>
+  <Modal title={t("library.setGame")} onclose={() => (tagging = null)}>
     <form id="editor-game-form" onsubmit={submitGame}>
       <label class="field">
-        <span>Game</span>
+        <span>{t("common.game")}</span>
         <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" bind:value={tagging.value} list="editor-known-games" placeholder="Unknown game" autofocus />
+        <input class="input" bind:value={tagging.value} list="editor-known-games" placeholder={t("common.unknownGame")} autofocus />
         <datalist id="editor-known-games">
           {#each tagging.games as g (g.name)}<option value={g.name}></option>{/each}
         </datalist>
       </label>
     </form>
     {#snippet footer()}
-      <button class="btn" onclick={() => (tagging = null)}>Cancel</button>
-      <button class="btn btn-primary" type="submit" form="editor-game-form">Save</button>
+      <button class="btn" onclick={() => (tagging = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" type="submit" form="editor-game-form">{t("common.save")}</button>
     {/snippet}
   </Modal>
 {/if}

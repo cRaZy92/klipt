@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import { trapFocus } from "../lib/a11y";
@@ -36,7 +37,7 @@
     <header>
       <h2>{title}</h2>
       {#if closable}
-        <button class="btn btn-ghost btn-icon" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+        <button class="btn btn-ghost btn-icon" aria-label={t("common.close")} onclick={onclose}><Icon name="close" /></button>
       {/if}
     </header>
     <div class="body">{@render children()}</div>

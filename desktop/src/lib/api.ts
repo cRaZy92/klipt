@@ -1,6 +1,7 @@
 // Typed access to the Rust core: Tauri commands and events. Errors from commands arrive as
 // `{ code, message }`; the UI branches on `code` but only ever shows `message`.
 
+import { t } from "./i18n.svelte";
 import type { Looks, MyAchievements } from "@klipt/shared";
 import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
@@ -205,6 +206,8 @@ export interface Settings {
   voiceApps: string[];
   /** The first-start setup was finished or skipped. */
   onboarded: boolean;
+  /** "system" (the PC's language) or a language code; changed only by `setLanguage`. */
+  language: string;
 }
 
 export interface FieldError {
@@ -438,7 +441,7 @@ export interface ExportProgress {
   progress: number;
 }
 
-const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
+const fallbackMessage = () => t("error.fallback");
 
 function isAppError(e: unknown): e is AppError {
   return typeof e === "object" && e !== null && typeof (e as AppError).message === "string";
@@ -446,7 +449,7 @@ function isAppError(e: unknown): e is AppError {
 
 /** The friendly message of a command error. */
 export function errorMessage(e: unknown): string {
-  return isAppError(e) && e.message ? e.message : FALLBACK_MESSAGE;
+  return isAppError(e) && e.message ? e.message : fallbackMessage();
 }
 
 export function errorCode(e: unknown): string | null {
@@ -661,6 +664,10 @@ export interface AdminParts {
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
+  /** The language the window shows ("en", "sk"): the setting, or the PC's for "system". */
+  appLanguage: () => invoke<string>("app_language"),
+  /** Saves and applies the language setting ("system", "en", "sk"); returns the language shown. */
+  setLanguage: (language: string) => invoke<string>("set_language", { language }),
   /** Saves and applies settings: restarts the recorder, rebinds the shortcut, toggles autostart. */
   setSettings: (settings: Settings) => invoke<SettingsSaved>("set_settings", { settings }),
   listDisplays: () => invoke<Display[]>("list_displays"),

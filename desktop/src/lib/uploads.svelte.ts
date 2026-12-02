@@ -1,6 +1,7 @@
 // Uploads in progress, shared by the library cards and the upload dialog. The Rust core does the
 // work; this mirrors its `upload-*` events.
 
+import { t } from "./i18n.svelte";
 import { api, errorCode, errorMessage, on, type UploadPhase, type UploadToast, type Visibility } from "./api";
 import { RateMeter, transferDetail } from "./progress";
 import { toast } from "./toasts.svelte";
@@ -48,23 +49,23 @@ export function statusLabel(job: UploadJob): string {
   const percent = pct === null ? "" : ` ${Math.round(pct * 100)}%`;
   switch (job.status) {
     case "queued":
-      return "Waiting to upload…";
+      return t("upload.status.queued");
     case "starting":
-      return "Starting…";
+      return t("upload.status.starting");
     case "exporting":
-      return `Preparing video…${percent}`;
+      return `${t("upload.status.exporting")}${percent}`;
     case "uploading":
-      return `Uploading…${percent}`;
+      return `${t("common.uploading")}${percent}`;
     case "finalizing":
-      return "Finishing up…";
+      return t("upload.status.finalizing");
     case "preparing":
-      return "Preparing link…";
+      return t("upload.status.preparing");
     case "done":
-      return "Uploaded";
+      return t("upload.status.done");
     case "needsLogin":
-      return "Waiting for you to log in";
+      return t("upload.status.needsLogin");
     case "failed":
-      return job.message ?? "Upload failed.";
+      return job.message ?? t("upload.status.failed");
   }
 }
 
@@ -77,7 +78,7 @@ const requested: Record<string, { title: string; visibility: Visibility }> = {};
  */
 const stoppedByLogout = new Set<string>();
 
-export const LOGGED_OUT_MESSAGE = "Stopped because you logged out. Try again to upload it.";
+const loggedOutMessage = () => t("upload.loggedOut");
 
 /**
  * Called when the user logs out: unfinished uploads stop and wait for "Try again" instead of
@@ -87,7 +88,7 @@ export function stopUploadsForLogout() {
   for (const job of Object.values(uploads)) {
     if (isBusy(job) || job.status === "needsLogin") {
       stoppedByLogout.add(job.id);
-      uploads[job.id] = { ...job, status: "failed", message: LOGGED_OUT_MESSAGE };
+      uploads[job.id] = { ...job, status: "failed", message: loggedOutMessage() };
       settle(job.id);
     }
   }
@@ -229,7 +230,7 @@ export function resumeAfterLogin() {
   void api.resumePendingUploads().catch(() => {});
 }
 
-export const INTERRUPTED_MESSAGE = "The upload stopped. Klipt tries again every few minutes.";
+const interruptedMessage = () => t("upload.interrupted");
 
 /**
  * Shows the uploads left unfinished by an earlier run (the core carries them on by itself) as
@@ -258,7 +259,7 @@ export async function loadPendingUploads() {
         status,
         sent: 0,
         total: 0,
-        ...(status === "failed" ? { message: INTERRUPTED_MESSAGE } : {}),
+        ...(status === "failed" ? { message: interruptedMessage() } : {}),
       };
     }
   }

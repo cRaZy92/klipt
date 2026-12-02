@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage } from "../lib/api";
   import { formatSize } from "../lib/format";
   import { detail, jobs, percent } from "../lib/jobs.svelte";
@@ -26,7 +27,6 @@
 
   const job = $derived(jobId === null ? null : (jobs.list.find((j) => j.id === jobId) ?? null));
   const running = $derived(starting || (jobId !== null && job?.state !== "done" && job?.state !== "failed" && job?.state !== "cancelled"));
-  const clips = (n: number) => (n === 1 ? "1 clip" : `${n} clips`);
 
   async function move() {
     starting = true;
@@ -51,12 +51,12 @@
   }
 </script>
 
-<Modal title={jobId === null ? "Move your clips too?" : "Moving your clips"} onclose={close} closeOnBackdrop={false}>
+<Modal title={jobId === null ? t("move.title") : t("move.moving")} onclose={close} closeOnBackdrop={false}>
   {#if jobId === null}
     <p>
-      <strong>{clips(count)}</strong> ({formatSize(bytes)}) are still in the old folder. Move them to the new one?
+      <strong>{t("common.clipCount", { count })}</strong> ({formatSize(bytes)}) {t("move.stillThere")}
     </p>
-    <p class="muted small" title={from}>From {from}</p>
+    <p class="muted small" title={from}>{t("move.from", { path: from })}</p>
     {#if refused}<p class="error">{refused}</p>{/if}
   {:else if job}
     <div class="progress" style:--value={job.progress}><div></div></div>
@@ -65,25 +65,25 @@
       {#if detail(job)}<span class="muted"> · {detail(job)}</span>{/if}
     </p>
     {#if job.state === "running"}
-      <p class="muted small">Uploads, exports and the cleanup wait until this is done.</p>
+      <p class="muted small">{t("move.othersWait")}</p>
     {:else if job.message}
       <p class:error={job.state === "failed"}>{job.message}</p>
     {/if}
   {:else}
-    <p class="muted"><span class="spinner" aria-hidden="true"></span> Starting…</p>
+    <p class="muted"><span class="spinner" aria-hidden="true"></span> {t("upload.status.starting")}</p>
   {/if}
 
   {#snippet footer()}
     {#if jobId === null}
-      <button class="btn btn-ghost" onclick={onclose} disabled={starting}>Leave them</button>
+      <button class="btn btn-ghost" onclick={onclose} disabled={starting}>{t("move.leave")}</button>
       <button class="btn btn-primary" onclick={move} disabled={starting}>
         {#if starting}<span class="spinner"></span>{/if}
-        {refused ? "Try again" : "Move"}
+        {refused ? t("common.tryAgain") : t("move.move")}
       </button>
     {:else if running}
-      <button class="btn" onclick={cancel} disabled={cancelling}>{cancelling ? "Stopping…" : "Cancel"}</button>
+      <button class="btn" onclick={cancel} disabled={cancelling}>{cancelling ? t("common.stopping") : t("common.cancel")}</button>
     {:else}
-      <button class="btn btn-primary" onclick={onclose}>Close</button>
+      <button class="btn btn-primary" onclick={onclose}>{t("common.close")}</button>
     {/if}
   {/snippet}
 </Modal>

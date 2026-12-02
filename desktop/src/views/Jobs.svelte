@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import Icon from "../components/Icon.svelte";
   import { toast } from "../lib/toasts.svelte";
   import { errorMessage } from "../lib/api";
@@ -34,11 +35,11 @@
   <div class="page-top">
     <header class="page-head">
       <div>
-        <h1>Jobs</h1>
-        <p class="subtitle">What Klipt is working on: uploads, imports, exports and more. Finished ones stay until you clear them.</p>
+        <h1>{t("nav.jobs")}</h1>
+        <p class="subtitle">{t("jobs.subtitle")}</p>
       </div>
       <div class="page-tools">
-        <button class="btn" onclick={clear} disabled={finished === 0}>Clear finished</button>
+        <button class="btn" onclick={clear} disabled={finished === 0}>{t("jobs.clear")}</button>
       </div>
     </header>
   </div>
@@ -46,8 +47,8 @@
   {#if list.length === 0}
     <div class="empty">
       <div class="empty-icon"><Icon name="pulse" size={28} /></div>
-      <h2>Nothing going on</h2>
-      <p>Uploads, imports, exports and downloads show up here while they run.</p>
+      <h2>{t("jobs.emptyTitle")}</h2>
+      <p>{t("jobs.emptyBody")}</p>
     </div>
   {:else}
     <ul class="jobs">

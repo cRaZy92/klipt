@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, type AlbumSummary } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import Icon from "./Icon.svelte";
@@ -37,14 +38,14 @@
     void load();
   });
 
-  const clipsLabel = (n: number) => (n === 1 ? "1 clip" : `${n} clips`);
+  const clipsLabel = (n: number) => t("common.clipCount", { count: n });
 
   async function run(album: AlbumSummary, work: () => Promise<void>) {
     busy = new Set([...busy, album.id]);
     try {
       await work();
     } catch (e) {
-      toast(`Couldn't change ${album.title}: ${errorMessage(e)}`, "error");
+      toast(t("albumDialog.changeFailed", { title: album.title, reason: errorMessage(e) }), "error");
     } finally {
       busy = new Set([...busy].filter((id) => id !== album.id));
     }
@@ -56,7 +57,7 @@
       await api.setAlbumClip(album.id, clipIds[0], add);
       album.hasClip = add;
       album.clipCount += add ? 1 : -1;
-      toast(add ? `Added to ${album.title}` : `Removed from ${album.title}`);
+      toast(add ? t("albumDialog.added", { title: album.title }) : t("albumDialog.removed", { title: album.title }));
     });
   }
 
@@ -65,7 +66,7 @@
     void run(album, async () => {
       for (const id of clipIds) await api.setAlbumClip(album.id, id, true);
       await load();
-      toast(`Added ${clipsLabel(clipIds.length)} to ${album.title}`);
+      toast(t("albumDialog.addedMany", { count: clipIds.length, title: album.title }));
     });
   }
 
@@ -78,29 +79,28 @@
       await api.createAlbum(name, clipIds);
       title = "";
       await load();
-      toast(`Added to ${name}`);
+      toast(t("albumDialog.added", { title: name }));
     } catch (err) {
-      toast(`Couldn't make the album: ${errorMessage(err)}`, "error");
+      toast(`${t("albums.makeFailed")}: ${errorMessage(err)}`, "error");
     } finally {
       creating = false;
     }
   }
 </script>
 
-<Modal title={single ? "Add to album" : `Add ${clipsLabel(clipIds.length)} to an album`} {onclose} width="26rem">
+<Modal title={single ? t("card.addToAlbum") : t("albumDialog.titleMany", { count: clipIds.length })} {onclose} width="26rem">
   {#if skipped > 0}
     <p class="muted note">
-      {skipped === 1 ? "1 picked clip isn't" : `${skipped} picked clips aren't`} uploaded, so {skipped === 1 ? "it's" : "they're"}
-      left out: albums hold clips on the server.
+      {t("albumDialog.skipped", { count: skipped })}
     </p>
   {/if}
   {#if loadError}
-    <p class="error">Couldn't load your albums: {loadError}</p>
-    <button class="btn btn-sm" onclick={load}><Icon name="retry" size={15} /> Try again</button>
+    <p class="error">{t("albums.listFailed", { reason: loadError })}</p>
+    <button class="btn btn-sm" onclick={load}><Icon name="retry" size={15} /> {t("common.tryAgain")}</button>
   {:else if albums === null}
-    <p class="muted"><span class="spinner" aria-hidden="true"></span> Loading your albums…</p>
+    <p class="muted"><span class="spinner" aria-hidden="true"></span> {t("albums.loading")}</p>
   {:else if albums.length === 0}
-    <p class="muted">No albums yet. Name one below; anyone with its link can watch it.</p>
+    <p class="muted">{t("albumDialog.none")}</p>
   {:else}
     <ul class="albums">
       {#each albums as album (album.id)}
@@ -120,13 +120,13 @@
             <div class="row">
               <span class="name" title={album.title}>{album.title}</span>
               <span class="count">{clipsLabel(album.clipCount)}</span>
-              <button class="btn btn-sm" disabled={busy.has(album.id)} onclick={() => addAll(album)}>Add</button>
+              <button class="btn btn-sm" disabled={busy.has(album.id)} onclick={() => addAll(album)}>{t("albumDialog.add")}</button>
             </div>
           {/if}
           <button
             class="btn btn-sm btn-ghost btn-icon"
-            aria-label="Open {album.title} on the website"
-            title="Open on the website"
+            aria-label={t("albumDialog.openAria", { title: album.title })}
+            title={t("albumDialog.openTitle")}
             onclick={() => api.openWebsite(album.shareUrl).catch((e) => toast(errorMessage(e), "error"))}
           >
             <Icon name="external" size={15} />
@@ -136,9 +136,9 @@
     </ul>
   {/if}
   <form class="new" onsubmit={create}>
-    <input class="input" bind:value={title} maxlength="100" placeholder="New album" aria-label="New album name" />
+    <input class="input" bind:value={title} maxlength="100" placeholder={t("albums.new")} aria-label={t("albums.newAria")} />
     <button class="btn btn-primary" type="submit" disabled={!title.trim() || creating}>
-      {single ? "Create and add" : `Create with ${clipsLabel(clipIds.length)}`}
+      {single ? t("albumDialog.createAdd") : t("albumDialog.createWith", { count: clipIds.length })}
     </button>
   </form>
 </Modal>

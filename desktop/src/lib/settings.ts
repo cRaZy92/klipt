@@ -1,6 +1,7 @@
 // Settings form helpers. `validateSettings` mirrors `Settings::validate` in `settings.rs`
 // (same checks, order and messages); the core stays the authority and validates again on save.
 
+import { t } from "./i18n.svelte";
 import type { FieldError, Quality, Settings } from "./api";
 
 export const BUFFER_SECONDS_MIN = 10;
@@ -35,33 +36,33 @@ const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && 
 export function validateSettings(s: Settings): FieldError[] {
   const errors: FieldError[] = [];
   const fail = (field: string, message: string) => errors.push({ field, message });
-  if (s.bufferLocation === "disk") fail("bufferLocation", "Recording to disk isn't supported yet.");
-  if (!(FPS_CHOICES as readonly number[]).includes(s.fps)) fail("fps", "Frame rate must be 30 or 60.");
+  if (s.bufferLocation === "disk") fail("bufferLocation", t("settings.err.disk"));
+  if (!(FPS_CHOICES as readonly number[]).includes(s.fps)) fail("fps", t("settings.err.fps"));
   // Only Custom uses (and shows) the bitrate field; a stale value there must not block saving.
   if (s.quality === "custom" && !inRange(s.customBitrateKbps, BITRATE_KBPS_MIN, BITRATE_KBPS_MAX)) {
-    fail("customBitrateKbps", "Bitrate must be between 2,000 and 80,000 kbps.");
+    fail("customBitrateKbps", t("settings.err.bitrate"));
   }
   if (!inRange(s.bufferSeconds, BUFFER_SECONDS_MIN, BUFFER_SECONDS_MAX)) {
-    fail("bufferSeconds", "Clip length must be between 10 seconds and 10 minutes.");
+    fail("bufferSeconds", t("settings.err.bufferSeconds"));
   }
-  if (!s.hotkey.trim()) fail("hotkey", "Choose a shortcut for saving clips.");
+  if (!s.hotkey.trim()) fail("hotkey", t("settings.err.hotkey"));
   if (s.screenshotHotkey && s.screenshotHotkey === s.hotkey) {
-    fail("screenshotHotkey", "Use a different shortcut than the one for saving clips.");
+    fail("screenshotHotkey", t("settings.err.sameAsSave"));
   }
   if (s.recordHotkey && s.recordHotkey === s.hotkey) {
-    fail("recordHotkey", "Use a different shortcut than the one for saving clips.");
+    fail("recordHotkey", t("settings.err.sameAsSave"));
   } else if (s.recordHotkey && s.recordHotkey === s.screenshotHotkey) {
-    fail("recordHotkey", "Use a different shortcut than the one for screenshots.");
+    fail("recordHotkey", t("settings.err.sameAsScreenshot"));
   }
-  if (!s.outputDir) fail("outputDir", "Choose a folder for your clips.");
+  if (!s.outputDir) fail("outputDir", t("settings.err.outputDir"));
   const badApp = (a: string) => !a.trim() || a.length > 64 || /[|:]/.test(a) || a.trim() !== a;
-  if (s.voiceApps.length > 10 || s.voiceApps.some(badApp)) fail("voiceApps", "List up to 10 app names, without | or : characters.");
-  if (!inRange(s.cleanupDays, CLEANUP_DAYS_MIN, CLEANUP_DAYS_MAX)) fail("cleanupDays", "Keep clips for 1 to 365 days.");
+  if (s.voiceApps.length > 10 || s.voiceApps.some(badApp)) fail("voiceApps", t("settings.err.voiceApps"));
+  if (!inRange(s.cleanupDays, CLEANUP_DAYS_MIN, CLEANUP_DAYS_MAX)) fail("cleanupDays", t("settings.err.cleanupDays"));
   if (s.cleanupEnabled && !(s.cleanupLocal || s.cleanupUploaded || s.cleanupFavorites)) {
-    fail("cleanupKinds", "Pick at least one kind of clip to delete.");
+    fail("cleanupKinds", t("settings.err.cleanupKinds"));
   }
   if (!(s.editorCacheGb >= EDITOR_CACHE_GB_MIN && s.editorCacheGb <= EDITOR_CACHE_GB_MAX)) {
-    fail("editorCacheGb", "Keep 0.5 to 100 GB of editor previews.");
+    fail("editorCacheGb", t("settings.err.editorCache"));
   }
   return errors;
 }

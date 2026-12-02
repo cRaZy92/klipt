@@ -1,24 +1,25 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { dismissToast, toasts } from "../lib/toasts.svelte";
   import Icon from "./Icon.svelte";
 </script>
 
 <div class="toasts" aria-live="polite">
-  {#each toasts as t (t.id)}
-    <div class="toast {t.kind}" role={t.kind === "error" ? "alert" : "status"}>
-      <span class="dot"><Icon name={t.kind === "error" ? "alert" : "check"} size={16} /></span>
-      <span class="text">{t.message}</span>
-      {#if t.action}
-        {@const action = t.action}
+  {#each toasts as item (item.id)}
+    <div class="toast {item.kind}" role={item.kind === "error" ? "alert" : "status"}>
+      <span class="dot"><Icon name={item.kind === "error" ? "alert" : "check"} size={16} /></span>
+      <span class="text">{item.message}</span>
+      {#if item.action}
+        {@const action = item.action}
         <button
           class="btn btn-sm action"
           onclick={() => {
-            dismissToast(t.id);
+            dismissToast(item.id);
             action.run();
           }}>{action.label}</button
         >
       {/if}
-      <button class="close" aria-label="Dismiss" onclick={() => dismissToast(t.id)}>
+      <button class="close" aria-label={t("admin.dismiss")} onclick={() => dismissToast(item.id)}>
         <Icon name="close" size={14} />
       </button>
     </div>

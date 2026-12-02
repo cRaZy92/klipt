@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { closeImport, confirmImport, importing, toImportCount } from "../lib/imports.svelte";
   import { etaText, sizeText, videoLengthText } from "../lib/importSummary";
   import Icon from "./Icon.svelte";
@@ -16,90 +17,90 @@
   const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? "";
   /** "Deadlock", or for a drop of several things "3 dropped items". */
   const sourceName = $derived(
-    !source ? "" : source.kind === "folder" ? nameOf(source.folder) : source.paths.length === 1 ? nameOf(source.paths[0]) : `${source.paths.length} dropped items`,
+    !source ? "" : source.kind === "folder" ? nameOf(source.folder) : source.paths.length === 1 ? nameOf(source.paths[0]) : t("importDialog.droppedItems", { count: source.paths.length }),
   );
   const copying = $derived(source?.kind === "drop" && source.copy);
 </script>
 
 {#if importing.phase === "checking"}
-  <Modal title={source?.kind === "drop" ? "Checking the files…" : "Checking the folder…"} onclose={closeImport}>
+  <Modal title={source?.kind === "drop" ? t("importDialog.checkingFiles") : t("importDialog.checkingFolder")} onclose={closeImport}>
     <p class="lead">
-      Looking at every video and picture in <strong>{sourceName}</strong> to see what importing it takes.
+      {t("importDialog.lookingBefore")} <strong>{sourceName}</strong> {t("importDialog.lookingAfter")}
     </p>
     <div class="progress" class:indeterminate={importing.found === 0} style:--value={importing.found > 0 ? importing.checked / importing.found : undefined}>
       <div></div>
     </div>
     <p class="muted count">
-      {importing.found > 0 ? `${importing.checked} of ${importing.found} files checked` : "Finding files…"}
+      {importing.found > 0 ? t("importDialog.checked", { checked: importing.checked, found: importing.found }) : t("importDialog.finding")}
     </p>
     {#snippet footer()}
-      <button class="btn" onclick={closeImport}>Cancel</button>
+      <button class="btn" onclick={closeImport}>{t("common.cancel")}</button>
     {/snippet}
   </Modal>
 {:else if importing.phase === "confirm" && p && !importing.autoStart}
-  <Modal title="{copying ? 'Copy' : 'Import'} {toImport === 1 ? '1 file' : `${toImport} files`}?" onclose={closeImport} width="32rem">
-    <p class="lead">Found {p.files === 1 ? "1 file" : `${p.files} files`} in <strong title={p.folder}>{sourceName}</strong>:</p>
+  <Modal title={copying ? t("importDialog.copyTitle", { count: toImport }) : t("importDialog.importTitle", { count: toImport })} onclose={closeImport} width="32rem">
+    <p class="lead">{t("importDialog.found", { count: p.files })} <strong title={p.folder}>{sourceName}</strong>:</p>
     <ul class="breakdown">
       {#if p.inPlace > 0}
-        <li><Icon name="check" size={16} /><span><b>{p.inPlace}</b> ready to use as they are <em>(instant, nothing is copied)</em></span></li>
+        <li><Icon name="check" size={16} /><span><b>{p.inPlace}</b> {t("importDialog.inPlace")} <em>({t("importDialog.inPlaceNote")})</em></span></li>
       {/if}
       {#if p.copied > 0}
-        <li><Icon name="folder" size={16} /><span><b>{p.copied}</b> copied into your clips folder as they are</span></li>
+        <li><Icon name="folder" size={16} /><span><b>{p.copied}</b> {t("importDialog.copied")}</span></li>
       {/if}
       {#if p.remux > 0}
-        <li><Icon name="folder" size={16} /><span><b>{p.remux}</b> need a quick container change <em>(fast copy)</em></span></li>
+        <li><Icon name="folder" size={16} /><span><b>{p.remux}</b> {t("importDialog.remux")} <em>({t("importDialog.remuxNote")})</em></span></li>
       {/if}
       {#if p.reencode > 0}
         <li class="slow">
           <Icon name="film" size={16} />
           <span>
-            <b>{p.reencode}</b> need converting to H.264
-            <em>({videoLengthText(p.reencodeVideoMs)} of video{p.encoder ? `, on your ${p.encoder}` : ""})</em>
+            <b>{p.reencode}</b> {t("importDialog.reencode")}
+            <em>({p.encoder ? t("importDialog.videoOn", { length: videoLengthText(p.reencodeVideoMs), encoder: p.encoder }) : t("importDialog.video", { length: videoLengthText(p.reencodeVideoMs) })})</em>
           </span>
         </li>
       {/if}
       {#if p.alreadyThere > 0}
-        <li class="muted"><Icon name="check" size={16} /><span><b>{p.alreadyThere}</b> already in Klipt <em>(skipped)</em></span></li>
+        <li class="muted"><Icon name="check" size={16} /><span><b>{p.alreadyThere}</b> {t("importDialog.alreadyThere")} <em>({t("importDialog.skipped")})</em></span></li>
       {/if}
       {#if p.unsupported > 0}
-        <li class="muted"><Icon name="close" size={16} /><span><b>{p.unsupported}</b> can't be imported <em>(not a video or picture Klipt can read)</em></span></li>
+        <li class="muted"><Icon name="close" size={16} /><span><b>{p.unsupported}</b> {t("importDialog.unsupported")} <em>({t("importDialog.unsupportedNote")})</em></span></li>
       {/if}
     </ul>
 
     <div class="estimate">
-      <div><span class="muted">Estimated time</span><strong>{etaText(p.estimateSecs)}</strong></div>
+      <div><span class="muted">{t("importDialog.eta")}</span><strong>{etaText(p.estimateSecs)}</strong></div>
       {#if p.copyBytes > 0}
-        <div><span class="muted">Space for copies</span><strong>about {sizeText(p.copyBytes)}</strong></div>
+        <div><span class="muted">{t("importDialog.space")}</span><strong>{t("importDialog.about", { size: sizeText(p.copyBytes) })}</strong></div>
       {/if}
     </div>
 
     {#if p.noEncoder}
       <p class="warn">
         <Icon name="alert" size={16} />
-        <span>No H.264 encoder works on this PC, so the {p.reencode} files that need converting will be skipped.</span>
+        <span>{t("importDialog.noEncoder", { count: p.reencode })}</span>
       </p>
     {:else if long}
       <p class="warn">
         <Icon name="alert" size={16} />
         <span>
-          <strong>This can take a long time.</strong>
-          Converting keeps your {p.encoder === "CPU" ? "processor" : "graphics card"} busy, so games may run slower until it's done.
-          You can keep using Klipt meanwhile and press <em>Stop</em> at any time. Clips imported so far stay.
+          <strong>{t("importDialog.longTitle")}</strong>
+          {p.encoder === "CPU" ? t("importDialog.longCpu") : t("importDialog.longGpu")}
+          {t("importDialog.longBefore")} <em>{t("importDialog.stop")}</em> {t("importDialog.longAfter")}
         </span>
       </p>
     {/if}
     {#if p.copyBytes > 0}
       <p class="muted small">
-        Copies go to <span class="path" title={p.copiesDir}>{p.copiesDir}</span>. Your original files are never changed{copying ? ", and you can delete them afterwards" : ""}.
+        {t("importDialog.copiesGo")} <span class="path" title={p.copiesDir}>{p.copiesDir}</span>. {copying ? t("importDialog.originalsDelete") : t("importDialog.originals")}
       </p>
     {:else}
-      <p class="muted small">Your original files are never changed or moved.</p>
+      <p class="muted small">{t("importDialog.originalsMoved")}</p>
     {/if}
 
     {#snippet footer()}
-      <button class="btn" onclick={closeImport}>Cancel</button>
+      <button class="btn" onclick={closeImport}>{t("common.cancel")}</button>
       <button class="btn btn-primary" onclick={confirmImport}>
-        {long ? "Start anyway" : copying ? "Copy" : "Import"}
+        {long ? t("importDialog.startAnyway") : copying ? t("common.copy") : t("importDialog.import")}
       </button>
     {/snippet}
   </Modal>

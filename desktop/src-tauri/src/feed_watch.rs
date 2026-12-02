@@ -151,10 +151,13 @@ async fn check(app: &AppHandle) {
     if notify && !fresh.is_empty() {
         let (title, body) = match fresh.as_slice() {
             [clip] => (
-                format!("{} shared a clip", owner(clip)),
+                crate::i18n::tf("notify.friendShared", &[("name", &owner(clip))]),
                 clip.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
             ),
-            many => (format!("{} new clips from friends", many.len()), "Open Klipt's Feed to watch them.".to_string()),
+            many => (
+                crate::i18n::tn("notify.friendsShared", many.len() as u64, &[]),
+                crate::i18n::t("notify.friendsSharedBody"),
+            ),
         };
         crate::feedback::notify(app, &title, Some(&body));
     }

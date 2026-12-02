@@ -11,6 +11,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use crate::errors::Result;
+use crate::i18n::t;
 use crate::recorder::{SupervisorEvent, SupervisorHandle};
 
 const ICON_RECORDING: &[u8] = include_bytes!("../icons/tray-recording.png");
@@ -35,18 +36,18 @@ pub enum TrayStatus {
 }
 
 impl TrayStatus {
-    pub fn tooltip(self) -> &'static str {
+    pub fn tooltip(self) -> String {
         match self {
-            TrayStatus::Recording => "Klipt — recording",
-            TrayStatus::Paused => "Klipt — paused",
-            TrayStatus::Error => "Klipt — recording stopped",
+            TrayStatus::Recording => t("tray.tooltipRecording"),
+            TrayStatus::Paused => t("tray.tooltipPaused"),
+            TrayStatus::Error => t("tray.tooltipStopped"),
         }
     }
 
-    pub fn pause_label(self) -> &'static str {
+    pub fn pause_label(self) -> String {
         match self {
-            TrayStatus::Paused => "Resume recording",
-            _ => "Pause recording",
+            TrayStatus::Paused => t("tray.resume"),
+            _ => t("tray.pause"),
         }
     }
 
@@ -60,19 +61,19 @@ impl TrayStatus {
 }
 
 /// The tooltip; a running full recording shows unless the recorder has a problem.
-pub fn tooltip_for(status: TrayStatus, full_recording: bool) -> &'static str {
+pub fn tooltip_for(status: TrayStatus, full_recording: bool) -> String {
     match status {
-        TrayStatus::Recording if full_recording => "Klipt — recording video",
+        TrayStatus::Recording if full_recording => t("tray.tooltipRecordingVideo"),
         status => status.tooltip(),
     }
 }
 
 /// The start/stop recording menu item's label.
-pub fn full_recording_label(full_recording: bool) -> &'static str {
+pub fn full_recording_label(full_recording: bool) -> String {
     if full_recording {
-        "Stop recording"
+        t("tray.stopRecording")
     } else {
-        "Start recording"
+        t("tray.startRecording")
     }
 }
 
@@ -132,6 +133,12 @@ impl Tray {
         new
     }
 
+    /// Shows the labels again, in the current language.
+    pub fn relabel(&self) {
+        let current = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        (self.post)(current.0, current.1);
+    }
+
     /// Recording is paused by the user (from the tray).
     pub fn is_paused(&self) -> bool {
         self.status() == TrayStatus::Paused
@@ -160,35 +167,46 @@ impl Tray {
 }
 
 /// Applies a status to the tray widgets. Runs on the main thread.
-fn apply(
-    icon: &TrayIcon,
-    pause_item: &MenuItem<tauri::Wry>,
-    record_item: &MenuItem<tauri::Wry>,
-    status: TrayStatus,
-    full_recording: bool,
-) {
+fn apply(icon: &TrayIcon, items: &Items, status: TrayStatus, full_recording: bool) {
     if let Err(e) = Image::from_bytes(status.icon()).and_then(|image| icon.set_icon(Some(image))) {
         crate::elog!("klipt: can't change the tray icon: {e}");
     }
     if let Err(e) = icon.set_tooltip(Some(tooltip_for(status, full_recording))) {
         crate::elog!("klipt: can't change the tray tooltip: {e}");
     }
-    if let Err(e) = pause_item.set_text(status.pause_label()) {
-        crate::elog!("klipt: can't change the tray menu: {e}");
+    // All labels, so a language change shows too.
+    let labels = [
+        (&items.save, t("tray.saveClip")),
+        (&items.record, full_recording_label(full_recording)),
+        (&items.pause, status.pause_label()),
+        (&items.open, t("tray.open")),
+        (&items.quit, t("tray.quit")),
+    ];
+    for (item, label) in labels {
+        if let Err(e) = item.set_text(label) {
+            crate::elog!("klipt: can't change the tray menu: {e}");
+        }
     }
-    if let Err(e) = record_item.set_text(full_recording_label(full_recording)) {
-        crate::elog!("klipt: can't change the tray menu: {e}");
-    }
+}
+
+/// The menu items whose labels change.
+#[derive(Clone)]
+struct Items {
+    save: MenuItem<tauri::Wry>,
+    record: MenuItem<tauri::Wry>,
+    pause: MenuItem<tauri::Wry>,
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
 }
 
 /// Builds the tray icon and manages a [`Tray`].
 pub fn create(app: &AppHandle) -> Result<(), tauri::Error> {
     let status = TrayStatus::Recording;
-    let save = MenuItem::with_id(app, ID_SAVE, "Save clip now", true, None::<&str>)?;
+    let save = MenuItem::with_id(app, ID_SAVE, t("tray.saveClip"), true, None::<&str>)?;
     let record_item = MenuItem::with_id(app, ID_RECORD, full_recording_label(false), true, None::<&str>)?;
     let pause_item = MenuItem::with_id(app, ID_PAUSE, status.pause_label(), true, None::<&str>)?;
-    let open = MenuItem::with_id(app, ID_OPEN, "Open Klipt", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, ID_QUIT, "Quit", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, ID_OPEN, t("tray.open"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, ID_QUIT, t("tray.quit"), true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&save, &record_item, &pause_item, &separator, &open, &quit])?;
     let icon = TrayIconBuilder::with_id("klipt")
@@ -198,12 +216,11 @@ pub fn create(app: &AppHandle) -> Result<(), tauri::Error> {
         .on_menu_event(on_menu_event)
         .build(app)?;
     let main = app.clone();
+    let items = Items { save, record: record_item, pause: pause_item, open, quit };
     let post = move |status: TrayStatus, full_recording: bool| {
-        let (icon, pause_item, record_item) = (icon.clone(), pause_item.clone(), record_item.clone());
+        let (icon, items) = (icon.clone(), items.clone());
         // Queues the update and returns right away; never waits for the main thread.
-        if let Err(e) =
-            main.run_on_main_thread(move || apply(&icon, &pause_item, &record_item, status, full_recording))
-        {
+        if let Err(e) = main.run_on_main_thread(move || apply(&icon, &items, status, full_recording)) {
             crate::elog!("klipt: can't update the tray: {e}");
         }
     };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { openProfile, userHover } from "../lib/profiles.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api, errorMessage, nameOf, type FeedClip } from "../lib/api";
@@ -179,7 +180,7 @@
   async function copyLink() {
     try {
       await api.copyText(clip.shareUrl);
-      toast("Link copied!", "success");
+      toast(t("common.linkCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -219,7 +220,7 @@
     try {
       await api.adminSetClipHidden(clip.id, on);
       hiddenNow = { ...hiddenNow, [clip.id]: on };
-      toast(on ? "Hidden: only its owner and admins see it now" : "Shown to everyone who could see it before", "success");
+      toast(on ? t("player.hiddenToast") : t("player.shownToast"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -229,7 +230,7 @@
     try {
       await api.adminDeleteClip(clip.id);
       dialog = null;
-      toast(`Deleted “${clip.title}” from the server`, "success");
+      toast(t("player.deletedToast", { title: clip.title }), "success");
       void close();
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -301,30 +302,30 @@
           </div>
           {#if tagged.length}
             <div class="seen-by">
-              With
+              {t("player.with")}
               {#each tagged as u, i (u)}{#if i > 0},{/if}
                 <button class="who-link tagged" use:userHover={u} onclick={() => openProfile(u)}>{taggedNames?.[i] ?? u}</button>{/each}
             </div>
           {/if}
           {#if hidden}
-            <div class="seen-by hidden-note">{mine ? "An admin hid this clip after a report. Only you and admins see it." : "Hidden by an admin: only its owner and admins see it."}</div>
+            <div class="seen-by hidden-note">{mine ? t("player.hiddenMine") : t("player.hiddenOther")}</div>
           {/if}
           {#if viewers}
-            <div class="seen-by">{viewers.length > 0 ? `Seen by ${viewers.join(", ")}` : "No friends have watched it yet."}</div>
+            <div class="seen-by">{viewers.length > 0 ? t("player.seenBy", { names: viewers.join(", ") }) : t("player.noViewers")}</div>
           {/if}
         </div>
         <div class="tools">
           {#if onnavigate}
             <button
               class="btn btn-sm btn-ghost btn-icon"
-              aria-label="Previous clip"
-              title="Previous clip (←)"
+              aria-label={t("player.prev")}
+              title={t("player.prevKey")}
               disabled={!prev}
               onclick={() => go(prev)}><Icon name="back" size={16} /></button>
             <button
               class="btn btn-sm btn-ghost btn-icon"
-              aria-label="Next clip"
-              title="Next clip (→)"
+              aria-label={t("player.next")}
+              title={t("player.nextKey")}
               disabled={!next}
               onclick={() => go(next)}><Icon name="forward" size={16} /></button>
           {/if}
@@ -334,45 +335,45 @@
               class:on={favorite}
               onclick={onfavorite}
               aria-pressed={favorite}
-              aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
-              title={favorite ? "In your favorites" : "Add to favorites"}
+              aria-label={favorite ? t("common.unfavorite") : t("common.favorite")}
+              title={favorite ? t("common.inFavorites") : t("common.favorite")}
             >
               <Icon name={favorite ? "starFilled" : "star"} size={16} />
             </button>
           {/if}
           {#if clip.shareReady === false}
-            <button class="btn btn-sm" disabled title="The link works in a few minutes, once its Discord preview is made">
-              <Icon name="link" size={15} /> Preparing link…
+            <button class="btn btn-sm" disabled title={t("player.preparingLinkTitle")}>
+              <Icon name="link" size={15} /> {t("upload.status.preparing")}
             </button>
           {:else}
-            <button class="btn btn-sm" onclick={copyLink}><Icon name="link" size={15} /> Copy link</button>
+            <button class="btn btn-sm" onclick={copyLink}><Icon name="link" size={15} /> {t("common.copyLink")}</button>
           {/if}
-          <button class="btn btn-sm btn-ghost" onclick={() => (albumOpen = true)} title="Put it in one of your albums">
-            <Icon name="album" size={15} /> Album
+          <button class="btn btn-sm btn-ghost" onclick={() => (albumOpen = true)} title={t("player.albumTitle")}>
+            <Icon name="album" size={15} /> {t("library.bulk.album")}
           </button>
           <div class="menu-wrap" bind:this={menuWrap}>
             <button
               class="btn btn-sm btn-ghost btn-icon"
-              aria-label="More"
+              aria-label={t("common.more")}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onclick={() => (menuOpen = !menuOpen)}><Icon name="more" size={16} /></button>
             {#if menuOpen}
               <div class="menu" role="menu">
-                <button role="menuitem" onclick={openOnWeb}><Icon name="external" size={15} /> Open on web</button>
+                <button role="menuitem" onclick={openOnWeb}><Icon name="external" size={15} /> {t("player.openOnWeb")}</button>
                 {#if mine}
-                  <button role="menuitem" onclick={() => openDialog("tag")}><Icon name="users" size={15} /> Tag friends…</button>
+                  <button role="menuitem" onclick={() => openDialog("tag")}><Icon name="users" size={15} /> {t("player.tagFriends")}</button>
                 {:else if me.username}
-                  <button role="menuitem" onclick={() => openDialog("report")}><Icon name="alert" size={15} /> Report…</button>
+                  <button role="menuitem" onclick={() => openDialog("report")}><Icon name="alert" size={15} /> {t("player.report")}</button>
                 {/if}
                 {#if me.isAdmin && !mine}
-                  <button role="menuitem" onclick={() => setHidden(!hidden)}><Icon name="eye" size={15} /> {hidden ? "Unhide (admin)" : "Hide (admin)"}</button>
-                  <button role="menuitem" class="danger" onclick={() => openDialog("delete")}><Icon name="trash" size={15} /> Delete (admin)</button>
+                  <button role="menuitem" onclick={() => setHidden(!hidden)}><Icon name="eye" size={15} /> {hidden ? t("player.unhideAdmin") : t("player.hideAdmin")}</button>
+                  <button role="menuitem" class="danger" onclick={() => openDialog("delete")}><Icon name="trash" size={15} /> {t("player.deleteAdmin")}</button>
                 {/if}
               </div>
             {/if}
           </div>
-          <button class="btn btn-sm btn-ghost btn-icon" aria-label="Close" onclick={close}><Icon name="close" /></button>
+          <button class="btn btn-sm btn-ghost btn-icon" aria-label={t("common.close")} onclick={close}><Icon name="close" /></button>
         </div>
       </div>
     {/if}
@@ -410,8 +411,8 @@
         {/if}
       {/if}
       {#if ended && next}
-        <div class="up-next" role="group" aria-label="Up next">
-          <span class="up-next-label">Up next</span>
+        <div class="up-next" role="group" aria-label={t("player.upNext")}>
+          <span class="up-next-label">{t("player.upNext")}</span>
           <button class="next-card" onclick={() => go(next)}>
             <img src={next.thumbnailUrl} alt="" />
             <span class="next-text">
@@ -420,8 +421,8 @@
             </span>
           </button>
           <div class="up-next-actions">
-            <button class="btn btn-primary" onclick={() => go(next)}><Icon name="play" size={15} /> Play next</button>
-            <button class="btn btn-ghost" onclick={replay}><Icon name="retry" size={15} /> Replay</button>
+            <button class="btn btn-primary" onclick={() => go(next)}><Icon name="play" size={15} /> {t("player.playNext")}</button>
+            <button class="btn btn-ghost" onclick={replay}><Icon name="retry" size={15} /> {t("player.replay")}</button>
           </div>
         </div>
       {/if}
@@ -442,11 +443,11 @@
     onsaved={(c) => (retagged = { id: clip.id, tagged: c.tagged ?? [], taggedNames: c.taggedNames ?? c.tagged ?? [] })}
   />
 {:else if dialog === "delete"}
-  <Modal title="Delete “{clip.title}”?" onclose={() => (dialog = null)}>
-    <p>It's deleted from the server for good: its link stops working for everyone. {nameOf(clip.owner)} keeps their own copy, if they have one.</p>
+  <Modal title={t("albums.deleteTitle", { title: clip.title })} onclose={() => (dialog = null)}>
+    <p>{t("player.adminDeleteBody", { name: nameOf(clip.owner) })}</p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (dialog = null)}>Cancel</button>
-      <button class="btn btn-danger" onclick={adminDelete}>Delete</button>
+      <button class="btn" onclick={() => (dialog = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-danger" onclick={adminDelete}>{t("common.delete")}</button>
     {/snippet}
   </Modal>
 {/if}

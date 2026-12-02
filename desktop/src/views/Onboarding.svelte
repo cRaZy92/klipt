@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chooseLanguage, LANGUAGES, languageSetting, t, formatNumber } from "../lib/i18n.svelte";
   import { onMount, tick } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import {
@@ -36,8 +37,13 @@
 
   type StepId = "screen" | "shortcut" | "length" | "folder";
   const LENGTHS = [15, 30, 60, 120, 300];
-  const TAKEN =
-    "That shortcut is already used by another app (often an NVIDIA, AMD, Discord or Steam overlay). Pick a different one.";
+  const TAKEN = () => t("settings.hotkeyTaken");
+
+  // The language can be picked right away; it applies and saves at once.
+  function pickLanguage(value: string) {
+    // A failure keeps the language as it was; Settings has the picker too.
+    chooseLanguage(value, api.setLanguage).catch(() => {});
+  }
 
   // svelte-ignore state_referenced_locally
   const initial = {
@@ -73,10 +79,10 @@
 
   // One display: nothing to pick.
   const steps = $derived<{ id: StepId; name: string }[]>([
-    ...(displays && displays.length > 1 ? [{ id: "screen" as const, name: "Screen" }] : []),
-    { id: "shortcut", name: "Shortcut" },
-    { id: "length", name: "Clip length" },
-    { id: "folder", name: "Folder" },
+    ...(displays && displays.length > 1 ? [{ id: "screen" as const, name: t("onboarding.step.screen") }] : []),
+    { id: "shortcut", name: t("onboarding.step.shortcut") },
+    { id: "length", name: t("onboarding.step.length") },
+    { id: "folder", name: t("onboarding.step.folder") },
   ]);
   const step = $derived(steps[Math.min(stepIndex, steps.length - 1)]!.id);
   const last = $derived(stepIndex >= steps.length - 1);
@@ -105,7 +111,7 @@
         if (step !== "shortcut" || clip.kind !== "clip" || clip.isRecording) return;
         void showTest(clip);
       }),
-      on("save-busy", () => step === "shortcut" && (testNote = "Already saving a clip…")),
+      on("save-busy", () => step === "shortcut" && (testNote = t("app.alreadySaving"))),
       on("recorder-error", (e) => step === "shortcut" && (testNote = e.message)),
     ];
     return () => stops.forEach((stop) => stop());
@@ -129,7 +135,7 @@
     test = null;
     try {
       await api.deleteClip(clip.id, true);
-      testNote = "Test clip deleted. Press the shortcut again to try once more.";
+      testNote = t("onboarding.testDeleted");
     } catch (e) {
       testNote = errorMessage(e);
     }
@@ -140,7 +146,7 @@
   }
 
   function displayName(d: Display): string {
-    return `${d.width} × ${d.height}${d.primary ? " · main" : ""}`;
+    return `${d.width} × ${d.height}${d.primary ? ` · ${t("settings.displayMain")}` : ""}`;
   }
 
   /**
@@ -155,11 +161,11 @@
       const result = await api.setSettings({ ...$state.snapshot(settings), hotkey, displayId, onboarded: false });
       applied = { hotkey: result.settings.hotkey, displayId: result.settings.displayId };
       if (result.hotkeyDisplay) boundDisplay = result.hotkeyDisplay;
-      if (result.recorderRestarted) testNote = "Klipt restarted recording. Give it a few seconds before you press the shortcut.";
+      if (result.recorderRestarted) testNote = t("onboarding.restarted");
       return true;
     } catch (e) {
       const code = errorCode(e);
-      problem = { step: at, message: code === "hotkey_taken" ? TAKEN : (errorFields(e)[0]?.message ?? errorMessage(e)) };
+      problem = { step: at, message: code === "hotkey_taken" ? TAKEN() : (errorFields(e)[0]?.message ?? errorMessage(e)) };
       return false;
     } finally {
       applying = false;
@@ -193,10 +199,10 @@
         stopCapture();
         break;
       case "needsModifier":
-        captureHint = "Hold Ctrl, Alt, Shift or the Windows/Super key together with it.";
+        captureHint = t("settings.captureNeedsModifier");
         break;
       case "unsupported":
-        captureHint = "That key can't be used. Try a letter, a number, an F-key or the key under Esc.";
+        captureHint = t("settings.captureUnsupported");
         break;
       case "modifiersOnly":
         break;
@@ -206,7 +212,7 @@
   async function chooseFolder() {
     problem = null;
     try {
-      const picked = await openDialog({ directory: true, multiple: false, defaultPath: outputDir || undefined, title: "Choose a folder for your clips" });
+      const picked = await openDialog({ directory: true, multiple: false, defaultPath: outputDir || undefined, title: t("settings.chooseFolder") });
       if (typeof picked === "string" && picked) outputDir = picked;
     } catch (e) {
       problem = { step: "folder", message: errorMessage(e) };
@@ -251,7 +257,7 @@
       const go = (id: StepId) => (stepIndex = Math.max(0, steps.findIndex((s) => s.id === id)));
       if (code === "hotkey_taken" || code === "hotkey_unavailable") {
         go("shortcut");
-        problem = { step: "shortcut", message: code === "hotkey_taken" ? TAKEN : errorMessage(e) };
+        problem = { step: "shortcut", message: code === "hotkey_taken" ? TAKEN() : errorMessage(e) };
       } else if (code === "invalid_settings") {
         const field = errorFields(e)[0];
         const at: StepId =
@@ -276,11 +282,17 @@
 <div class="screen">
   <div class="card">
     <header>
-      <div class="brand"><span class="logo"><Icon name="logo" size={22} /></span> Set up Klipt</div>
-      <button class="btn btn-ghost btn-sm" onclick={skipAll} disabled={saving}>Skip setup</button>
+      <div class="brand"><span class="logo"><Icon name="logo" size={22} /></span> {t("onboarding.title")}</div>
+      <select class="input language" value={languageSetting()} onchange={(e) => pickLanguage(e.currentTarget.value)} aria-label={t("settings.general.language")}>
+        <option value="system">{t("settings.general.languageSystem")}</option>
+        {#each LANGUAGES as l (l.code)}
+          <option value={l.code}>{l.name}</option>
+        {/each}
+      </select>
+      <button class="btn btn-ghost btn-sm" onclick={skipAll} disabled={saving}>{t("onboarding.skipSetup")}</button>
     </header>
 
-    <ol class="steps" aria-label="Setup steps">
+    <ol class="steps" aria-label={t("onboarding.stepsAria")}>
       {#each steps as s, i (s.id)}
         <li class:done={i < stepIndex} class:current={i === stepIndex} aria-current={i === stepIndex ? "step" : undefined}>
           <span class="num">{i + 1}</span>{s.name}
@@ -290,9 +302,9 @@
 
     <section class="body">
       {#if step === "screen"}
-        <h1>Which screen do you play on?</h1>
-        <p class="muted">Klipt records one screen. Pick the one your games run on.</p>
-        <div class="displays" role="radiogroup" aria-label="Screen">
+        <h1>{t("onboarding.screen.title")}</h1>
+        <p class="muted">{t("onboarding.screen.intro")}</p>
+        <div class="displays" role="radiogroup" aria-label={t("onboarding.step.screen")}>
           {#each displays ?? [] as d (d.id)}
             {@const value = d.primary && initial.displayId === null ? null : d.id}
             <button
@@ -311,32 +323,32 @@
         {#if problem?.step === "screen"}
           <small class="error">{problem.message}</small>
         {:else}
-          <small class="help">You can change it later in Settings.</small>
+          <small class="help">{t("onboarding.changeLater")}</small>
         {/if}
       {:else if step === "shortcut"}
-        <h1>Your clip shortcut</h1>
-        <p class="muted">Press it anytime, even in a game, to save what just happened.</p>
+        <h1>{t("onboarding.shortcut.title")}</h1>
+        <p class="muted">{t("onboarding.shortcut.intro")}</p>
         <div class="hotkey">
           {#if capturing}
             <div
               class="capture"
               tabindex="0"
               role="textbox"
-              aria-label="Press the new shortcut"
+              aria-label={t("settings.hotkey.pressNew")}
               bind:this={captureBox}
               onkeydown={oncapturekey}
               onblur={stopCapture}
             >
-              Press the new shortcut…
+              {t("settings.hotkey.pressNewDots")}
             </div>
-            <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>Cancel</button>
+            <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>{t("common.cancel")}</button>
           {:else}
             <span class="keycaps"><Keys shortcut={hotkeyShown} size="lg" /></span>
-            <button class="btn" onclick={startCapture} disabled={applying}>Change</button>
+            <button class="btn" onclick={startCapture} disabled={applying}>{t("common.change")}</button>
           {/if}
         </div>
         {#if capturing}
-          <small class={captureHint ? "error" : "help"}>{captureHint ?? "Hold Ctrl, Alt, Shift or Super and press a key. Esc cancels."}</small>
+          <small class={captureHint ? "error" : "help"}>{captureHint ?? t("settings.hotkey.captureHelp")}</small>
         {:else if problem?.step === "shortcut"}
           <small class="error">{problem.message}</small>
         {:else if hotkeyStatus.error && hotkey === initial.hotkey && !boundDisplay}
@@ -345,26 +357,26 @@
 
         <div class="test" aria-live="polite">
           {#if applying}
-            <p class="test-wait"><span class="spinner"></span> Setting up the shortcut…</p>
+            <p class="test-wait"><span class="spinner"></span> {t("onboarding.settingUp")}</p>
           {:else if test}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video bind:this={testVideo} src={test.url} controls autoplay playsinline></video>
             <div class="test-row">
-              <small class="help">Your test clip ({bufferLabel(Math.round(test.clip.durationMs / 1000))}). Does it look right?</small>
-              <button class="btn btn-ghost btn-sm" onclick={deleteTest}>Delete it</button>
+              <small class="help">{t("onboarding.testClip", { length: bufferLabel(Math.round(test.clip.durationMs / 1000)) })}</small>
+              <button class="btn btn-ghost btn-sm" onclick={deleteTest}>{t("onboarding.deleteIt")}</button>
             </div>
           {:else}
             <p class="test-wait">
               <Icon name="play" size={16} />
-              <span>Try it: move a window around for a few seconds, then press <Keys shortcut={hotkeyShown} /> (the window can stay open).</span>
+              <span>{t("onboarding.tryBefore")} <Keys shortcut={hotkeyShown} /> {t("onboarding.tryAfter")}</span>
             </p>
           {/if}
           {#if testNote}<small class="help">{testNote}</small>{/if}
         </div>
       {:else if step === "length"}
-        <h1>How long is a clip?</h1>
-        <p class="muted">When you press the shortcut, Klipt saves this much of what just happened.</p>
-        <div class="choices" role="radiogroup" aria-label="Clip length">
+        <h1>{t("onboarding.length.title")}</h1>
+        <p class="muted">{t("onboarding.length.intro")}</p>
+        <div class="choices" role="radiogroup" aria-label={t("onboarding.step.length")}>
           {#each lengths as s (s)}
             <button class="chip" class:on={bufferSeconds === s} role="radio" aria-checked={bufferSeconds === s} onclick={() => (bufferSeconds = s)}>
               {shortLength(s)}
@@ -375,21 +387,21 @@
           <small class="error">{problem.message}</small>
         {:else}
           <small class="help">
-            The last {bufferLabel(bufferSeconds)}, kept in memory: <strong>≈ {ramMb.toLocaleString("en-US")} MB of RAM</strong>.
-            You can trim clips later.
+            {t("onboarding.length.memory", { length: bufferLabel(bufferSeconds) })}
+            <strong>{t("settings.recording.bufferRam", { mb: formatNumber(ramMb) })}</strong>. {t("onboarding.length.trimLater")}
           </small>
         {/if}
       {:else}
-        <h1>Where should clips go?</h1>
-        <p class="muted">Klipt saves your clips and screenshots in this folder.</p>
+        <h1>{t("onboarding.folder.title")}</h1>
+        <p class="muted">{t("onboarding.folder.intro")}</p>
         <div class="folder">
           <code class="path" title={outputDir}>{outputDir}</code>
-          <button class="btn" onclick={chooseFolder}>Change…</button>
+          <button class="btn" onclick={chooseFolder}>{t("common.changeDots")}</button>
         </div>
         {#if problem?.step === "folder"}
           <small class="error">{problem.message}</small>
         {:else if outputDir === initial.outputDir}
-          <small class="help">This is the default. You can change it later in Settings.</small>
+          <small class="help">{t("onboarding.folder.default")}</small>
         {/if}
       {/if}
     </section>
@@ -400,12 +412,12 @@
         onclick={() => (step === "shortcut" && leaveShortcut(), goTo(stepIndex - 1))}
         disabled={stepIndex === 0 || saving || applying}
       >
-        Back
+        {t("common.back")}
       </button>
       <span class="spacer"></span>
-      <button class="btn" onclick={skip} disabled={saving || applying}>Skip</button>
+      <button class="btn" onclick={skip} disabled={saving || applying}>{t("onboarding.skip")}</button>
       <button class="btn btn-primary" onclick={next} disabled={saving || capturing || applying}>
-        {#if saving}<span class="spinner"></span> Saving…{:else if last}Finish{:else}Next{/if}
+        {#if saving}<span class="spinner"></span> {t("common.saving")}{:else if last}{t("onboarding.finish")}{:else}{t("onboarding.next")}{/if}
       </button>
     </footer>
   </div>
@@ -438,6 +450,18 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  header .brand {
+    margin-right: auto;
+    white-space: nowrap;
+  }
+
+  .language {
+    width: auto;
+    padding-block: 0.3rem;
+    font-size: 0.85rem;
   }
 
   .brand {

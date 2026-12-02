@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, MAX_ALBUM_CLIPS, type AlbumSummary } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import Icon from "./Icon.svelte";
@@ -39,7 +40,7 @@
       name = "";
       naming = false;
     } catch (e) {
-      toast(`Couldn't make the album: ${errorMessage(e)}`, "error");
+      toast(`${t("albums.makeFailed")}: ${errorMessage(e)}`, "error");
     } finally {
       creating = false;
     }
@@ -61,7 +62,7 @@
 
 {#if albums}
   <fieldset>
-    <legend>Add to album <span class="optional">optional</span></legend>
+    <legend>{t("card.addToAlbum")} <span class="optional">{t("login.optional")}</span></legend>
     <div class="albums">
       {#each albums as album (album.id)}
         {@const on = selected.includes(album.id)}
@@ -71,7 +72,7 @@
           class:on
           aria-pressed={on}
           disabled={!on && full(album)}
-          title={!on && full(album) ? `${album.title} is full (${MAX_ALBUM_CLIPS} clips)` : album.title}
+          title={!on && full(album) ? t("albumPicker.full", { title: album.title, max: MAX_ALBUM_CLIPS }) : album.title}
           onclick={() => toggle(album.id)}
         >
           {#if on}<Icon name="check" size={13} />{/if}
@@ -85,19 +86,19 @@
             class="input"
             bind:value={name}
             maxlength="100"
-            placeholder="Album name"
-            aria-label="New album name"
+            placeholder={t("albums.nameAria")}
+            aria-label={t("albums.newAria")}
             autofocus
             disabled={creating}
             {onkeydown}
           />
           <button type="button" class="btn btn-sm btn-primary" disabled={!name.trim() || creating} onclick={create}>
-            Create
+            {t("albumPicker.create")}
           </button>
         </span>
       {:else}
         <button type="button" class="album add" onclick={() => (naming = true)}>
-          <Icon name="plus" size={13} /> New album
+          <Icon name="plus" size={13} /> {t("albums.new")}
         </button>
       {/if}
     </div>

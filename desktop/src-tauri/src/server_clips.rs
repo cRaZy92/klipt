@@ -375,7 +375,7 @@ pub async fn download_upload(app: AppHandle, id: String) -> Result<ClipView> {
     let ext = if info.screenshot { "png" } else { "mp4" };
     let dest = free_path(&output_dir, &file_name(&info.title, &id, ext));
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Download, &info.title, None);
-    job.step("Downloading", 0.0, 1.0, true);
+    job.step(&crate::i18n::t("job.downloading"), 0.0, 1.0, true);
     let mut resp = match client.get_media(&info.video_url).await {
         Ok(resp) => resp,
         Err(e) => {
@@ -404,7 +404,7 @@ pub async fn download_upload(app: AppHandle, id: String) -> Result<ClipView> {
         job.failed(e.user_message());
         return Err(e);
     }
-    job.step("Adding to your library", 1.0, 1.0, false);
+    job.step(&crate::i18n::t("job.addingToLibrary"), 1.0, 1.0, false);
 
     let new = NewClip {
         path: dest.clone(),

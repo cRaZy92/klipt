@@ -1,33 +1,31 @@
 import type { ImportSummary } from "./api";
 
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+import { t } from "./i18n.svelte";
 
 /** One line about a finished import, e.g. "Imported 38 clips (5 converted to H.264). 2 were already in Klipt."
  * `copied`: the files were copied into the clips folder (a drop with "copy"). */
 export function summaryText(s: ImportSummary, copied = false): string {
   const parts: string[] = [];
   if (s.imported === 0) {
-    parts.push(s.cancelled ? "Import stopped." : "Nothing new to import.");
+    parts.push(s.cancelled ? t("import.summary.stopped") : t("import.summary.nothingNew"));
   } else {
-    const converted = s.converted > 0 ? ` (${s.converted} converted to H.264)` : "";
-    const into = copied ? " into your clips folder" : "";
-    parts.push(`${s.cancelled ? "Stopped after importing" : copied ? "Copied" : "Imported"} ${count(s.imported, "clip", "clips")}${into}${converted}.`);
+    const converted = s.converted > 0 ? t("import.summary.converted", { n: s.converted }) : "";
+    const key = s.cancelled ? "import.summary.stoppedAfter" : copied ? "import.summary.copied" : "import.summary.imported";
+    parts.push(`${t(key, { count: s.imported })}${converted}.`);
   }
-  if (s.alreadyThere > 0) parts.push(`${count(s.alreadyThere, "was", "were")} already in Klipt.`);
-  if (s.skipped.length > 0) parts.push(`${count(s.skipped.length, "file", "files")} skipped.`);
+  if (s.alreadyThere > 0) parts.push(t("import.summary.alreadyThere", { count: s.alreadyThere }));
+  if (s.skipped.length > 0) parts.push(t("import.summary.skipped", { count: s.skipped.length }));
   return parts.join(" ");
 }
 
 /** A time left: "less than a minute", "about 4 min", "about 2 h 10 min". */
 export function etaText(secs: number): string {
-  if (!Number.isFinite(secs) || secs < 45) return "less than a minute";
+  if (!Number.isFinite(secs) || secs < 45) return t("import.eta.underMinute");
   const min = Math.round(secs / 60);
-  if (min < 60) return `about ${min} min`;
+  if (min < 60) return t("import.eta.min", { min });
   const h = Math.floor(min / 60);
   const rest = min % 60;
-  return rest === 0 ? `about ${h} h` : `about ${h} h ${rest} min`;
+  return rest === 0 ? t("import.eta.h", { h }) : t("import.eta.hMin", { h, min: rest });
 }
 
 /** Time spent: "0:42", "12:05", "1:02:09". */

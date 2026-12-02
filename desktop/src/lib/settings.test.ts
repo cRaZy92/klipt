@@ -31,6 +31,7 @@ const defaults: Settings = {
   copyLinkOnUpload: false,
   voiceApps: ["discord", "vesktop"],
   onboarded: true,
+  language: "system",
 };
 
 const fields = (patch: Partial<Settings>) => validateSettings({ ...defaults, ...patch }).map((e) => e.field);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import type { GameCount } from "../lib/api";
   import { menu } from "../lib/a11y";
   import { fitChips } from "../lib/chipFit";
@@ -115,9 +116,9 @@
   </button>
 {/snippet}
 
-<div class="filter" role="group" aria-label="Filter by game" bind:this={row}>
+<div class="filter" role="group" aria-label={t("games.filter")} bind:this={row}>
   <button class="chip all" class:active={selected === null} aria-pressed={selected === null} onclick={() => onselect(null)}>
-    All games
+    {t("common.allGames")}
     {#if allCount !== undefined}<span class="count">{allCount}</span>{/if}
   </button>
   {#each shown as game (game.name)}
@@ -129,14 +130,14 @@
   {#if hidden.length > 0}
     <div class="more-wrap" bind:this={moreWrap}>
       <button class="chip more" class:open aria-haspopup="menu" aria-expanded={open} onclick={toggle}>
-        +{hidden.length} more <Icon name="chevronDown" size={14} />
+        {t("games.more", { n: hidden.length })} <Icon name="chevronDown" size={14} />
       </button>
       {#if open}
-        <div class="menu" class:end={alignEnd} role="menu" aria-label="More games" use:menu={{ close: () => (open = false) }}>
+        <div class="menu" class:end={alignEnd} role="menu" aria-label={t("games.moreAria")} use:menu={{ close: () => (open = false) }}>
           {#if hidden.length > 6}
             <div class="search">
               <Icon name="search" size={14} />
-              <input bind:value={query} placeholder="Find a game" aria-label="Find a game" use:focusLater />
+              <input bind:value={query} placeholder={t("games.find")} aria-label={t("games.find")} use:focusLater />
             </div>
           {/if}
           <div class="items">
@@ -147,7 +148,7 @@
                 <span class="count">{game.count}</span>
               </button>
             {:else}
-              <p class="none">No games match “{query.trim()}”.</p>
+              <p class="none">{t("games.noMatch", { query: query.trim() })}</p>
             {/each}
           </div>
         </div>
@@ -157,7 +158,7 @@
 
   <div class="measure-box" aria-hidden="true">
     <div class="measure" bind:this={measure}>
-      <span class="chip all">All games{#if allCount !== undefined}<span class="count">{allCount}</span>{/if}</span>
+      <span class="chip all">{t("common.allGames")}{#if allCount !== undefined}<span class="count">{allCount}</span>{/if}</span>
       {#each games as game (game.name)}
         <span class="chip">
           <GameIcon name={game.name} steamAppId={game.steamAppId} size="1.5rem"><span class="game-dot"></span></GameIcon>

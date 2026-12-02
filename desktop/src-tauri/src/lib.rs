@@ -18,6 +18,7 @@ pub mod friends;
 pub mod ffmpeg;
 pub mod games;
 pub mod hotkey;
+pub mod i18n;
 pub mod import;
 pub mod import_date;
 pub mod jobs;
@@ -165,6 +166,8 @@ pub fn run() {
             recorder::save_clip,
             commands::get_settings,
             commands::set_settings,
+            commands::app_language,
+            commands::set_language,
             commands::get_account,
             commands::check_server,
             commands::get_default_server,

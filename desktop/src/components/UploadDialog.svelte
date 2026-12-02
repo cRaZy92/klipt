@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, nameOf, type ClipView, type Visibility } from "../lib/api";
   import { toVisibility, VISIBILITY } from "../lib/visibility";
   import { uploadTitle } from "../lib/format";
@@ -59,9 +60,9 @@
   const trimmedTitle = $derived(title.trim());
 
   const STEPS = [
-    { status: "exporting", label: "Prepare" },
-    { status: "uploading", label: "Upload" },
-    { status: "finalizing", label: "Finish" },
+    { status: "exporting", label: "uploadDialog.step.prepare" },
+    { status: "uploading", label: "uploadDialog.step.upload" },
+    { status: "finalizing", label: "uploadDialog.step.finish" },
   ] as const;
   // Preparing the link is the end of finishing up.
   const stepIndex = $derived(
@@ -83,25 +84,25 @@
   async function copyAgain() {
     try {
       await api.copyShareLink(clip.id);
-      toast("Link copied!", "success");
+      toast(t("common.linkCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
   }
 </script>
 
-<Modal title={job?.status === "done" ? (job.replaced ? "Video replaced" : "Clip uploaded") : "Upload clip"} {onclose} closeOnBackdrop={false}>
+<Modal title={job?.status === "done" ? (job.replaced ? t("uploadDialog.replaced") : t("uploadDialog.uploaded")) : t("uploadDialog.title")} {onclose} closeOnBackdrop={false}>
   {#if !job}
     <form id="upload-form" onsubmit={submit}>
       {#if replaceable}
         <fieldset>
-          <legend>This clip is already online</legend>
+          <legend>{t("uploadDialog.alreadyOnline")}</legend>
           <label class="option" class:selected={replace}>
             <input type="radio" name="replace" value={true} bind:group={replace} />
             <span class="opt-icon"><Icon name="retry" size={18} /></span>
             <span class="opt-text">
-              <strong>Replace the video</strong>
-              <small>Same link: anyone who opens it sees the new version. Views and stars stay.</small>
+              <strong>{t("uploadDialog.replace")}</strong>
+              <small>{t("uploadDialog.replaceHelp")}</small>
             </span>
             <span class="ring" aria-hidden="true"></span>
           </label>
@@ -109,20 +110,20 @@
             <input type="radio" name="replace" value={false} bind:group={replace} />
             <span class="opt-icon"><Icon name="link" size={18} /></span>
             <span class="opt-text">
-              <strong>Upload as a new clip</strong>
-              <small>Gets its own link. The old clip stays online.</small>
+              <strong>{t("uploadDialog.asNew")}</strong>
+              <small>{t("uploadDialog.asNewHelp")}</small>
             </span>
             <span class="ring" aria-hidden="true"></span>
           </label>
         </fieldset>
       {/if}
       <label class="field">
-        <span>Title</span>
+        <span>{t("common.title")}</span>
         <!-- svelte-ignore a11y_autofocus -->
         <input class="input" bind:value={title} maxlength="100" autofocus />
       </label>
       <fieldset>
-        <legend>Who can see it</legend>
+        <legend>{t("uploadDialog.who")}</legend>
         {#each VISIBILITY as v (v.value)}
           <label class="option" class:selected={visibility === v.value}>
             <input type="radio" name="visibility" value={v.value} bind:group={visibility} />
@@ -137,13 +138,13 @@
       </fieldset>
       {#if isAdmin && clip.kind === "clip"}
         <fieldset>
-          <legend>Quality <span class="optional">admins only</span></legend>
+          <legend>{t("settings.recording.quality")} <span class="optional">{t("uploadDialog.adminsOnly")}</span></legend>
           <label class="option" class:selected={quality === "standard"}>
             <input type="radio" name="quality" value="standard" bind:group={quality} />
             <span class="opt-icon"><Icon name="film" size={18} /></span>
             <span class="opt-text">
-              <strong>Standard</strong>
-              <small>The server compresses it to save space. Fine for most clips.</small>
+              <strong>{t("uploadDialog.standard")}</strong>
+              <small>{t("uploadDialog.standardHelp")}</small>
             </span>
             <span class="ring" aria-hidden="true"></span>
           </label>
@@ -151,8 +152,8 @@
             <input type="radio" name="quality" value="high" bind:group={quality} />
             <span class="opt-icon"><Icon name="star" size={18} /></span>
             <span class="opt-text">
-              <strong>High quality</strong>
-              <small>Kept as uploaded, never compressed. For edits and compilations. Bigger file, slower upload.</small>
+              <strong>{t("uploadDialog.high")}</strong>
+              <small>{t("uploadDialog.highHelp")}</small>
             </span>
             <span class="ring" aria-hidden="true"></span>
           </label>
@@ -161,8 +162,8 @@
       {#if friends && friends.length > 0}
         <fieldset>
           <legend>
-            Who's in it
-            <span class="optional">{replaceable && replace ? "leave empty to keep who's tagged now" : "optional"}</span>
+            {t("uploadDialog.whoIsIn")}
+            <span class="optional">{replaceable && replace ? t("uploadDialog.keepTagged") : t("login.optional")}</span>
           </legend>
           <div class="friends">
             {#each friends as name (name)}
@@ -187,10 +188,9 @@
       <div class="done-icon"><Icon name="check" size={28} /></div>
       <p>
         {#if job.replaced}
-          The video at your link is replaced. Discord messages that already show it keep the old
-          preview until the link is posted again.
+          {t("uploadDialog.replacedBody")}
         {:else}
-          {job.copied ? "The link is copied — paste it anywhere to share." : "Your clip is online."}
+          {job.copied ? t("uploadDialog.copiedBody") : t("uploadDialog.onlineBody")}
         {/if}
       </p>
       {#if job.shareUrl}<code class="link">{job.shareUrl}</code>{/if}
@@ -200,7 +200,7 @@
       {#each STEPS as step, i (step.status)}
         <div class="step" class:active={i === stepIndex && busy} class:complete={i < stepIndex}>
           <span class="bullet">{#if i < stepIndex}<Icon name="check" size={13} />{:else}{i + 1}{/if}</span>
-          {step.label}
+          {t(step.label)}
         </div>
       {/each}
     </div>
@@ -212,26 +212,26 @@
         <div></div>
       </div>
       {#if transferLabel(job)}<p class="muted small transfer">{transferLabel(job)}</p>{/if}
-      <p class="muted small">You can close this window — the upload keeps going.</p>
+      <p class="muted small">{t("uploadDialog.canClose")}</p>
     {/if}
   {/if}
 
   {#snippet footer()}
     {#if !job}
-      <button class="btn" type="button" onclick={onclose}>Cancel</button>
+      <button class="btn" type="button" onclick={onclose}>{t("common.cancel")}</button>
       <button class="btn btn-primary" type="submit" form="upload-form" disabled={!trimmedTitle}>
-        <Icon name="upload" size={16} /> Upload
+        <Icon name="upload" size={16} /> {t("common.upload")}
       </button>
     {:else if job.status === "done"}
       {#if !job.copied}
-        <button class="btn" onclick={copyAgain}><Icon name="link" size={16} /> Copy link</button>
+        <button class="btn" onclick={copyAgain}><Icon name="link" size={16} /> {t("common.copyLink")}</button>
       {/if}
-      <button class="btn btn-primary" onclick={onclose}>Done</button>
+      <button class="btn btn-primary" onclick={onclose}>{t("common.done")}</button>
     {:else if job.status === "failed"}
-      <button class="btn" onclick={onclose}>Close</button>
-      <button class="btn btn-primary" onclick={() => retryUpload(clip.id)}><Icon name="retry" size={16} /> Try again</button>
+      <button class="btn" onclick={onclose}>{t("common.close")}</button>
+      <button class="btn btn-primary" onclick={() => retryUpload(clip.id)}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     {:else}
-      <button class="btn" onclick={onclose}>Hide</button>
+      <button class="btn" onclick={onclose}>{t("uploadDialog.hide")}</button>
     {/if}
   {/snippet}
 </Modal>

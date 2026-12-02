@@ -143,7 +143,7 @@ impl JobList {
                 title: title.to_string(),
                 clip_id: clip_id.map(str::to_string),
                 state: JobState::Running,
-                step: "Starting".into(),
+                step: crate::i18n::t("job.starting"),
                 progress: 0.0,
                 eta_secs: None,
                 amount: None,
@@ -313,22 +313,22 @@ impl Job {
     }
 
     pub fn done(self, message: Option<String>) {
-        self.finish(JobState::Done, "Done", message);
+        self.finish(JobState::Done, &crate::i18n::t("job.done"), message);
     }
 
     pub fn failed(self, message: impl Into<String>) {
-        self.finish(JobState::Failed, "Failed", Some(message.into()));
+        self.finish(JobState::Failed, &crate::i18n::t("job.failed"), Some(message.into()));
     }
 
     pub fn cancelled(self, message: Option<String>) {
-        self.finish(JobState::Cancelled, "Cancelled", message);
+        self.finish(JobState::Cancelled, &crate::i18n::t("job.cancelled"), message);
     }
 }
 
 impl Drop for Job {
     fn drop(&mut self) {
         // A finished job ignores this (only running jobs change).
-        self.finish(JobState::Failed, "Failed", Some("It stopped unexpectedly.".into()));
+        self.finish(JobState::Failed, &crate::i18n::t("job.failed"), Some(crate::i18n::t("job.stoppedUnexpectedly")));
     }
 }
 

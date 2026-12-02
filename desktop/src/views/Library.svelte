@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { pickThumbnailImage } from "../lib/thumbnailImage";
@@ -254,7 +255,7 @@
       on("thumbnail-changed", ({ id }) => (thumbVersion = { ...thumbVersion, [id]: Date.now() })),
       on("clips-cleaned", ({ deleted }) => {
         void loadLocal();
-        toast(`Cleanup deleted ${deleted === 1 ? "1 old clip" : `${deleted} old clips`}.`, "info");
+        toast(t("library.cleanedUp", { count: deleted }), "info");
       }),
     ];
     return () => {
@@ -418,17 +419,17 @@
     if (combining) clearSelection();
     combining = null;
     if (upload) uploading = clip;
-    else toast(`Combined into “${clip.title}”.`, "success");
+    else toast(t("library.combinedInto", { title: clip.title }), "success");
   }
 
   /** Picks a folder (ShadowPlay, OBS, Medal…) and imports the clips in it. */
   async function importClips() {
-    const folder = await openDialog({ directory: true, title: "Choose a folder with clips to import" });
+    const folder = await openDialog({ directory: true, title: t("library.importPick") });
     if (typeof folder === "string") await checkFolder(folder);
   }
 
   async function copyLink(clip: ClipView) {
-    await act(() => api.copyShareLink(clip.id), "Link copied!");
+    await act(() => api.copyShareLink(clip.id), t("common.linkCopied"));
   }
 
   /** Puts the server's answer in place of the upload it updates. */
@@ -490,14 +491,14 @@
     if (failed === 0) {
       toast(
         total === 1
-          ? where === "everywhere" ? "Deleted from this PC and the server." : where === "local" ? "Clip deleted." : "Removed from library."
-          : `${where === "library" ? "Removed" : "Deleted"} ${done} clips.`,
+          ? where === "everywhere" ? t("library.deletedEverywhere") : where === "local" ? t("library.clipDeleted") : t("library.removedFromLibrary")
+          : where === "library" ? t("library.removedMany", { count: done }) : t("library.deletedMany", { count: done }),
         "success",
       );
       removing = null;
       clearSelection();
     } else {
-      toast(total === 1 ? firstError : `${failed} of ${done} couldn't be deleted: ${firstError}`, "error");
+      toast(total === 1 ? firstError : t("library.someNotDeleted", { failed, done, reason: firstError }), "error");
       removing = null;
     }
     deleting = false;
@@ -520,7 +521,7 @@
   /** "Change thumbnail…" on an online clip: a picture you pick becomes its thumbnail. */
   async function changeThumbnail(upload: MyUpload) {
     const path = await pickThumbnailImage();
-    if (path) await act(async () => replaceUpload(await api.setUploadThumbnail(upload, path)), "Thumbnail changed.");
+    if (path) await act(async () => replaceUpload(await api.setUploadThumbnail(upload, path)), t("library.thumbnailChanged"));
   }
 
   /** An uploaded clip on this PC: Link only, Friends or Public, same upload and link. */
@@ -536,7 +537,7 @@
 
   async function download(upload: MyUpload) {
     downloading = new Set(downloading).add(upload.id);
-    if (await act(() => api.downloadUpload(upload.id), "Downloaded to your clips folder.")) await loadLocal();
+    if (await act(() => api.downloadUpload(upload.id), t("library.downloaded"))) await loadLocal();
     const rest = new Set(downloading);
     rest.delete(upload.id);
     downloading = rest;
@@ -545,56 +546,56 @@
   async function confirmDeleteOnline() {
     if (!deletingOnline) return;
     const { id } = deletingOnline;
-    if (await act(() => api.deleteUpload(id), "Deleted from the server.")) {
+    if (await act(() => api.deleteUpload(id), t("library.deletedFromServer"))) {
       deletingOnline = null;
       if (uploads) uploads = uploads.filter((u) => u.id !== id);
       void loadLocal();
     }
   }
 
-  const PLACES: { value: Place; label: string; icon?: IconName }[] = [
-    { value: "all", label: "All" },
+  const PLACES = $derived<{ value: Place; label: string; icon?: IconName }[]>([
+    { value: "all", label: t("library.place.all") },
     { value: "localOnly", ...WHERE.localOnly },
     { value: "both", ...WHERE.both },
     { value: "online", ...WHERE.online },
-    { value: "favorites", label: "Favorites", icon: "star" },
-  ];
+    { value: "favorites", label: t("library.place.favorites"), icon: "star" },
+  ]);
 
-  const MEDIA: { value: MediaKind; label: string }[] = [
-    { value: "all", label: "Everything" },
-    { value: "clip", label: "Clips" },
-    { value: "screenshot", label: "Screenshots" },
-  ];
+  const MEDIA = $derived<{ value: MediaKind; label: string }[]>([
+    { value: "all", label: t("library.media.all") },
+    { value: "clip", label: t("library.media.clips") },
+    { value: "screenshot", label: t("library.media.screenshots") },
+  ]);
 </script>
 
 <section class="page">
   <div class="page-top" use:stickyTop>
     <header class="page-head">
       <div>
-        <h1>My clips</h1>
+        <h1>{t("library.title")}</h1>
         {#if hotkey}
-          <p class="subtitle">Press <Keys shortcut={hotkey} /> in a game to save the last {bufferLabel(bufferSeconds)}.</p>
+          <p class="subtitle">{t("library.subtitleBefore")} <Keys shortcut={hotkey} /> {t("library.subtitleAfter", { length: bufferLabel(bufferSeconds) })}</p>
         {/if}
       </div>
       <div class="page-tools">
         <button
           class="btn btn-ghost"
           onclick={() => (sort = sort === "newestFirst" ? "oldestFirst" : "newestFirst")}
-          title="Change the order"
+          title={t("library.changeOrder")}
         >
           <Icon name="sort" size={16} />
-          {sort === "newestFirst" ? "Newest first" : "Oldest first"}
+          {sort === "newestFirst" ? t("library.newestFirst") : t("library.oldestFirst")}
         </button>
         <button
           class="btn btn-ghost"
           onclick={importClips}
           disabled={importing.phase !== "idle"}
-          title="Add clips you already have (ShadowPlay, OBS, Medal…) from a folder"
+          title={t("library.importTitle")}
         >
-          <Icon name="folder" size={16} /> Import…
+          <Icon name="folder" size={16} /> {t("library.import")}
         </button>
-        <button class="btn" onclick={() => act(() => api.takeScreenshot())} title="Take a screenshot of the recorded screen">
-          <Icon name="image" size={16} /> Screenshot
+        <button class="btn" onclick={() => act(() => api.takeScreenshot())} title={t("library.screenshotTitle")}>
+          <Icon name="image" size={16} /> {t("library.screenshot")}
         </button>
         <button
           class="btn"
@@ -603,23 +604,23 @@
           onclick={toggleRecording}
           disabled={recordPending}
           title={recordingSince === null
-            ? "Record until you press again; the replay buffer keeps running"
-            : "Stop the recording and add it to My clips"}
+            ? t("library.recordTitle")
+            : t("library.stopTitle")}
         >
           {#if recordingSince !== null}
-            <span class="stop-square"></span> Stop · {recordingLabel(recordClock - recordingSince, recordingBytes)}
+            <span class="stop-square"></span> {t("library.stop")} · {recordingLabel(recordClock - recordingSince, recordingBytes)}
           {:else}
-            <Icon name="record" size={16} /> Record
+            <Icon name="record" size={16} /> {t("library.record")}
           {/if}
         </button>
         <button class="btn btn-rec" onclick={saveNow} disabled={saving}>
-          <span class="rec-dot"></span> Save clip now
+          <span class="rec-dot"></span> {t("library.saveNow")}
         </button>
       </div>
     </header>
 
     <div class="filters">
-      <div class="segmented" role="group" aria-label="Show clips">
+      <div class="segmented" role="group" aria-label={t("library.showClips")}>
         {#each PLACES as p (p.value)}
           <button class:active={place === p.value} aria-pressed={place === p.value} onclick={() => (place = p.value)}>
             {#if p.icon}<Icon name={p.icon} size={15} />{/if}
@@ -627,18 +628,18 @@
           </button>
         {/each}
       </div>
-      <div class="segmented" role="group" aria-label="Clips or screenshots">
+      <div class="segmented" role="group" aria-label={t("library.clipsOrScreenshots")}>
         {#each MEDIA as m (m.value)}
           <button class:active={media === m.value} aria-pressed={media === m.value} onclick={() => (media = m.value)}>
             {m.label}
           </button>
         {/each}
       </div>
-      <SearchInput bind:value={search} bind:input={searchInput} shortcut="/" placeholder="Search by title or game" label="Search my clips" />
+      <SearchInput bind:value={search} bind:input={searchInput} shortcut="/" placeholder={t("library.searchPlaceholder")} label={t("library.searchLabel")} />
       {#if uploadsError}
         <p class="uploads-error">
-          <Icon name="alert" size={15} /> Couldn't load your uploads.
-          <button class="link" onclick={loadUploads}>Try again</button>
+          <Icon name="alert" size={15} /> {t("library.uploadsFailed")}
+          <button class="link" onclick={loadUploads}>{t("common.tryAgain")}</button>
         </p>
       {/if}
     </div>
@@ -654,37 +655,37 @@
     <div class="empty">
       <div class="empty-icon error"><Icon name="alert" size={28} /></div>
       <p>{loadError}</p>
-      <button class="btn" onclick={load}><Icon name="retry" size={16} /> Try again</button>
+      <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     </div>
   {:else if loaded && visible.length === 0 && (game || place !== "all" || search.trim() || media !== "all")}
     <div class="empty">
       <div class="empty-icon"><Icon name={place === "favorites" && !search.trim() ? "star" : "film"} size={28} /></div>
       {#if search.trim()}
-        <p>No clips match “{search.trim()}”.</p>
+        <p>{t("library.empty.search", { search: search.trim() })}</p>
       {:else if media === "screenshot"}
-        <p>No screenshots here yet. Press your screenshot shortcut in a game, or use the Screenshot button.</p>
+        <p>{t("library.empty.screenshots")}</p>
       {:else if place === "favorites"}
-        <p>No favorites yet. Star a clip to keep it here.</p>
+        <p>{t("library.empty.favorites")}</p>
       {:else if place === "online" && uploads === null && !uploadsError}
-        <p>Log in to see your uploads.</p>
+        <p>{t("library.empty.logIn")}</p>
       {:else if game}
-        <p>No clips for this game here.</p>
+        <p>{t("library.empty.gameHere")}</p>
       {:else if place === "online"}
-        <p>Nothing that's only uploaded: every upload is also on this PC.</p>
+        <p>{t("library.empty.online")}</p>
       {:else if place === "both"}
-        <p>No uploaded clips on this PC.</p>
+        <p>{t("library.empty.both")}</p>
       {:else if place === "localOnly"}
-        <p>Everything here is uploaded.</p>
+        <p>{t("library.empty.localOnly")}</p>
       {:else}
-        <p>No clips on this PC.</p>
+        <p>{t("library.empty.pc")}</p>
       {/if}
-      <button class="btn" onclick={clearFilters}><Icon name="close" size={16} /> Clear filters</button>
+      <button class="btn" onclick={clearFilters}><Icon name="close" size={16} /> {t("common.clearFilters")}</button>
     </div>
   {:else if loaded && visible.length === 0}
     {#if game}
       <div class="empty">
         <div class="empty-icon"><Icon name="film" size={28} /></div>
-        <p>No clips for this game.</p>
+        <p>{t("library.empty.game")}</p>
       </div>
     {:else}
       <div class="empty first-run">
@@ -693,19 +694,18 @@
         {:else}
           <div class="empty-icon"><Icon name="film" size={28} /></div>
         {/if}
-        <h2>Your best moments land here</h2>
+        <h2>{t("library.first.title")}</h2>
         <p>
-          Play something and press {#if hotkey}<strong>{hotkey}</strong>{:else}the hotkey{/if}. Klipt saves the last
-          {bufferLabel(bufferSeconds)} as a clip.
+          {t("library.first.press")} {#if hotkey}<strong>{hotkey}</strong>{:else}{t("library.first.theHotkey")}{/if}. {t("library.first.saves", { length: bufferLabel(bufferSeconds) })}
         </p>
         <ol class="steps">
-          <li><span>1</span> Play a game</li>
-          <li><span>2</span> Press the hotkey</li>
-          <li><span>3</span> Upload and share the link</li>
+          <li><span>1</span> {t("library.first.step1")}</li>
+          <li><span>2</span> {t("library.first.step2")}</li>
+          <li><span>3</span> {t("library.first.step3")}</li>
         </ol>
         <p class="import-hint">
-          Already have clips from ShadowPlay, OBS or Medal?
-          <button class="link" onclick={importClips} disabled={importing.phase !== "idle"}>Import them from a folder</button>
+          {t("library.first.haveClips")}
+          <button class="link" onclick={importClips} disabled={importing.phase !== "idle"}>{t("library.first.importThem")}</button>
         </p>
       </div>
     {/if}
@@ -750,7 +750,7 @@
                   index={i}
                   downloading={downloading.has(upload.id)}
                   onplay={() => (playing = { upload, localId: null })}
-                  oncopy={() => act(() => api.copyText(upload.shareUrl), "Link copied!")}
+                  oncopy={() => act(() => api.copyText(upload.shareUrl), t("common.linkCopied"))}
                   onopenweb={() => act(() => api.openWebsite(upload.shareUrl))}
                   onrename={() => (renaming = { kind: "online", id: upload.id, value: upload.title })}
                   onvisibility={(v) => setVisibility(upload, v)}
@@ -772,22 +772,22 @@
   {/if}
 
   {#if selected.size > 0}
-    <div class="bulk-bar" role="toolbar" aria-label="Selected clips">
-      <span class="bulk-count">{selected.size} selected</span>
+    <div class="bulk-bar" role="toolbar" aria-label={t("library.bulk.aria")}>
+      <span class="bulk-count">{t("library.bulk.selected", { count: selected.size })}</span>
       {#if selected.size < order.length}
         <button class="btn btn-sm btn-ghost" onclick={() => (selected = new Set(order))} title="Ctrl+A">
-          Select all {order.length}
+          {t("library.bulk.selectAll", { count: order.length })}
         </button>
       {/if}
       <span class="bulk-sep" aria-hidden="true"></span>
       <button class="btn btn-sm btn-ghost" onclick={starSelected}>
         <Icon name={allStarred ? "star" : "starFilled"} size={15} />
-        {allStarred ? "Unstar" : "Star"}
+        {allStarred ? t("library.bulk.unstar") : t("library.bulk.star")}
       </button>
       <button
         class="btn btn-sm btn-ghost"
         disabled={picked.local.length === 0}
-        title={picked.local.length === 0 ? "Only clips on this PC have a game you can change" : undefined}
+        title={picked.local.length === 0 ? t("library.bulk.setGameOnlyLocal") : undefined}
         onclick={() =>
           (tagging = {
             clips: picked.local.map((p) => p.clip),
@@ -797,19 +797,19 @@
             skipped: picked.online.length,
           })}
       >
-        <Icon name="tag" size={15} /> Set game
+        <Icon name="tag" size={15} /> {t("library.setGame")}
       </button>
       <button
         class="btn btn-sm btn-ghost"
         disabled={uploadable.length === 0}
-        title={uploadable.length === 0 ? "Nothing here left to upload" : undefined}
+        title={uploadable.length === 0 ? t("library.bulk.nothingToUpload") : undefined}
         onclick={async () => {
           // Your profile setting is the default, as in the single upload.
           const account = await api.getAccount().catch(() => null);
           bulkUpload = { clips: uploadable, visibility: account?.profileVisibility ?? "friends", albums: [] };
         }}
       >
-        <Icon name="upload" size={15} /> Upload{uploadable.length > 0 && uploadable.length < selected.size
+        <Icon name="upload" size={15} /> {t("common.upload")}{uploadable.length > 0 && uploadable.length < selected.size
           ? ` ${uploadable.length}`
           : ""}
       </button>
@@ -817,26 +817,26 @@
         class="btn btn-sm btn-ghost"
         disabled={joinable.length < 2 || joinable.length > MAX_COMBINE}
         title={joinable.length < 2
-          ? "Pick two or more clips on this PC to join them into one"
+          ? t("library.bulk.combinePickTwo")
           : joinable.length > MAX_COMBINE
-            ? `Up to ${MAX_COMBINE} clips can be combined at once`
-            : "Join them into one new clip, e.g. to upload them as one video"}
+            ? t("library.bulk.combineMax", { max: MAX_COMBINE })
+            : t("library.bulk.combineTitle")}
         onclick={() => (combining = joinable)}
       >
-        <Icon name="combine" size={15} /> Combine
+        <Icon name="combine" size={15} /> {t("library.bulk.combine")}
       </button>
       <button
         class="btn btn-sm btn-ghost"
         disabled={albumable.length === 0}
-        title={albumable.length === 0 ? "Only uploaded clips can go in an album" : "Gather them in an album with one link"}
+        title={albumable.length === 0 ? t("library.bulk.albumOnlyUploaded") : t("library.bulk.albumTitle")}
         onclick={() => (albuming = { ids: albumable, skipped: Math.max(0, selected.size - albumable.length) })}
       >
-        <Icon name="album" size={15} /> Album
+        <Icon name="album" size={15} /> {t("library.bulk.album")}
       </button>
       <button class="btn btn-sm btn-ghost bulk-danger" onclick={() => askRemove(picked.local, picked.online)}>
-        <Icon name="trash" size={15} /> Delete
+        <Icon name="trash" size={15} /> {t("common.delete")}
       </button>
-      <button class="btn btn-sm btn-ghost btn-icon" onclick={clearSelection} aria-label="Clear selection" title="Clear selection (Esc)">
+      <button class="btn btn-sm btn-ghost btn-icon" onclick={clearSelection} aria-label={t("library.bulk.clear")} title={t("library.bulk.clearEsc")}>
         <Icon name="close" size={16} />
       </button>
     </div>
@@ -847,12 +847,9 @@
 
 {#if bulkUpload}
   {@const b = bulkUpload}
-  <Modal title="Upload {b.clips.length === 1 ? '1 clip' : `${b.clips.length} clips`}" onclose={() => (bulkUpload = null)}>
-    <p class="muted">
-      They upload one after another, each with its own title (like “{uploadTitle(b.clips[0])}”). Links aren't copied; use
-      “Copy link” on a card when it's done.
-    </p>
-    <div class="pick-list" role="radiogroup" aria-label="Who can see them">
+  <Modal title={t("library.bulkUpload.title", { count: b.clips.length })} onclose={() => (bulkUpload = null)}>
+    <p class="muted">{t("library.bulkUpload.body", { example: uploadTitle(b.clips[0]) })}</p>
+    <div class="pick-list" role="radiogroup" aria-label={t("library.bulkUpload.who")}>
       {#each VISIBILITY as v (v.value)}
         <label class="pick">
           <input type="radio" bind:group={bulkUpload.visibility} value={v.value} />
@@ -864,8 +861,8 @@
       <AlbumPicker bind:selected={bulkUpload.albums} count={b.clips.length} />
     </div>
     {#snippet footer()}
-      <button class="btn" onclick={() => (bulkUpload = null)}>Cancel</button>
-      <button class="btn btn-primary" onclick={startBulkUpload}><Icon name="upload" size={16} /> Upload</button>
+      <button class="btn" onclick={() => (bulkUpload = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" onclick={startBulkUpload}><Icon name="upload" size={16} /> {t("common.upload")}</button>
     {/snippet}
   </Modal>
 {/if}
@@ -902,62 +899,58 @@
 {/if}
 
 {#if deletingOnline}
-  <Modal title="Delete from server?" onclose={() => (deletingOnline = null)}>
+  <Modal title={t("library.deleteOnline.title")} onclose={() => (deletingOnline = null)}>
     <p>
-      <strong>{deletingOnline.title}</strong> will be deleted from the server. Its link stops working for everyone.
-      {#if local.some((c) => c.serverClipId === deletingOnline?.id && !c.fileMissing)}The copy on this PC stays.{/if}
+      <strong>{deletingOnline.title}</strong> {t("library.deleteOnline.body")}
+      {#if local.some((c) => c.serverClipId === deletingOnline?.id && !c.fileMissing)}{t("library.deleteOnline.copyStays")}{/if}
     </p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (deletingOnline = null)}>Cancel</button>
-      <button class="btn btn-danger" onclick={confirmDeleteOnline}>Delete</button>
+      <button class="btn" onclick={() => (deletingOnline = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-danger" onclick={confirmDeleteOnline}>{t("common.delete")}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if renaming}
-  <Modal title="Rename clip" onclose={() => (renaming = null)}>
+  <Modal title={t("library.rename.title")} onclose={() => (renaming = null)}>
     <form id="rename-form" onsubmit={submitRename}>
       <label class="field">
-        <span>Title</span>
+        <span>{t("common.title")}</span>
         <!-- svelte-ignore a11y_autofocus -->
         <input class="input" bind:value={renaming.value} maxlength="100" autofocus />
       </label>
     </form>
     {#snippet footer()}
-      <button class="btn" onclick={() => (renaming = null)}>Cancel</button>
-      <button class="btn btn-primary" type="submit" form="rename-form" disabled={!renaming?.value.trim()}>Save</button>
+      <button class="btn" onclick={() => (renaming = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" type="submit" form="rename-form" disabled={!renaming?.value.trim()}>{t("common.save")}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if tagging}
   <Modal
-    title={tagging.clips.length === 1 ? "Set game" : `Set game of ${tagging.clips.length} clips`}
+    title={tagging.clips.length === 1 ? t("library.setGame") : t("library.setGameOf", { count: tagging.clips.length })}
     onclose={() => (tagging = null)}
   >
     <form id="game-form" onsubmit={submitGame}>
       <label class="field">
-        <span>Game</span>
+        <span>{t("common.game")}</span>
         <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" bind:value={tagging.value} list="known-games" placeholder="Unknown game" autofocus />
+        <input class="input" bind:value={tagging.value} list="known-games" placeholder={t("common.unknownGame")} autofocus />
         <datalist id="known-games">
           {#each gameCounts(items) as g (g.name)}<option value={g.name}></option>{/each}
         </datalist>
       </label>
       {#if tagging.clips.length === 1 && !tagging.clips[0].gameName && tagging.clips[0].exe && tagging.clips[0].steamAppId === null}
-        <p class="muted hint">Klipt will remember this game for future clips too.</p>
+        <p class="muted hint">{t("library.rememberGame")}</p>
       {/if}
       {#if tagging.skipped > 0}
-        <p class="muted hint">
-          {tagging.skipped === 1 ? "1 selected clip is" : `${tagging.skipped} selected clips are`} only online and keep{tagging.skipped === 1
-            ? "s"
-            : ""} its game.
-        </p>
+        <p class="muted hint">{t("library.onlineKeepGame", { count: tagging.skipped })}</p>
       {/if}
     </form>
     {#snippet footer()}
-      <button class="btn" onclick={() => (tagging = null)}>Cancel</button>
-      <button class="btn btn-primary" type="submit" form="game-form">Save</button>
+      <button class="btn" onclick={() => (tagging = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" type="submit" form="game-form">{t("common.save")}</button>
     {/snippet}
   </Modal>
 {/if}

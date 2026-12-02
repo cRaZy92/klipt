@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { initLanguageSetting, t } from "./lib/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { api, errorMessage, on, onWindowHidden, type Account, type ClipView, type FeedbackKind, type HotkeyStatus, type Settings, type SettingsSaved } from "./lib/api";
   import { menu } from "./lib/a11y";
@@ -100,6 +101,7 @@
     try {
       const [s, a, status] = await Promise.all([api.getSettings(), api.getAccount(), api.getHotkeyStatus()]);
       settings = s;
+      initLanguageSetting(s.language);
       account = a;
       // Events fired before this window listened are lost; the core keeps the latest state.
       hotkeyStatus = status;
@@ -134,7 +136,7 @@
       .catch(() => {});
     void loadPendingUploads();
     const stops = [
-      on("save-busy", () => toast("Already saving a clip…")),
+      on("save-busy", () => toast(t("app.alreadySaving"))),
       on("recorder-error", (e) => toast(e.message, "error")),
       on("hotkey-error", (e) => {
         hotkeyStatus = { display: null, error: e.message, errorCode: e.code };
@@ -154,11 +156,11 @@
           }),
       ),
       on("clip-saved", (clip) =>
-        toast(clip.kind === "screenshot" ? "Screenshot saved" : clip.isRecording ? "Recording saved" : "Clip saved", "success"),
+        toast(clip.kind === "screenshot" ? t("app.screenshotSaved") : clip.isRecording ? t("app.recordingSaved") : t("app.clipSaved"), "success"),
       ),
       // An achievement earned while the window is in front (in the background it's a notification).
       on("achievement", ({ title, body }) =>
-        toast(`${title}. ${body}`, "success", { label: "View", run: () => go({ name: "achievements" }) }),
+        toast(`${title}. ${body}`, "success", { label: t("common.view"), run: () => go({ name: "achievements" }) }),
       ),
       on("update-available", ({ version, command }) => (update = { version, command, installing: false })),
       on("feed-new", ({ count }) => (feedNew = count)),
@@ -183,19 +185,19 @@
         // The login expired mid-upload: log in again, then the upload carries on.
         unauthorized: () => {
           account = null;
-          loginNotice = "Your session has expired. Log in again and your upload will continue.";
+          loginNotice = t("app.expiredUpload");
         },
         notice: ({ title, link, copied }) =>
           toast(
-            copied ? "Link copied!" : title,
+            copied ? t("common.linkCopied") : title,
             "success",
             link
               ? {
-                  label: "Copy link",
+                  label: t("common.copyLink"),
                   run: () =>
                     api
                       .copyText(link)
-                      .then(() => toast("Link copied!", "success"))
+                      .then(() => toast(t("common.linkCopied"), "success"))
                       .catch((e) => toast(errorMessage(e), "error")),
                 }
               : undefined,
@@ -220,7 +222,7 @@
     if (!update?.command) return;
     try {
       await api.copyText(update.command);
-      toast("Command copied. Paste it into a terminal.", "success");
+      toast(t("settings.commandCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -374,7 +376,7 @@
   <div class="center">
     {#if startupError}
       <p>{startupError}</p>
-      <button class="btn" onclick={start}>Try again</button>
+      <button class="btn" onclick={start}>{t("common.tryAgain")}</button>
     {:else}
       <span class="spinner"></span>
     {/if}
@@ -385,8 +387,8 @@
   <Login initialServer={settings?.serverUrl ?? null} notice={loginNotice} onlogin={loggedIn} />
 {:else}
   <div class="shell">
-    <nav class="rail" aria-label="Sections">
-      <button class="brand" onclick={() => go({ name: "library" })} title="Klipt" aria-label="Klipt, my clips">
+    <nav class="rail" aria-label={t("nav.sections")}>
+      <button class="brand" onclick={() => go({ name: "library" })} title="Klipt" aria-label={t("nav.brand")}>
         <Icon name="logo" size={26} />
       </button>
 
@@ -397,7 +399,7 @@
           aria-current={inClips ? "page" : undefined}
           onclick={() => go({ name: "library" })}
           title={importing.phase === "running" && importing.progress
-            ? `Importing clips: ${Math.round(importing.progress.fraction * 100)}%`
+            ? t("nav.importing", { pct: Math.round(importing.progress.fraction * 100) })
             : undefined}
         >
           <span class="item-icon">
@@ -408,20 +410,20 @@
               </span>
             {/if}
           </span>
-          Clips
+          {t("nav.clips")}
         </button>
         <button
           class="item"
           class:active={view.name === "feed"}
           aria-current={view.name === "feed" ? "page" : undefined}
           onclick={() => go({ name: "feed" })}
-          aria-label={feedNew > 0 ? `Feed, ${feedNew} new` : undefined}
+          aria-label={feedNew > 0 ? t("nav.feedNew", { count: feedNew }) : undefined}
         >
           <span class="item-icon">
             <Icon name="users" size={20} />
             {#if feedNew > 0}<span class="new-count" aria-hidden="true">{feedNew > 9 ? "9+" : feedNew}</span>{/if}
           </span>
-          Feed
+          {t("nav.feed")}
         </button>
         <button
           class="item"
@@ -430,7 +432,7 @@
           onclick={() => go({ name: "albums" })}
         >
           <span class="item-icon"><Icon name="album" size={20} /></span>
-          Albums
+          {t("nav.albums")}
         </button>
         <button
           class="item"
@@ -442,20 +444,20 @@
             <Icon name="user" size={20} />
             {#if friendRequests > 0}<span class="new-count" aria-hidden="true">{friendRequests > 9 ? "9+" : friendRequests}</span>{/if}
           </span>
-          Friends
+          {t("nav.friends")}
         </button>
         <button
           class="item"
           class:active={view.name === "jobs"}
           aria-current={view.name === "jobs" ? "page" : undefined}
           onclick={() => go({ name: "jobs" })}
-          aria-label={runningJobs > 0 ? `Jobs, ${runningJobs} running` : undefined}
+          aria-label={runningJobs > 0 ? t("nav.jobsRunning", { count: runningJobs }) : undefined}
         >
           <span class="item-icon">
             <Icon name="pulse" size={20} />
             {#if runningJobs > 0}<span class="new-count" aria-hidden="true">{runningJobs > 9 ? "9+" : runningJobs}</span>{/if}
           </span>
-          Jobs
+          {t("nav.jobs")}
         </button>
         {#if account.isAdmin}
           <button
@@ -463,13 +465,13 @@
             class:active={view.name === "admin"}
             aria-current={view.name === "admin" ? "page" : undefined}
             onclick={() => go({ name: "admin" })}
-            aria-label={adminQueue > 0 ? `Admin, ${adminQueue} waiting` : undefined}
+            aria-label={adminQueue > 0 ? t("nav.adminWaiting", { count: adminQueue }) : undefined}
           >
             <span class="item-icon">
               <Icon name="lock" size={20} />
               {#if adminQueue > 0}<span class="new-count" aria-hidden="true">{adminQueue > 9 ? "9+" : adminQueue}</span>{/if}
             </span>
-            Admin
+            {t("nav.admin")}
           </button>
         {/if}
       </div>
@@ -482,7 +484,7 @@
           onclick={() => go({ name: "achievements" })}
         >
           <span class="item-icon"><Icon name="trophy" size={20} /></span>
-          Achievements
+          {t("nav.achievements")}
         </button>
         <button
           class="item"
@@ -491,7 +493,7 @@
           onclick={() => go({ name: "appearance" })}
         >
           <span class="item-icon"><Icon name="palette" size={20} /></span>
-          Appearance
+          {t("nav.appearance")}
         </button>
         <button
           class="item"
@@ -500,7 +502,7 @@
           onclick={() => go({ name: "settings" })}
         >
           <span class="item-icon"><Icon name="settings" size={20} /></span>
-          Settings
+          {t("settings.title")}
         </button>
         <div class="account">
           <button
@@ -508,7 +510,7 @@
             onclick={() => (accountMenu = !accountMenu)}
             aria-expanded={accountMenu}
             aria-haspopup="menu"
-            aria-label="Account: {account.displayName}"
+            aria-label={t("nav.accountMenu", { name: account.displayName })}
             title={account.displayName}
           >
             <Avatar name={account.displayName} url={account.avatarUrl} frame={account.looks?.frame} size={36} />
@@ -523,12 +525,12 @@
                 </div>
               </div>
               <hr />
-              <button role="menuitem" onclick={() => openProfile(account!.username)}><Icon name="user" size={16} /> Your profile</button>
-              <button role="menuitem" onclick={openWebsite}><Icon name="external" size={16} /> Open website</button>
+              <button role="menuitem" onclick={() => openProfile(account!.username)}><Icon name="user" size={16} /> {t("nav.yourProfile")}</button>
+              <button role="menuitem" onclick={openWebsite}><Icon name="external" size={16} /> {t("nav.openWebsite")}</button>
               <button role="menuitem" onclick={() => ((accountMenu = false), (feedbackKind = "bug"))}>
-                <Icon name="alert" size={16} /> Report a problem
+                <Icon name="alert" size={16} /> {t("feedback.reportProblem")}
               </button>
-              <button role="menuitem" onclick={requestLogout}><Icon name="logout" size={16} /> Log out</button>
+              <button role="menuitem" onclick={requestLogout}><Icon name="logout" size={16} /> {t("common.logOut")}</button>
             </div>
           {/if}
         </div>
@@ -540,15 +542,15 @@
         <div class="update-bar" role="status">
           <span class="update-icon"><Icon name="download" size={18} /></span>
           {#if update.command}
-            <span class="update-text"><strong>Klipt {update.version}</strong> is out. To install it, run in a terminal:</span>
+            <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.outRun")}</span>
             <code class="update-command" title={update.command}>{update.command}</code>
-            <button class="btn btn-sm btn-ghost" onclick={() => (update = null)}>Later</button>
-            <button class="btn btn-sm btn-primary" onclick={copyUpdateCommand}>Copy</button>
+            <button class="btn btn-sm btn-ghost" onclick={() => (update = null)}>{t("update.later")}</button>
+            <button class="btn btn-sm btn-primary" onclick={copyUpdateCommand}>{t("common.copy")}</button>
           {:else}
-            <span class="update-text"><strong>Klipt {update.version}</strong> is ready to install.</span>
-            <button class="btn btn-sm btn-ghost" onclick={() => (update = null)} disabled={update.installing}>Later</button>
+            <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.ready")}</span>
+            <button class="btn btn-sm btn-ghost" onclick={() => (update = null)} disabled={update.installing}>{t("update.later")}</button>
             <button class="btn btn-sm btn-primary" onclick={installUpdate} disabled={update.installing}>
-              {#if update.installing}<span class="spinner"></span> Installing…{:else}Restart to install{/if}
+              {#if update.installing}<span class="spinner"></span> {t("update.installing")}{:else}{t("update.restartToInstall")}{/if}
             </button>
           {/if}
         </div>
@@ -575,7 +577,7 @@
             me={account.username}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to see the feed.";
+              loginNotice = t("app.expiredFeed");
             }}
           />
         </main>
@@ -587,7 +589,7 @@
             active={view.name === "albums"}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to see your albums.";
+              loginNotice = t("app.expiredAlbums");
             }}
           />
         </main>
@@ -599,7 +601,7 @@
             onrequests={(n) => (friendRequests = n)}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to see your friends.";
+              loginNotice = t("app.expiredFriends");
             }}
           />
         </main>
@@ -612,7 +614,7 @@
             onqueue={(n) => (adminQueue = n)}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to see the admin page.";
+              loginNotice = t("app.expiredAdmin");
             }}
           />
         </main>
@@ -637,7 +639,7 @@
               onback={() => view.name === "profile" && go(view.from)}
               onunauthorized={() => {
                 account = null;
-                loginNotice = "Your session has expired. Log in again to see this profile.";
+                loginNotice = t("app.expiredProfile");
               }}
             />
           {/key}
@@ -651,7 +653,7 @@
             avatarUrl={account.avatarUrl}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to see your achievements.";
+              loginNotice = t("app.expiredAchievements");
             }}
           />
         </main>
@@ -664,7 +666,7 @@
             onaccount={(a) => (account = a)}
             onunauthorized={() => {
               account = null;
-              loginNotice = "Your session has expired. Log in again to change your appearance.";
+              loginNotice = t("app.expiredAppearance");
             }}
           />
         </main>
@@ -705,11 +707,11 @@
 {/if}
 
 {#if leaving}
-  <Modal title="Discard changes?" onclose={() => (leaving = null)}>
-    <p>Your settings changes haven't been saved.</p>
+  <Modal title={t("app.discardTitle")} onclose={() => (leaving = null)}>
+    <p>{t("app.discardBody")}</p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (leaving = null)}>Keep editing</button>
-      <button class="btn btn-danger" onclick={discardAndLeave}>Discard</button>
+      <button class="btn" onclick={() => (leaving = null)}>{t("app.keepEditing")}</button>
+      <button class="btn btn-danger" onclick={discardAndLeave}>{t("common.discard")}</button>
     {/snippet}
   </Modal>
 {/if}

@@ -60,14 +60,14 @@ impl HotkeyService for PluginHotkey {
             None => (None, None),
             Some(accel) => match self.register(accel, Action::Screenshot) {
                 Ok(shown) => (Some(shown), None),
-                Err(e) => (None, Some(format!("The screenshot shortcut didn't work: {}", e.user_message()))),
+                Err(e) => (None, Some(crate::i18n::tf("hotkey.screenshotFailed", &[("reason", &e.user_message())]))),
             },
         };
         let (record, record_error) = match &keys.record {
             None => (None, None),
             Some(accel) => match self.register(accel, Action::ToggleFullRecording) {
                 Ok(shown) => (Some(shown), None),
-                Err(e) => (None, Some(format!("The recording shortcut didn't work: {}", e.user_message()))),
+                Err(e) => (None, Some(crate::i18n::tf("hotkey.recordFailed", &[("reason", &e.user_message())]))),
             },
         };
         Ok(BoundKey { display, screenshot, screenshot_error, record, record_error })

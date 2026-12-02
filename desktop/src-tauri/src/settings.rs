@@ -99,6 +99,10 @@ pub struct Settings {
     /// file from before the setup existed counts as done: those users already set Klipt up.
     #[serde(default = "onboarded_when_missing")]
     pub onboarded: bool,
+    /// The app's language: "system" (follow the PC), or a language code from
+    /// `i18n::LANGUAGES`. A string, not an enum, so a file from a newer Klipt with a language
+    /// this one doesn't know still loads (it then follows the PC).
+    pub language: String,
 }
 
 fn onboarded_when_missing() -> bool {
@@ -178,6 +182,7 @@ impl Default for Settings {
             copy_link_on_upload: false,
             voice_apps: vec!["discord".into(), "vesktop".into()],
             onboarded: false,
+            language: "system".into(),
         }
     }
 }
@@ -249,27 +254,27 @@ impl Settings {
         let mut errors = vec![];
         let mut fail = |field, message: &str| errors.push(FieldError { field, message: message.into() });
         if self.buffer_location == BufferLocation::Disk {
-            fail("bufferLocation", "Recording to disk isn't supported yet.");
+            fail("bufferLocation", &crate::i18n::t("settings.err.disk"));
         }
         if !FPS_CHOICES.contains(&self.fps) {
-            fail("fps", "Frame rate must be 30 or 60.");
+            fail("fps", &crate::i18n::t("settings.err.fps"));
         }
         // Only Custom uses (and shows) the bitrate; a stale value there must not block saving.
         if self.quality == Quality::Custom && !BITRATE_KBPS_RANGE.contains(&self.custom_bitrate_kbps) {
-            fail("customBitrateKbps", "Bitrate must be between 2,000 and 80,000 kbps.");
+            fail("customBitrateKbps", &crate::i18n::t("settings.err.bitrate"));
         }
         if !BUFFER_SECONDS_RANGE.contains(&self.buffer_seconds) {
-            fail("bufferSeconds", "Clip length must be between 10 seconds and 10 minutes.");
+            fail("bufferSeconds", &crate::i18n::t("settings.err.bufferSeconds"));
         }
         if self.hotkey.trim().is_empty() {
-            fail("hotkey", "Choose a shortcut for saving clips.");
+            fail("hotkey", &crate::i18n::t("settings.err.hotkey"));
         }
         if !self.screenshot_hotkey.trim().is_empty() {
             let canonical = |accel: &str| crate::hotkey::normalize(accel).ok();
             match canonical(&self.screenshot_hotkey) {
-                None => fail("screenshotHotkey", "That isn't a shortcut Klipt can use."),
+                None => fail("screenshotHotkey", &crate::i18n::t("settings.err.badShortcut")),
                 Some(shot) if Some(&shot) == canonical(&self.hotkey).as_ref() => {
-                    fail("screenshotHotkey", "Use a different shortcut than the one for saving clips.")
+                    fail("screenshotHotkey", &crate::i18n::t("settings.err.sameAsSave"))
                 }
                 Some(_) => {}
             }
@@ -277,31 +282,31 @@ impl Settings {
         if !self.record_hotkey.trim().is_empty() {
             let canonical = |accel: &str| crate::hotkey::normalize(accel).ok();
             match canonical(&self.record_hotkey) {
-                None => fail("recordHotkey", "That isn't a shortcut Klipt can use."),
+                None => fail("recordHotkey", &crate::i18n::t("settings.err.badShortcut")),
                 Some(rec) if Some(&rec) == canonical(&self.hotkey).as_ref() => {
-                    fail("recordHotkey", "Use a different shortcut than the one for saving clips.")
+                    fail("recordHotkey", &crate::i18n::t("settings.err.sameAsSave"))
                 }
                 Some(rec) if Some(&rec) == canonical(&self.screenshot_hotkey).as_ref() => {
-                    fail("recordHotkey", "Use a different shortcut than the one for screenshots.")
+                    fail("recordHotkey", &crate::i18n::t("settings.err.sameAsScreenshot"))
                 }
                 Some(_) => {}
             }
         }
         if self.output_dir.as_os_str().is_empty() {
-            fail("outputDir", "Choose a folder for your clips.");
+            fail("outputDir", &crate::i18n::t("settings.err.outputDir"));
         }
         let bad_app = |a: &String| a.trim().is_empty() || a.len() > 64 || a.contains(['|', ':']) || a.trim() != a;
         if self.voice_apps.len() > MAX_VOICE_APPS || self.voice_apps.iter().any(bad_app) {
-            fail("voiceApps", "List up to 10 app names, without | or : characters.");
+            fail("voiceApps", &crate::i18n::t("settings.err.voiceApps"));
         }
         if !CLEANUP_DAYS_RANGE.contains(&self.cleanup_days) {
-            fail("cleanupDays", "Keep clips for 1 to 365 days.");
+            fail("cleanupDays", &crate::i18n::t("settings.err.cleanupDays"));
         }
         if self.cleanup_enabled && !(self.cleanup_local || self.cleanup_uploaded || self.cleanup_favorites) {
-            fail("cleanupKinds", "Pick at least one kind of clip to delete.");
+            fail("cleanupKinds", &crate::i18n::t("settings.err.cleanupKinds"));
         }
         if !EDITOR_CACHE_GB_RANGE.contains(&self.editor_cache_gb) {
-            fail("editorCacheGb", "Keep 0.5 to 100 GB of editor previews.");
+            fail("editorCacheGb", &crate::i18n::t("settings.err.editorCache"));
         }
         errors
     }

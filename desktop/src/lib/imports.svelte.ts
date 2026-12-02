@@ -4,6 +4,7 @@
 // progress survives switching tabs. Files and folders dropped on the window go the same way;
 // a quick drop (nothing to convert) starts without asking, since picking the drop zone said yes.
 
+import { t } from "./i18n.svelte";
 import { api, errorMessage, on, type ImportPreview, type ImportProgress, type ImportSummary } from "./api";
 import { summaryText } from "./importSummary";
 import { toast } from "./toasts.svelte";
@@ -48,7 +49,7 @@ export function checkDropped(paths: string[], copy: boolean): Promise<void> {
 
 async function check(source: ImportSource): Promise<void> {
   if (importing.phase !== "idle") {
-    toast(importing.phase === "confirm" ? "Finish or cancel the import that's waiting first." : "An import is already running.", "info");
+    toast(importing.phase === "confirm" ? t("import.finishWaiting") : t("import.alreadyRunning"), "info");
     return;
   }
   Object.assign(importing, { phase: "checking", source, checked: 0, found: 0, preview: null });
@@ -62,13 +63,13 @@ async function check(source: ImportSource): Promise<void> {
     }
     if (toImportCount(preview) === 0) {
       importing.phase = "idle";
-      const where = source.kind === "folder" ? "in that folder" : "you dropped";
+      const folder = source.kind === "folder";
       toast(
         preview.files === 0
-          ? `No videos or pictures ${where}.`
+          ? t(folder ? "import.noMediaFolder" : "import.noMediaDrop")
           : preview.alreadyThere === preview.files
-            ? `Everything ${where} is already in Klipt.`
-            : `Nothing ${where} can be imported.`,
+            ? t(folder ? "import.allThereFolder" : "import.allThereDrop")
+            : t(folder ? "import.nothingFolder" : "import.nothingDrop"),
         "info",
       );
       return;
@@ -93,7 +94,7 @@ export async function confirmImport(): Promise<void> {
     const started = source.kind === "folder" ? await api.importFolder(source.folder) : await api.importDrop();
     if (!started) {
       importing.phase = "idle";
-      toast(`Couldn't start the import. ${source.kind === "folder" ? "Check the folder" : "Drop the files"} again.`, "error");
+      toast(source.kind === "folder" ? t("import.startFailedFolder") : t("import.startFailedDrop"), "error");
       return;
     }
     Object.assign(importing, { phase: "running", progress: null, summary: null });

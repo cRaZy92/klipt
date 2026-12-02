@@ -267,7 +267,7 @@ pub fn checked_settings(mut settings: Settings) -> Result<Settings> {
             Ok(accel) => settings.hotkey = accel,
             Err(_) => errors.push(FieldError {
                 field: "hotkey",
-                message: "Klipt can't use that shortcut. Pick a different one.".into(),
+                message: crate::i18n::t("settings.badShortcut"),
             }),
         }
     }
@@ -297,7 +297,7 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
             crate::elog!("klipt: can't use {} for clips: {e}", new.output_dir.display());
             return Err(AppError::InvalidSettings(vec![FieldError {
                 field: "outputDir",
-                message: "Klipt can't save clips in that folder. Pick another one.".into(),
+                message: crate::i18n::t("settings.badFolder"),
             }]));
         }
     }
@@ -314,8 +314,10 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
     }
     let saved = {
         let mut current = lock(&state.settings);
-        // A login may have changed the server address meanwhile.
+        // A login may have changed the server address meanwhile; the language is changed only by
+        // `set_language`.
         new.server_url = current.server_url.clone();
+        new.language = current.language.clone();
         new.save(&state.data_dir).map(|()| *current = new.clone())
     };
     if let Err(e) = saved {
@@ -351,6 +353,35 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
         record_hotkey_display,
         record_hotkey_error,
     })
+}
+
+/// The language the app shows ("en", "sk"): the setting, or the PC's language for "system".
+#[tauri::command]
+pub fn app_language() -> &'static str {
+    crate::i18n::current()
+}
+
+/// Saves and applies the language setting ("system" or a code from `i18n::LANGUAGES`) right
+/// away; returns the language now shown. The tray follows at once; the window switches itself.
+#[tauri::command]
+pub async fn set_language(app: AppHandle, language: String) -> Result<&'static str> {
+    if language != "system" && !crate::i18n::LANGUAGES.contains(&language.as_str()) {
+        return Err(AppError::InvalidInput(format!("unknown language {language}")));
+    }
+    let _saving = SAVING_SETTINGS.lock().await;
+    let state = app.state::<AppState>();
+    {
+        let mut current = lock(&state.settings);
+        let mut new = current.clone();
+        new.language = language;
+        new.save(&state.data_dir)?;
+        crate::i18n::set(&new.language);
+        *current = new;
+    }
+    if let Some(tray) = app.try_state::<crate::tray::Tray>() {
+        tray.relabel();
+    }
+    Ok(crate::i18n::current())
 }
 
 /// Creates `dir` if needed and checks a file can be written in it.
@@ -1075,16 +1106,17 @@ impl UploadSteps {
 
     /// Label, slice and whether it's measured, for an upload phase. `exported`: the video was
     /// prepared first (not a screenshot or a resumed upload), so the upload starts later.
-    fn of(self, phase: &str, exported: bool) -> (&'static str, f64, f64, bool) {
+    fn of(self, phase: &str, exported: bool) -> (String, f64, f64, bool) {
+        use crate::i18n::t;
         let s = self.scale;
         let upload_from = if exported { 0.4 } else { 0.0 };
         match phase {
-            "exporting" => ("Preparing video", 0.0, 0.4 * s, true),
-            "uploading" => ("Uploading", upload_from * s, 0.9 * s, true),
-            "finalizing" => ("Finishing up", 0.9 * s, 0.95 * s, false),
-            "preparing" => ("Getting the link ready", 0.95 * s, s, false),
-            "queued" => ("Waiting for the server to compress it", s, s, false),
-            _ => ("Compressing on the server", s, 1.0, true),
+            "exporting" => (t("job.preparingVideo"), 0.0, 0.4 * s, true),
+            "uploading" => (t("job.uploading"), upload_from * s, 0.9 * s, true),
+            "finalizing" => (t("job.finishingUp"), 0.9 * s, 0.95 * s, false),
+            "preparing" => (t("job.gettingLink"), 0.95 * s, s, false),
+            "queued" => (t("job.waitingForCompression"), s, s, false),
+            _ => (t("job.compressing"), s, 1.0, true),
         }
     }
 }
@@ -1092,7 +1124,7 @@ impl UploadSteps {
 /// Moves the upload's job to `phase` (and tells the window's upload cards, as before).
 fn upload_step(app: &AppHandle, id: &str, reporter: &crate::jobs::Reporter, steps: UploadSteps, phase: &'static str, exported: bool) {
     let (label, from, to, measured) = steps.of(phase, exported);
-    reporter.step(label, from, to, measured);
+    reporter.step(&label, from, to, measured);
     progress(app, id, phase, 0, if phase == "exporting" { 1000 } else { 0 });
 }
 
@@ -1119,23 +1151,23 @@ async fn follow_compression(job: crate::jobs::Job, steps: UploadSteps, auth: Aut
                 if next != phase {
                     phase = next;
                     let (label, from, to, measured) = steps.of(phase, false);
-                    job.step(label, from, to, measured);
+                    job.step(&label, from, to, measured);
                 }
                 if let Some(p) = progress {
                     job.progress(p);
                 }
             }
             Err(ApiError::Unauthorized) => {
-                return job.done(Some("Uploaded. Klipt stopped following the compression: you logged out.".into()));
+                return job.done(Some(crate::i18n::t("job.uploadedLoggedOut")));
             }
             Err(ApiError::Server { status: 404, .. }) => {
-                return job.done(Some("Uploaded. The clip was deleted on the server since.".into()));
+                return job.done(Some(crate::i18n::t("job.uploadedDeleted")));
             }
             Err(e) => crate::elog!("klipt: can't check the compression of clip {server_id}: {e}"),
         }
         tokio::time::sleep(EVERY).await;
     }
-    job.done(Some("Uploaded. The server is still compressing it.".into()))
+    job.done(Some(crate::i18n::t("job.uploadedStillCompressing")))
 }
 
 /// About how big a stream-copied export of `kept_ms` of a `duration_ms` file of `source_bytes` is.
@@ -1214,7 +1246,7 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
 
     let token = job.auth.token.as_str();
     let (label, from, to, _) = steps.of("uploading", exported_now);
-    reporter.step(label, from, to, true);
+    reporter.step(&label, from, to, true);
     let outcome = tus::upload(
         &client,
         token,
@@ -1741,7 +1773,7 @@ pub async fn export_copy(
     crate::library::validate_audio_ranges(&edit.audio, clip.duration_ms)?;
     let worker_app = app.clone();
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Export, &clip.title, Some(&id));
-    job.step("Exporting", 0.0, 1.0, true);
+    job.step(&crate::i18n::t("job.exporting"), 0.0, 1.0, true);
     let reporter = job.reporter();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let staged = export::export(&tools, &clip.path, &cache_dir, &editor::copy_export_id(&id), &edit, export::Tracks::of(&clip), quality, None, |p| {
@@ -1755,7 +1787,7 @@ pub async fn export_copy(
     .and_then(|r| r);
     drop(guard);
     match &result {
-        Ok(()) => job.done(Some(format!("Saved as {}", dest_name))),
+        Ok(()) => job.done(Some(crate::i18n::tf("job.savedAs", &[("name", &dest_name)]))),
         Err(e) => {
             crate::elog!("klipt: export copy failed: {e}");
             job.failed(e.user_message());
@@ -1834,7 +1866,7 @@ pub async fn combine_clips(app: AppHandle, ids: Vec<String>, title: String) -> R
     let cache_dir = cache_dir(&app)?;
     let worker_app = app.clone();
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Combine, &title, None);
-    job.step("Combining", 0.0, 1.0, true);
+    job.step(&crate::i18n::t("job.combining"), 0.0, 1.0, true);
     let reporter = job.reporter();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = worker_app.state::<AppState>();

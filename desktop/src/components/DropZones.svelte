@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { checkDropped } from "../lib/imports.svelte";
@@ -64,27 +65,27 @@
     };
   });
 
-  const what = $derived(count === 1 ? "this file" : count > 1 ? `these ${count} items` : "these files");
+  const heading = $derived(count === 1 ? t("drop.headingOne") : count > 1 ? t("drop.headingMany", { count }) : t("drop.headingFiles"));
 </script>
 
 {#if shown}
   <div class="drop-overlay" aria-hidden="true">
-    <p class="heading">Drop to import {what}</p>
+    <p class="heading">{heading}</p>
     <div class="zones" class:single={network}>
       {#if !network}
         <div class="zone" class:active={zone === "keep"} data-drop-zone="keep">
           <div class="badge"><Icon name="link" size={26} /></div>
-          <strong>Add to library</strong>
-          <span>Keep the files where they are. Klipt just adds them to your clips.</span>
+          <strong>{t("drop.add")}</strong>
+          <span>{t("drop.addHelp")}</span>
         </div>
       {/if}
       <div class="zone" class:active={zone === "copy"} data-drop-zone="copy">
         <div class="badge"><Icon name="folder" size={26} /></div>
-        <strong>Copy to clips folder</strong>
+        <strong>{t("drop.copy")}</strong>
         {#if network}
-          <span>These are on a network share, so Klipt copies them. Your clips still play when the share is offline.</span>
+          <span>{t("drop.copyNetwork")}</span>
         {:else}
-          <span>Klipt keeps its own copy, so you can move or delete the originals.</span>
+          <span>{t("drop.copyHelp")}</span>
         {/if}
       </div>
     </div>

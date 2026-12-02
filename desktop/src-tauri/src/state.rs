@@ -32,17 +32,14 @@ impl AppState {
     pub fn init(data_dir: PathBuf) -> Result<AppState> {
         std::fs::create_dir_all(&data_dir)?;
         let settings = Settings::load(&data_dir);
+        crate::i18n::set(&settings.language);
         let library_path = data_dir.join(LIBRARY_FILE);
         let (library, startup_notice) = match Library::open(&library_path) {
             Ok(library) => (library, None),
             Err(e) if is_corrupt(&e) => {
                 crate::elog!("klipt: {LIBRARY_FILE} is damaged ({e}); starting a new library");
                 let kept = set_aside(&library_path)?;
-                let notice = format!(
-                    "Klipt's clip library was damaged, so Klipt started a new, empty one. Your video files \
-                     weren't touched. The old library was kept as {}.",
-                    kept.display()
-                );
+                let notice = crate::i18n::tf("startup.libraryDamaged", &[("path", &kept.display())]);
                 (Library::open(&library_path)?, Some(notice))
             }
             Err(e) => return Err(e),

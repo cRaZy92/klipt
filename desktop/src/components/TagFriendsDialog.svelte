@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, nameOf, type FeedClip, type Person } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import Avatar from "./Avatar.svelte";
@@ -29,7 +30,7 @@
     saving = true;
     try {
       onsaved(await api.setUploadTags(clip.id, tagged));
-      toast(tagged.length ? "Tags saved" : "Nobody is tagged now", "success");
+      toast(tagged.length ? t("tag.saved") : t("tag.nobody"), "success");
       onclose();
     } catch (e) {
       toast(errorMessage(e), "error");
@@ -39,14 +40,14 @@
   }
 </script>
 
-<Modal title="Who's in this clip?" {onclose}>
-  <p class="muted intro">Tagged friends see it on their profile too.</p>
+<Modal title={t("tag.title")} {onclose}>
+  <p class="muted intro">{t("tag.intro")}</p>
   {#if loadError}
     <p class="error">{loadError}</p>
   {:else if friends === null}
-    <p class="muted"><span class="spinner"></span> Loading your friends…</p>
+    <p class="muted"><span class="spinner"></span> {t("tag.loading")}</p>
   {:else if friends.length === 0}
-    <p class="muted">Add friends first: only friends can be tagged.</p>
+    <p class="muted">{t("tag.noFriends")}</p>
   {:else}
     <div class="friends">
       {#each friends as f (f.username)}
@@ -58,8 +59,8 @@
     </div>
   {/if}
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
-    <button class="btn btn-primary" onclick={save} disabled={saving || friends === null}>Save</button>
+    <button class="btn" onclick={onclose}>{t("common.cancel")}</button>
+    <button class="btn btn-primary" onclick={save} disabled={saving || friends === null}>{t("common.save")}</button>
   {/snippet}
 </Modal>
 

@@ -54,7 +54,7 @@ pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
         .map(|auth| auth.server_url);
     match link_from_args(args, server.as_deref()) {
         Some(link) => match crate::commands::copy_text(app, &link) {
-            Ok(()) => crate::feedback::notify(app, "Link copied", None),
+            Ok(()) => crate::feedback::notify(app, &crate::i18n::t("notify.linkCopied"), None),
             Err(e) => crate::elog!("klipt: can't copy the share link: {e}"),
         },
         None => crate::elog!("klipt: ignored a klipt:// link that isn't a share link on this server"),
@@ -82,9 +82,10 @@ pub fn xml_escape(text: &str) -> String {
 pub fn toast_xml(title: &str, body: &str, link: &str) -> String {
     format!(
         "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>\
-         <actions><action content=\"Copy link\" activationType=\"protocol\" arguments=\"{}\"/></actions></toast>",
+         <actions><action content=\"{}\" activationType=\"protocol\" arguments=\"{}\"/></actions></toast>",
         xml_escape(title),
         xml_escape(body),
+        xml_escape(&crate::i18n::t("notify.copyLink")),
         xml_escape(&copy_uri(link)),
     )
 }

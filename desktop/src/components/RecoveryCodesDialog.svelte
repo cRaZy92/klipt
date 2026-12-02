@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorMessage } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
@@ -13,7 +14,7 @@
   async function copy() {
     try {
       await api.copyText(text);
-      toast("Codes copied", "success");
+      toast(t("codes.copied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -21,26 +22,23 @@
 
   async function download() {
     try {
-      const path = await saveDialog({ defaultPath: "klipt-recovery-codes.txt", filters: [{ name: "Text", extensions: ["txt"] }] });
+      const path = await saveDialog({ defaultPath: "klipt-recovery-codes.txt", filters: [{ name: t("codes.textFile"), extensions: ["txt"] }] });
       if (!path) return;
-      await api.saveTextFile(path, `Klipt recovery codes (each works once)\n\n${text}\n`);
-      toast("Codes saved", "success");
+      await api.saveTextFile(path, `${t("codes.fileHeading")}\n\n${text}\n`);
+      toast(t("codes.saved"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
   }
 </script>
 
-<Modal title="Save your recovery codes" onclose={() => {}} closeOnBackdrop={false} closable={false}>
-  <p class="muted">
-    If you forget your password, one of these sets a new one (Log in → Forgot your password?). Each works once. Keep them
-    somewhere safe: you won't see them again.
-  </p>
+<Modal title={t("codes.title")} onclose={() => {}} closeOnBackdrop={false} closable={false}>
+  <p class="muted">{t("codes.body")}</p>
   <pre class="codes">{text}</pre>
   {#snippet footer()}
-    <button class="btn" onclick={copy}>Copy</button>
-    <button class="btn" onclick={download}>Save as file…</button>
-    <button class="btn btn-primary" onclick={onclose}>I saved them</button>
+    <button class="btn" onclick={copy}>{t("common.copy")}</button>
+    <button class="btn" onclick={download}>{t("codes.saveFile")}</button>
+    <button class="btn btn-primary" onclick={onclose}>{t("codes.savedThem")}</button>
   {/snippet}
 </Modal>
 

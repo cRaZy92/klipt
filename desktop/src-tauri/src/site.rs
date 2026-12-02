@@ -19,28 +19,29 @@ use crate::upload::{ApiClient, ApiError, Me};
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Friendly words for the server's refusals on these calls; None leaves the usual message.
-fn refusal(code: &str) -> Option<&'static str> {
+fn refusal(code: &str) -> Option<String> {
+    use crate::i18n::t;
     Some(match code {
-        "self" => "You can't do that to yourself.",
-        "unknown_user" => "Klipt doesn't know that name.",
-        "you_blocked" => "You blocked them. Unblock them first.",
-        "wrong_password" => "That isn't your password.",
-        "weak_password" => "Passwords need at least 8 characters.",
-        "invalid_recovery" => "That username and recovery code don't match, or the code was used already.",
-        "username_taken" => "That username is taken.",
-        "invalid_username" => "Usernames are 3–24 letters, numbers or underscores.",
-        "invalid_referral" => "That invite link was already used or expired. Ask for a new one.",
-        "cannot_disable_self" => "You can't disable your own account.",
-        "not_found" => "That's gone already. Refresh and try again.",
-        "forbidden" => "Only admins can do that.",
+        "self" => t("refusal.self"),
+        "unknown_user" => t("refusal.unknownUser"),
+        "you_blocked" => t("refusal.youBlocked"),
+        "wrong_password" => t("refusal.wrongPassword"),
+        "weak_password" => t("refusal.weakPassword"),
+        "invalid_recovery" => t("refusal.invalidRecovery"),
+        "username_taken" => t("refusal.usernameTaken"),
+        "invalid_username" => t("refusal.invalidUsername"),
+        "invalid_referral" => t("refusal.invalidReferral"),
+        "cannot_disable_self" => t("refusal.cannotDisableSelf"),
+        "not_found" => t("refusal.notFound"),
+        "forbidden" => t("refusal.forbidden"),
         _ => return None,
     })
 }
 
 fn refused(e: ApiError) -> std::result::Result<AppError, ApiError> {
     match &e {
-        ApiError::Server { status: 429, .. } => Ok(AppError::Refused("Too many tries. Wait a minute and try again.".into())),
-        ApiError::Server { code, .. } => refusal(code).map(|m| AppError::Refused(m.into())).ok_or(e),
+        ApiError::Server { status: 429, .. } => Ok(AppError::Refused(crate::i18n::t("refusal.rateLimited"))),
+        ApiError::Server { code, .. } => refusal(code).map(AppError::Refused).ok_or(e),
         _ => Err(e),
     }
 }
@@ -240,7 +241,7 @@ fn login_of(answer: &Value) -> Result<(String, Me)> {
     let token = answer.get("token").and_then(Value::as_str).filter(|t| !t.is_empty());
     let Some(token) = token else {
         // An older server makes a website login instead.
-        return Err(AppError::Refused("Your server is too old to sign up from the app. Use the website, or ask your admin to update it.".into()));
+        return Err(AppError::Refused(crate::i18n::t("refusal.serverTooOldSignUp")));
     };
     let me = serde_json::from_value(answer.get("me").cloned().unwrap_or(Value::Null))?;
     Ok((token.to_string(), me))

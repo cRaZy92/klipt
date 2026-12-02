@@ -2,6 +2,7 @@
 // moving the clips folder). This mirrors its `jobs-changed` events; the core has the list, so a
 // window opened again after being released gets it back whole.
 
+import { t } from "./i18n.svelte";
 import { api, on, type Job, type JobKind } from "./api";
 import { formatDuration, formatSize } from "./format";
 import { formatRate, timeLeft } from "./progress";
@@ -35,17 +36,8 @@ export function ordered(list: Job[]): Job[] {
   return [...running, ...finished];
 }
 
-const KINDS: Record<JobKind, string> = {
-  upload: "Upload",
-  import: "Import",
-  combine: "Combine",
-  export: "Export",
-  download: "Download",
-  move: "Move clips",
-};
-
 export function kindLabel(kind: JobKind): string {
-  return KINDS[kind];
+  return t(`jobs.kind.${kind}` as const);
 }
 
 export const KIND_ICONS: Record<JobKind, IconName> = {
@@ -69,10 +61,10 @@ export function detail(job: Job): string | null {
   const parts: string[] = [];
   const a = job.amount;
   if (a?.unit === "bytes" && a.total > 0) {
-    parts.push(`${formatSize(a.done)} of ${formatSize(a.total)}`);
+    parts.push(t("progress.of", { sent: formatSize(a.done), total: formatSize(a.total) }));
     if (job.state === "running" && a.rate && a.rate > 0) parts.push(formatRate(a.rate));
   } else if (a?.unit === "items" && a.total > 0) {
-    parts.push(`${a.done} of ${a.total}`);
+    parts.push(t("progress.of", { sent: a.done, total: a.total }));
   }
   if (job.state === "running" && job.etaSecs !== null && job.etaSecs > 0) parts.push(timeLeft(job.etaSecs));
   return parts.length ? parts.join(" · ") : null;
@@ -89,6 +81,6 @@ export function clockTime(ms: number): string {
 /** "Started 14:02 · 1:35 so far", or "14:02 → 14:05 · took 3:12" once it ended. */
 export function timing(job: Job, now: number): string {
   const started = clockTime(job.startedAtMs);
-  if (job.finishedAtMs === null) return `Started ${started} · ${formatDuration(Math.max(0, now - job.startedAtMs))} so far`;
-  return `${started} → ${clockTime(job.finishedAtMs)} · took ${formatDuration(Math.max(0, job.finishedAtMs - job.startedAtMs))}`;
+  if (job.finishedAtMs === null) return t("jobs.runningFor", { started, elapsed: formatDuration(Math.max(0, now - job.startedAtMs)) });
+  return t("jobs.took", { started, finished: clockTime(job.finishedAtMs), took: formatDuration(Math.max(0, job.finishedAtMs - job.startedAtMs)) });
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chooseLanguage, LANGUAGES, languageSetting, t, formatNumber } from "../lib/i18n.svelte";
   import { tick, untrack } from "svelte";
   import { cached, refresh } from "../lib/cache";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -85,23 +86,26 @@
     dirty?: boolean;
   } = $props();
 
-  const RESTARTED = "Recording restarted with new settings — the buffer was cleared.";
-  const TAKEN =
-    "That shortcut is already used by another app (often an NVIDIA, AMD, Discord or Steam overlay). Pick a different one.";
+  const TAKEN = () => t("settings.hotkeyTaken");
 
-  const RESOLUTIONS: { value: Resolution; label: string }[] = [
+  const RESOLUTIONS = $derived<{ value: Resolution; label: string }[]>([
     { value: "p720", label: "720p (1280 × 720)" },
     { value: "p1080", label: "1080p (1920 × 1080)" },
     { value: "p1440", label: "1440p (2560 × 1440)" },
-    { value: "native", label: "Same as the display" },
-  ];
+    { value: "native", label: t("settings.resolutionNative") },
+  ]);
 
-  const QUALITIES: { value: Quality; label: string }[] = [
-    { value: "low", label: `Low — ${PRESET_KBPS.low / 1000} Mbps` },
-    { value: "medium", label: `Medium — ${PRESET_KBPS.medium / 1000} Mbps` },
-    { value: "high", label: `High — ${PRESET_KBPS.high / 1000} Mbps` },
-    { value: "custom", label: "Custom" },
-  ];
+  const QUALITIES = $derived<{ value: Quality; label: string }[]>([
+    { value: "low", label: t("settings.qualityLow", { mbps: PRESET_KBPS.low / 1000 }) },
+    { value: "medium", label: t("settings.qualityMedium", { mbps: PRESET_KBPS.medium / 1000 }) },
+    { value: "high", label: t("settings.qualityHigh", { mbps: PRESET_KBPS.high / 1000 }) },
+    { value: "custom", label: t("settings.qualityCustom") },
+  ]);
+
+  // Settings → General: the language applies and saves at once (not with Save changes).
+  function pickLanguage(value: string) {
+    chooseLanguage(value, api.setLanguage).catch((e) => toast(errorMessage(e), "error"));
+  }
 
   // svelte-ignore state_referenced_locally
   let draft = $state<Settings>({ ...settings });
@@ -174,7 +178,7 @@
     hotkeyChanged || hotkeyStatus.display
       ? null
       : hotkeyStatus.errorCode === "hotkey_taken"
-        ? TAKEN
+        ? TAKEN()
         : hotkeyStatus.error,
   );
 
@@ -218,7 +222,7 @@
       const next = await api.updateProfile(nameDraft);
       nameDraft = next.customName ?? "";
       onaccount(next);
-      toast(next.customName ? `Friends now see you as ${next.displayName}` : "Friends see your username again", "success");
+      toast(next.customName ? t("settings.nameShown", { name: next.displayName }) : t("settings.nameCleared"), "success");
     } catch (err) {
       nameError = errorMessage(err);
     } finally {
@@ -232,7 +236,7 @@
     savingProfileVisibility = true;
     try {
       onaccount(await api.setProfileVisibility(v));
-      toast(v === "public" ? "Your profile is public" : "Only friends see your profile now", "success");
+      toast(v === "public" ? t("settings.profilePublic") : t("settings.profileFriends"), "success");
     } catch (err) {
       toast(errorMessage(err), "error");
     } finally {
@@ -245,7 +249,7 @@
     savingShowFavorites = true;
     try {
       onaccount(await api.setShowFavorites(show));
-      toast(show ? "Your favorites show on your profile" : "Your favorites are hidden from your profile", "success");
+      toast(show ? t("settings.favoritesShown") : t("settings.favoritesHidden"), "success");
     } catch (err) {
       toast(errorMessage(err), "error");
     } finally {
@@ -290,7 +294,7 @@
     try {
       await api.revokeSession(id);
       sessions = (sessions ?? []).filter((s) => s.id !== id);
-      toast("Signed out there", "success");
+      toast(t("settings.signedOutThere"), "success");
     } catch (err) {
       toast(errorMessage(err), "error");
     }
@@ -300,7 +304,7 @@
     try {
       await api.setBlocked(username, false);
       blocked = (blocked ?? []).filter((b) => b.username !== username);
-      toast(`You unblocked ${username}`, "success");
+      toast(t("settings.unblocked", { name: username }), "success");
     } catch (err) {
       toast(errorMessage(err), "error");
     }
@@ -314,22 +318,22 @@
     e.preventDefault();
     passwordError = null;
     if (!pw.current || !pw.next) {
-      passwordError = "Fill in your current and new password.";
+      passwordError = t("settings.passwordFillIn");
       return;
     }
     if (pw.next.length < 8) {
-      passwordError = "The new password needs at least 8 characters.";
+      passwordError = t("settings.passwordShort");
       return;
     }
     if (pw.next !== pw.again) {
-      passwordError = "The two new passwords aren't the same.";
+      passwordError = t("settings.passwordMismatch");
       return;
     }
     changingPassword = true;
     try {
       await api.changePassword(pw.current, pw.next);
       pw = { current: "", next: "", again: "" };
-      toast("Password changed. Your other devices are signed out.", "success");
+      toast(t("settings.passwordChanged"), "success");
     } catch (err) {
       passwordError = errorMessage(err);
     } finally {
@@ -383,7 +387,7 @@
   });
 
   function displayLabel(d: Display): string {
-    return `${d.name} — ${d.width} × ${d.height}${d.primary ? " (main)" : ""}`;
+    return `${d.name} — ${d.width} × ${d.height}${d.primary ? ` (${t("settings.displayMain")})` : ""}`;
   }
 
   async function save() {
@@ -398,7 +402,7 @@
       onsaved(result.settings, result);
       draft = { ...result.settings };
       setErrors({});
-      toast(result.recorderRestarted ? RESTARTED : "Settings saved", "success");
+      toast(result.recorderRestarted ? t("settings.restarted") : t("settings.saved"), "success");
       if (result.settings.outputDir !== oldFolder) void offerMove(oldFolder);
     } catch (e) {
       const code = errorCode(e);
@@ -406,7 +410,7 @@
         setErrors(Object.fromEntries(errorFields(e).map((f) => [f.field, f.message])));
       } else if (code === "hotkey_taken" || code === "hotkey_unavailable") {
         // Nothing was saved and the old shortcut still works. Keep the other changes.
-        hotkeyProblem = code === "hotkey_taken" ? TAKEN : errorMessage(e);
+        hotkeyProblem = code === "hotkey_taken" ? TAKEN() : errorMessage(e);
         toast(hotkeyProblem, "error");
         draft.hotkey = settings.hotkey;
       } else {
@@ -448,10 +452,10 @@
         stopCapture();
         break;
       case "needsModifier":
-        captureHint = "Hold Ctrl, Alt, Shift or the Windows/Super key together with it.";
+        captureHint = t("settings.captureNeedsModifier");
         break;
       case "unsupported":
-        captureHint = "That key can't be used. Try a letter, a number, an F-key or the key under Esc.";
+        captureHint = t("settings.captureUnsupported");
         break;
       case "modifiersOnly":
         break;
@@ -466,7 +470,7 @@
       const { count, bytes } = await api.clipsToMove(from);
       if (count > 0) moveOffer = { from, count, bytes };
     } catch (e) {
-      toast(`Can't look at the old clips folder: ${errorMessage(e)}`, "error");
+      toast(t("settings.oldFolderFailed", { reason: errorMessage(e) }), "error");
     }
   }
 
@@ -476,7 +480,7 @@
         directory: true,
         multiple: false,
         defaultPath: draft.outputDir || undefined,
-        title: "Choose a folder for your clips",
+        title: t("settings.chooseFolder"),
       });
       if (typeof picked === "string" && picked) {
         draft.outputDir = picked;
@@ -487,14 +491,14 @@
   }
 
   const TABS = [
-    { id: "recording", label: "Recording", icon: "record" },
-    { id: "audio", label: "Audio", icon: "mic" },
-    { id: "hotkey", label: "Hotkey", icon: "keyboard" },
-    { id: "clips", label: "Clips folder", icon: "folder" },
-    { id: "general", label: "General", icon: "sliders" },
-    { id: "resources", label: "Resources", icon: "pulse" },
-    { id: "account", label: "Account", icon: "user" },
-    { id: "about", label: "Help & about", icon: "info" },
+    { id: "recording", label: "settings.tab.recording", icon: "record" },
+    { id: "audio", label: "settings.tab.audio", icon: "mic" },
+    { id: "hotkey", label: "settings.tab.hotkey", icon: "keyboard" },
+    { id: "clips", label: "settings.tab.clips", icon: "folder" },
+    { id: "general", label: "settings.tab.general", icon: "sliders" },
+    { id: "resources", label: "settings.tab.resources", icon: "pulse" },
+    { id: "account", label: "settings.tab.account", icon: "user" },
+    { id: "about", label: "settings.tab.about", icon: "info" },
   ] as const;
   type Tab = (typeof TABS)[number]["id"];
   let tab = $state<Tab>("recording");
@@ -531,7 +535,7 @@
   async function copyFoundCommand(command: string) {
     try {
       await api.copyText(command);
-      toast("Command copied. Paste it into a terminal.", "success");
+      toast(t("settings.commandCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -576,13 +580,13 @@
 
 <div class="settings">
   <header class="bar">
-    <h1>Settings</h1>
+    <h1>{t("settings.title")}</h1>
     {#if dirty}
-      <span class="unsaved">Unsaved changes</span>
+      <span class="unsaved">{t("settings.unsaved")}</span>
       <div class="actions">
-        <button class="btn" onclick={discard} disabled={saving}>Discard</button>
+        <button class="btn" onclick={discard} disabled={saving}>{t("common.discard")}</button>
         <button class="btn btn-primary" onclick={save} disabled={saving}>
-          {#if saving}<span class="spinner"></span> Saving…{:else}Save changes{/if}
+          {#if saving}<span class="spinner"></span> {t("common.saving")}{:else}{t("settings.saveChanges")}{/if}
         </button>
       </div>
     {/if}
@@ -590,86 +594,83 @@
 
   <!-- The header and section list stay put; only the section's content scrolls. -->
   <div class="body">
-  <div class="tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-    {#each TABS as t, i (t.id)}
+  <div class="tabs" role="tablist" aria-label={t("settings.sections")} aria-orientation="vertical">
+    {#each TABS as tb, i (tb.id)}
       <button
-        id="tab-{t.id}"
+        id="tab-{tb.id}"
         role="tab"
         class="tab"
-        class:active={tab === t.id}
-        aria-selected={tab === t.id}
-        tabindex={tab === t.id ? 0 : -1}
-        onclick={() => (tab = t.id)}
+        class:active={tab === tb.id}
+        aria-selected={tab === tb.id}
+        tabindex={tab === tb.id ? 0 : -1}
+        onclick={() => (tab = tb.id)}
         onkeydown={(e) => onTabKey(e, i)}
       >
-        <Icon name={t.icon} size={18} />
-        {t.label}
-        {#if tabsWithErrors.has(t.id)}<span class="tab-dot" aria-label="needs fixing"></span>{/if}
+        <Icon name={tb.icon} size={18} />
+        {t(tb.label)}
+        {#if tabsWithErrors.has(tb.id)}<span class="tab-dot" aria-label={t("settings.needsFixing")}></span>{/if}
       </button>
     {/each}
   </div>
 
   <div class="scroll"><div class="inner">
   {#if Object.keys(fieldErrors).length > 0}
-    <p class="form-error top-error" role="alert">Some settings need fixing before they can be saved.</p>
+    <p class="form-error top-error" role="alert">{t("settings.fixFirst")}</p>
   {/if}
   <div class="sections" role="tabpanel" aria-labelledby="tab-{tab}">
     {#if tab === "recording"}
     <section>
-      <h2>Recording</h2>
-      <p class="intro muted">
-        Klipt records in the background and keeps the last moments in memory. Press the shortcut to save them as
-        a clip.
-      </p>
+      <h2>{t("settings.recording.title")}</h2>
+      <p class="intro muted">{t("settings.recording.intro")}</p>
 
       <fieldset class="row">
-        <legend>When to record</legend>
+        <legend>{t("settings.recording.when")}</legend>
         <div class="choices">
           <label class="choice">
             <input type="radio" name="mode" value="always" bind:group={draft.recordingMode} />
-            <span><strong>Always</strong><small>Record whenever Klipt is running.</small></span>
+            <span><strong>{t("settings.recording.always")}</strong><small>{t("settings.recording.alwaysHelp")}</small></span>
           </label>
           <label class="choice">
             <input type="radio" name="mode" value="whileGameRunning" bind:group={draft.recordingMode} />
-            <span><strong>Only while a game is running</strong><small>Saves power when you're not gaming.</small></span>
+            <span><strong>{t("settings.recording.whileGame")}</strong><small>{t("settings.recording.whileGameHelp")}</small></span>
           </label>
         </div>
       </fieldset>
 
       <label class="row">
-        <span class="label">Display</span>
+        <span class="label">{t("settings.recording.display")}</span>
         <select class="input" bind:value={draft.displayId} disabled={displays === null}>
-          <option value={null}>Automatic (main display)</option>
+          <option value={null}>{t("settings.recording.displayAuto")}</option>
           {#each displays ?? [] as d (d.id)}
             <option value={d.id}>{displayLabel(d)}</option>
           {/each}
           {#if missingDisplay}
-            <option value={missingDisplay}>{missingDisplay} (not connected)</option>
+            <option value={missingDisplay}>{t("settings.recording.notConnected", { name: missingDisplay })}</option>
           {/if}
         </select>
         {#if displays === null}
-          <small class="help">Looking for displays…</small>
+          <small class="help">{t("settings.recording.displaysLoading")}</small>
         {:else if displaysFailed}
-          <small class="help">Klipt couldn't list your displays, so it records the main one.</small>
+          <small class="help">{t("settings.recording.displaysFailed")}</small>
         {:else}
-          <small class="help">Which screen to record.</small>
+          <small class="help">{t("settings.recording.displayHelp")}</small>
         {/if}
       </label>
 
       <div class="grid">
         <label class="row">
-          <span class="label">Resolution</span>
+          <span class="label">{t("settings.recording.resolution")}</span>
           <select class="input" bind:value={draft.resolution}>
             {#each RESOLUTIONS as r (r.value)}
               <option value={r.value}>{r.label}</option>
             {/each}
           </select>
-          <small class="help">Clips are scaled to fit this size.</small>
+          <small class="help">{t("settings.recording.resolutionHelp")}</small>
         </label>
 
         <fieldset class="row">
-          <legend>Frame rate</legend>
-          <div class="segmented" role="radiogroup" aria-label="Frame rate">
+          <legend>{t("settings.recording.fps")}</legend>
+          <div class="segmented" role="radiogroup" aria-label={t("settings.recording.fps")}>
             {#each [30, 60] as fps (fps)}
               <label class:active={draft.fps === fps}>
                 <input type="radio" name="fps" value={fps} bind:group={draft.fps} />
@@ -683,18 +684,18 @@
 
       <div class="grid">
         <label class="row">
-          <span class="label">Quality</span>
+          <span class="label">{t("settings.recording.quality")}</span>
           <select class="input" bind:value={draft.quality}>
             {#each QUALITIES as q (q.value)}
               <option value={q.value}>{q.label}</option>
             {/each}
           </select>
-          <small class="help">Higher quality looks sharper but makes bigger files.</small>
+          <small class="help">{t("settings.recording.qualityHelp")}</small>
         </label>
 
         {#if draft.quality === "custom"}
           <label class="row">
-            <span class="label">Bitrate (kbps)</span>
+            <span class="label">{t("settings.recording.bitrate")}</span>
             <input
               class="input"
               type="number"
@@ -707,14 +708,14 @@
             {#if fieldErrors.customBitrateKbps}
               <small class="error">{fieldErrors.customBitrateKbps}</small>
             {:else}
-              <small class="help">Between 2,000 and 80,000. 20,000 is a good start for 1080p.</small>
+              <small class="help">{t("settings.recording.bitrateHelp")}</small>
             {/if}
           </label>
         {/if}
       </div>
 
       <div class="row">
-        <label class="label" for="buffer-seconds">Clip length (buffer)</label>
+        <label class="label" for="buffer-seconds">{t("settings.recording.buffer")}</label>
         <div class="buffer">
           <input
             class="range"
@@ -724,7 +725,7 @@
             step="5"
             bind:value={draft.bufferSeconds}
             style:--fill="{bufferFill}%"
-            aria-label="Clip length in seconds"
+            aria-label={t("settings.recording.bufferAria")}
           />
           <input
             id="buffer-seconds"
@@ -735,31 +736,31 @@
             bind:value={draft.bufferSeconds}
             aria-invalid={!!fieldErrors.bufferSeconds}
           />
-          <span class="muted">seconds</span>
+          <span class="muted">{t("common.seconds")}</span>
         </div>
         {#if fieldErrors.bufferSeconds}
           <small class="error">{fieldErrors.bufferSeconds}</small>
         {:else}
           <small class="help">
-            A saved clip covers the last {bufferLabel(draft.bufferSeconds || 0)}. Klipt keeps that much video in
-            memory: <strong>≈ {ramMb.toLocaleString("en-US")} MB of RAM</strong>.
+            {t("settings.recording.bufferHelp", { length: bufferLabel(draft.bufferSeconds || 0) })}
+            <strong>{t("settings.recording.bufferRam", { mb: formatNumber(ramMb) })}</strong>.
           </small>
         {/if}
       </div>
     </section>
 
     <section>
-      <h2>Buffer location</h2>
+      <h2>{t("settings.location.title")}</h2>
       <fieldset class="row">
-        <legend class="sr-only">Buffer location</legend>
+        <legend class="sr-only">{t("settings.location.title")}</legend>
         <div class="choices">
           <label class="choice">
             <input type="radio" name="location" value="ram" bind:group={draft.bufferLocation} />
-            <span><strong>Memory (RAM)</strong><small>Fast, and doesn't wear out your drive.</small></span>
+            <span><strong>{t("settings.location.ram")}</strong><small>{t("settings.location.ramHelp")}</small></span>
           </label>
-          <label class="choice disabled" title="Not supported yet">
+          <label class="choice disabled" title={t("settings.location.notYet")}>
             <input type="radio" name="location" value="disk" disabled />
-            <span><strong>Disk</strong><small>Not supported yet.</small></span>
+            <span><strong>{t("settings.location.disk")}</strong><small>{t("settings.location.notYetDot")}</small></span>
           </label>
         </div>
         {#if fieldErrors.bufferLocation}<small class="error">{fieldErrors.bufferLocation}</small>{/if}
@@ -768,32 +769,32 @@
 
     {:else if tab === "audio"}
     <section>
-      <h2>Audio</h2>
-      <p class="intro muted">Game and desktop sound are always recorded.</p>
+      <h2>{t("settings.audio.title")}</h2>
+      <p class="intro muted">{t("settings.audio.intro")}</p>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.micEnabled} />
         <span class="switch" aria-hidden="true"></span>
-        <span><strong>Record my microphone</strong><small>On its own track, so you can turn it down later.</small></span>
+        <span><strong>{t("settings.audio.mic")}</strong><small>{t("settings.audio.micHelp")}</small></span>
       </label>
       <label class="row">
-        <span class="label">Microphone</span>
+        <span class="label">{t("settings.audio.microphone")}</span>
         <select class="input" bind:value={draft.micDeviceId} disabled={!draft.micEnabled || mics === null}>
-          <option value={null}>Default microphone</option>
+          <option value={null}>{t("settings.audio.defaultMic")}</option>
           {#each mics ?? [] as m (m.id)}
             <option value={m.id}>{m.name}</option>
           {/each}
           {#if missingMic}
-            <option value={missingMic}>Unavailable microphone</option>
+            <option value={missingMic}>{t("settings.audio.unavailableMic")}</option>
           {/if}
         </select>
         {#if micsFailed}
-          <small class="help">Klipt couldn't list your microphones, so it uses the default one.</small>
+          <small class="help">{t("settings.audio.micsFailed")}</small>
         {/if}
       </label>
       {#if info}
         {#if info.platform === "linux"}
           <label class="row">
-            <span class="label">Voice chat apps</span>
+            <span class="label">{t("settings.audio.voiceApps")}</span>
             <input
               class="input"
               value={draft.voiceApps.join(", ")}
@@ -804,10 +805,7 @@
             {#if fieldErrors.voiceApps}
               <small class="error">{fieldErrors.voiceApps}</small>
             {:else}
-              <small class="help">
-                Recorded on their own track, so you can turn your friends' voices down before sharing. Leave it
-                empty to record voice chat with the game sound.
-              </small>
+              <small class="help">{t("settings.audio.voiceAppsHelp")}</small>
             {/if}
           </label>
         {/if}
@@ -816,37 +814,37 @@
 
     {:else if tab === "hotkey"}
     <section>
-      <h2>Hotkey</h2>
-      <p class="intro muted">Press this shortcut anytime, even in a game, to save a clip.</p>
+      <h2>{t("settings.hotkey.title")}</h2>
+      <p class="intro muted">{t("settings.hotkey.intro")}</p>
       <div class="hotkey">
         {#if capturing === "hotkey"}
           <div
             class="capture"
             tabindex="0"
             role="textbox"
-            aria-label="Press the new shortcut"
+            aria-label={t("settings.hotkey.pressNew")}
             bind:this={captureBox}
             onkeydown={oncapturekey}
             onblur={stopCapture}
           >
-            Press the new shortcut…
+            {t("settings.hotkey.pressNewDots")}
           </div>
-          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>Cancel</button>
+          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>{t("common.cancel")}</button>
         {:else}
           <span class="keycaps"><Keys shortcut={hotkeyShown} size="lg" /></span>
-          <button class="btn" onclick={() => startCapture("hotkey")} disabled={!!capturing}>Change</button>
+          <button class="btn" onclick={() => startCapture("hotkey")} disabled={!!capturing}>{t("common.change")}</button>
         {/if}
       </div>
       {#if capturing === "hotkey"}
         <small class={captureHint ? "error" : "help"}>
-          {captureHint ?? "Hold Ctrl, Alt, Shift or Super and press a key. Esc cancels."}
+          {captureHint ?? t("settings.hotkey.captureHelp")}
         </small>
       {:else if hotkeyProblem}
         <small class="error">{hotkeyProblem}</small>
       {:else if fieldErrors.hotkey}
         <small class="error">{fieldErrors.hotkey}</small>
       {:else if hotkeyChanged}
-        <small class="help">The new shortcut takes effect when you save.</small>
+        <small class="help">{t("settings.hotkey.onSave")}</small>
       {:else if hotkeyStatusError}
         <small class="error">{hotkeyStatusError}</small>
       {/if}
@@ -854,15 +852,14 @@
         <div class="clash" role="alert">
           <Icon name="alert" size={16} />
           <span>
-            <strong>{app.name}</strong> is running and also uses
-            {#each app.clashes as key, i (key)}{i > 0 ? ", " : ""}<Keys shortcut={hotkeyLabel(key)} />{/each}. Only one of
-            them gets the keys: change the shortcut here or in {app.name}.
+            <strong>{app.name}</strong> {t("settings.hotkey.clashUses")}
+            {#each app.clashes as key, i (key)}{i > 0 ? ", " : ""}<Keys shortcut={hotkeyLabel(key)} />{/each}. {t("settings.hotkey.clashOnlyOne", { app: app.name })}
           </span>
         </div>
       {/each}
       {#if otherApps.length}
         <small class="help apps-hint">
-          If the shortcut does nothing in a game, another app may be taking it. Running now with shortcuts of their own:
+          {t("settings.hotkey.otherApps")}
           {#each otherApps as app, i (app.name)}{i > 0 ? "; " : ""}<strong>{app.name}</strong>
             ({app.shortcuts.map(hotkeyLabel).join(", ")}){/each}.
         </small>
@@ -870,88 +867,88 @@
     </section>
 
     <section>
-      <h2>Screenshot</h2>
-      <p class="intro muted">Saves a picture of the screen you record, next to your clips.</p>
+      <h2>{t("settings.screenshot.title")}</h2>
+      <p class="intro muted">{t("settings.screenshot.intro")}</p>
       <div class="hotkey">
         {#if capturing === "screenshotHotkey"}
           <div
             class="capture"
             tabindex="0"
             role="textbox"
-            aria-label="Press the new screenshot shortcut"
+            aria-label={t("settings.screenshot.pressNew")}
             bind:this={captureBox}
             onkeydown={oncapturekey}
             onblur={stopCapture}
           >
-            Press the new shortcut…
+            {t("settings.hotkey.pressNewDots")}
           </div>
-          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>Cancel</button>
+          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>{t("common.cancel")}</button>
         {:else}
           {#if draft.screenshotHotkey}
             <span class="keycaps"><Keys shortcut={screenshotShown} size="lg" /></span>
           {:else}
-            <span class="muted">No shortcut</span>
+            <span class="muted">{t("settings.hotkey.none")}</span>
           {/if}
           <button class="btn" onclick={() => startCapture("screenshotHotkey")} disabled={!!capturing}>
-            {draft.screenshotHotkey ? "Change" : "Set shortcut"}
+            {draft.screenshotHotkey ? t("common.change") : t("settings.hotkey.set")}
           </button>
           {#if draft.screenshotHotkey}
-            <button class="btn btn-ghost" onclick={() => (draft.screenshotHotkey = "")}>Turn off</button>
+            <button class="btn btn-ghost" onclick={() => (draft.screenshotHotkey = "")}>{t("settings.hotkey.turnOff")}</button>
           {/if}
         {/if}
       </div>
       {#if capturing === "screenshotHotkey"}
         <small class={captureHint ? "error" : "help"}>
-          {captureHint ?? "Hold Ctrl, Alt, Shift or Super and press a key. Esc cancels."}
+          {captureHint ?? t("settings.hotkey.captureHelp")}
         </small>
       {:else if fieldErrors.screenshotHotkey}
         <small class="error">{fieldErrors.screenshotHotkey}</small>
       {:else if draft.screenshotHotkey !== settings.screenshotHotkey}
-        <small class="help">The new shortcut takes effect when you save.</small>
+        <small class="help">{t("settings.hotkey.onSave")}</small>
       {:else if hotkeyStatus.screenshotError}
         <small class="error">{hotkeyStatus.screenshotError}</small>
       {/if}
     </section>
 
     <section>
-      <h2>Recording</h2>
-      <p class="intro muted">Starts a recording of any length, and stops it on the next press. The replay buffer keeps running.</p>
+      <h2>{t("settings.record.title")}</h2>
+      <p class="intro muted">{t("settings.record.intro")}</p>
       <div class="hotkey">
         {#if capturing === "recordHotkey"}
           <div
             class="capture"
             tabindex="0"
             role="textbox"
-            aria-label="Press the new recording shortcut"
+            aria-label={t("settings.record.pressNew")}
             bind:this={captureBox}
             onkeydown={oncapturekey}
             onblur={stopCapture}
           >
-            Press the new shortcut…
+            {t("settings.hotkey.pressNewDots")}
           </div>
-          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>Cancel</button>
+          <button class="btn" onmousedown={(e) => e.preventDefault()} onclick={stopCapture}>{t("common.cancel")}</button>
         {:else}
           {#if draft.recordHotkey}
             <span class="keycaps"><Keys shortcut={recordShown} size="lg" /></span>
           {:else}
-            <span class="muted">No shortcut</span>
+            <span class="muted">{t("settings.hotkey.none")}</span>
           {/if}
           <button class="btn" onclick={() => startCapture("recordHotkey")} disabled={!!capturing}>
-            {draft.recordHotkey ? "Change" : "Set shortcut"}
+            {draft.recordHotkey ? t("common.change") : t("settings.hotkey.set")}
           </button>
           {#if draft.recordHotkey}
-            <button class="btn btn-ghost" onclick={() => (draft.recordHotkey = "")}>Turn off</button>
+            <button class="btn btn-ghost" onclick={() => (draft.recordHotkey = "")}>{t("settings.hotkey.turnOff")}</button>
           {/if}
         {/if}
       </div>
       {#if capturing === "recordHotkey"}
         <small class={captureHint ? "error" : "help"}>
-          {captureHint ?? "Hold Ctrl, Alt, Shift or Super and press a key. Esc cancels."}
+          {captureHint ?? t("settings.hotkey.captureHelp")}
         </small>
       {:else if fieldErrors.recordHotkey}
         <small class="error">{fieldErrors.recordHotkey}</small>
       {:else if draft.recordHotkey !== settings.recordHotkey}
-        <small class="help">The new shortcut takes effect when you save.</small>
+        <small class="help">{t("settings.hotkey.onSave")}</small>
       {:else if hotkeyStatus.recordError}
         <small class="error">{hotkeyStatus.recordError}</small>
       {/if}
@@ -959,41 +956,41 @@
 
     {:else if tab === "clips"}
     <section>
-      <h2>Clips folder</h2>
-      <p class="intro muted">Where Klipt saves your clips.</p>
+      <h2>{t("settings.folder.title")}</h2>
+      <p class="intro muted">{t("settings.folder.intro")}</p>
       <div class="folder">
         <code class="path" title={draft.outputDir}>{draft.outputDir}</code>
-        <button class="btn" onclick={chooseFolder}>Change…</button>
+        <button class="btn" onclick={chooseFolder}>{t("common.changeDots")}</button>
         <button class="btn btn-ghost" onclick={openFolder} disabled={draft.outputDir !== settings.outputDir}>
-          <Icon name="folder" size={16} /> Open folder
+          <Icon name="folder" size={16} /> {t("settings.folder.open")}
         </button>
       </div>
       {#if fieldErrors.outputDir}<small class="error">{fieldErrors.outputDir}</small>{/if}
       {#if draft.outputDir === settings.outputDir}
         <p class="muted folder-size">
           {#if folderSize !== undefined}
-            The folder takes <strong>{formatSize(folderSize)}</strong>.
+            {t("settings.folder.takes")} <strong>{formatSize(folderSize)}</strong>.
           {:else if folderSizeFailed}
-            Can't measure the folder.
+            {t("settings.folder.measureFailed")}
           {:else}
-            Measuring the folder…
+            {t("settings.folder.measuring")}
           {/if}
         </p>
       {/if}
     </section>
 
     <section>
-      <h2>Cleanup</h2>
+      <h2>{t("settings.cleanup.title")}</h2>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.cleanupEnabled} />
         <span class="switch" aria-hidden="true"></span>
         <span>
-          <strong>Delete old clips from this PC</strong>
-          <small>Deleted clips can't be recovered.</small>
+          <strong>{t("settings.cleanup.enable")}</strong>
+          <small>{t("settings.cleanup.enableHelp")}</small>
         </span>
       </label>
       <div class="row">
-        <label class="label" for="cleanup-days">Delete clips older than</label>
+        <label class="label" for="cleanup-days">{t("settings.cleanup.olderThan")}</label>
         <div class="days">
           <input
             id="cleanup-days"
@@ -1004,24 +1001,24 @@
             bind:value={draft.cleanupDays}
             aria-invalid={!!fieldErrors.cleanupDays}
           />
-          <span class="muted">days</span>
+          <span class="muted">{t("common.days")}</span>
         </div>
         {#if fieldErrors.cleanupDays}<small class="error">{fieldErrors.cleanupDays}</small>{/if}
       </div>
       <fieldset class="row">
-        <legend>Delete these kinds of clips</legend>
+        <legend>{t("settings.cleanup.kinds")}</legend>
         <div class="choices">
           <label class="choice">
             <input type="checkbox" bind:checked={draft.cleanupLocal} />
-            <span><strong>Local only</strong><small>Clips you never uploaded.</small></span>
+            <span><strong>{t("settings.cleanup.local")}</strong><small>{t("settings.cleanup.localHelp")}</small></span>
           </label>
           <label class="choice">
             <input type="checkbox" bind:checked={draft.cleanupUploaded} />
-            <span><strong>Uploaded</strong><small>The server keeps its copy, which may be compressed.</small></span>
+            <span><strong>{t("settings.cleanup.uploaded")}</strong><small>{t("settings.cleanup.uploadedHelp")}</small></span>
           </label>
           <label class="choice">
             <input type="checkbox" bind:checked={draft.cleanupFavorites} />
-            <span><strong>Favorites</strong><small>Starred clips.</small></span>
+            <span><strong>{t("settings.cleanup.favorites")}</strong><small>{t("settings.cleanup.favoritesHelp")}</small></span>
           </label>
         </div>
         {#if fieldErrors.cleanupKinds}<small class="error">{fieldErrors.cleanupKinds}</small>{/if}
@@ -1029,9 +1026,9 @@
     </section>
 
     <section>
-      <h2>Editor</h2>
+      <h2>{t("settings.editor.title")}</h2>
       <div class="row">
-        <label class="label" for="editor-cache">Editor preview cache</label>
+        <label class="label" for="editor-cache">{t("settings.editor.cache")}</label>
         <div class="days">
           <input
             id="editor-cache"
@@ -1045,40 +1042,50 @@
           />
           <span class="muted">GB</span>
         </div>
-        <small class="muted">Pictures for scrubbing in the editor. The ones you opened longest ago are deleted first.</small>
+        <small class="muted">{t("settings.editor.cacheHelp")}</small>
         {#if fieldErrors.editorCacheGb}<small class="error">{fieldErrors.editorCacheGb}</small>{/if}
       </div>
     </section>
 
     {:else if tab === "general"}
     <section>
-      <h2>General</h2>
+      <h2>{t("settings.general.title")}</h2>
+      <label class="row">
+        <span class="label">{t("settings.general.language")}</span>
+        <select class="input" value={languageSetting()} onchange={(e) => pickLanguage(e.currentTarget.value)}>
+          <option value="system">{t("settings.general.languageSystem")}</option>
+          {#each LANGUAGES as l (l.code)}
+            <option value={l.code}>{l.name}</option>
+          {/each}
+        </select>
+        <small class="help">{t("settings.general.languageHelp")}</small>
+      </label>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.startWithOs} />
         <span class="switch" aria-hidden="true"></span>
-        <span><strong>Start Klipt when I log in</strong><small>It starts quietly in the tray.</small></span>
+        <span><strong>{t("settings.general.startWithOs")}</strong><small>{t("settings.general.startWithOsHelp")}</small></span>
       </label>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.saveSound} />
         <span class="switch" aria-hidden="true"></span>
-        <span><strong>Play a sound when a clip is saved</strong></span>
+        <span><strong>{t("settings.general.saveSound")}</strong></span>
       </label>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.saveNotification} />
         <span class="switch" aria-hidden="true"></span>
-        <span><strong>Show a notification when a clip is saved</strong></span>
+        <span><strong>{t("settings.general.saveNotification")}</strong></span>
       </label>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.friendNotifications} />
         <span class="switch" aria-hidden="true"></span>
-        <span><strong>Notify me when a friend shares a clip</strong><small>Klipt checks the feed every few minutes.</small></span>
+        <span><strong>{t("settings.general.friendNotifications")}</strong><small>{t("settings.general.friendNotificationsHelp")}</small></span>
       </label>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.copyLinkOnUpload} />
         <span class="switch" aria-hidden="true"></span>
         <span
-          ><strong>Copy the link by itself when an upload finishes</strong><small
-            >Off: the notification has a Copy link button instead.</small
+          ><strong>{t("settings.general.copyLink")}</strong><small
+            >{t("settings.general.copyLinkHelp")}</small
           ></span
         >
       </label>
@@ -1089,141 +1096,141 @@
 
     {:else if tab === "account"}
     <section>
-      <h2>Account</h2>
+      <h2>{t("settings.account.title")}</h2>
       <dl class="account">
-        <dt>Server</dt>
+        <dt>{t("settings.account.server")}</dt>
         <dd><code>{account.serverUrl}</code></dd>
-        <dt>Username</dt>
+        <dt>{t("settings.account.username")}</dt>
         <dd>{account.username}</dd>
-        <dt>Your clips on the server</dt>
+        <dt>{t("settings.account.storage")}</dt>
         <dd>
           {#if storage}
-            {storage.clips === 1 ? "1 clip" : `${storage.clips} clips`} · {formatSize(storage.bytes)}
+            {t("common.clipCount", { count: storage.clips })} · {formatSize(storage.bytes)}
           {:else if storageFailed}
-            <span class="muted">Can't reach the server</span>
+            <span class="muted">{t("settings.account.unreachable")}</span>
           {:else}
             …
           {/if}
         </dd>
       </dl>
       <div>
-        <button class="btn" onclick={onlogout}><Icon name="logout" size={16} /> Log out</button>
+        <button class="btn" onclick={onlogout}><Icon name="logout" size={16} /> {t("common.logOut")}</button>
       </div>
     </section>
 
     <section>
-      <h2>Who sees your profile</h2>
-      <p class="intro muted">Also the default for new uploads. You can still pick per clip; older clips stay as they are.</p>
-      <div class="pick-list" role="radiogroup" aria-label="Who sees your profile">
+      <h2>{t("settings.profile.title")}</h2>
+      <p class="intro muted">{t("settings.profile.intro")}</p>
+      <div class="pick-list" role="radiogroup" aria-label={t("settings.profile.title")}>
         <label class="pick">
           <input type="radio" name="profile-visibility" checked={account.profileVisibility !== "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("friends")} />
-          <span><strong>Friends</strong><small>Others see only your name, picture and public clips.</small></span>
+          <span><strong>{t("settings.profile.friends")}</strong><small>{t("settings.profile.friendsHelp")}</small></span>
         </label>
         <label class="pick">
           <input type="radio" name="profile-visibility" checked={account.profileVisibility === "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("public")} />
-          <span><strong>Public</strong><small>Anyone with the link sees your profile and public clips.</small></span>
+          <span><strong>{t("settings.profile.public")}</strong><small>{t("settings.profile.publicHelp")}</small></span>
         </label>
       </div>
       <label class="pick favorites-pick">
         <input type="checkbox" checked={account.showFavorites} disabled={savingShowFavorites} onchange={(e) => setShowFavorites(e.currentTarget.checked)} />
-        <span><strong>Show my favorites</strong><small>A Favorites album on your profile with the clips you starred (only ones each visitor may already see).</small></span>
+        <span><strong>{t("settings.profile.showFavorites")}</strong><small>{t("settings.profile.showFavoritesHelp")}</small></span>
       </label>
     </section>
 
     <section>
-      <h2>Picture</h2>
-      <p class="intro muted">Friends see it on your clips. Colours, themes and frames are in Appearance.</p>
+      <h2>{t("settings.picture.title")}</h2>
+      <p class="intro muted">{t("settings.picture.intro")}</p>
       <div class="picture-row">
         <Avatar name={account.displayName} url={account.avatarUrl} frame={account.looks?.frame} size={56} />
-        <button class="btn btn-primary" onclick={choosePicture}>Change picture</button>
-        <button class="btn" onclick={onappearance}><Icon name="palette" size={16} /> Appearance</button>
+        <button class="btn btn-primary" onclick={choosePicture}>{t("settings.picture.change")}</button>
+        <button class="btn" onclick={onappearance}><Icon name="palette" size={16} /> {t("nav.appearance")}</button>
       </div>
     </section>
 
     <section>
-      <h2>Name</h2>
-      <p class="intro muted">Friends see this name on your clips. You still log in as {account.username}.</p>
+      <h2>{t("settings.name.title")}</h2>
+      <p class="intro muted">{t("settings.name.intro", { username: account.username })}</p>
       <form class="inline-form" onsubmit={saveName}>
         <input
           class="input"
           bind:value={nameDraft}
           placeholder={account.username}
           maxlength="32"
-          aria-label="Display name"
+          aria-label={t("settings.name.aria")}
           aria-invalid={!!nameError}
         />
         <button class="btn btn-primary" type="submit" disabled={savingName || !nameChanged}>
-          {#if savingName}<span class="spinner"></span> Saving…{:else}Save name{/if}
+          {#if savingName}<span class="spinner"></span> {t("common.saving")}{:else}{t("settings.name.save")}{/if}
         </button>
       </form>
       {#if nameError}<small class="error">{nameError}</small>{/if}
     </section>
 
     <section>
-      <h2>Password</h2>
-      <p class="intro muted">Changing it signs you out on your other devices. This one stays logged in.</p>
+      <h2>{t("settings.password.title")}</h2>
+      <p class="intro muted">{t("settings.password.intro")}</p>
       <form class="password-form" onsubmit={changePassword}>
         <input type="text" class="sr-only" autocomplete="username" value={account.username} tabindex="-1" aria-hidden="true" readonly />
         <label class="row">
-          <span class="label">Current password</span>
+          <span class="label">{t("settings.password.current")}</span>
           <input class="input" type="password" autocomplete="current-password" bind:value={pw.current} />
         </label>
         <div class="grid">
           <label class="row">
-            <span class="label">New password</span>
+            <span class="label">{t("settings.password.new")}</span>
             <input class="input" type="password" autocomplete="new-password" bind:value={pw.next} />
           </label>
           <label class="row">
-            <span class="label">New password again</span>
+            <span class="label">{t("settings.password.again")}</span>
             <input class="input" type="password" autocomplete="new-password" bind:value={pw.again} />
           </label>
         </div>
         {#if passwordError}<small class="error">{passwordError}</small>{/if}
         <div>
           <button class="btn" type="submit" disabled={changingPassword}>
-            {#if changingPassword}<span class="spinner"></span> Changing…{:else}Change password{/if}
+            {#if changingPassword}<span class="spinner"></span> {t("settings.password.changing")}{:else}{t("settings.password.change")}{/if}
           </button>
         </div>
       </form>
-      <small class="help">Forgot it? Use a recovery code on the login screen, or ask your admin for a link.</small>
+      <small class="help">{t("settings.password.forgot")}</small>
     </section>
 
     <section>
-      <h2>Recovery codes</h2>
+      <h2>{t("settings.codes.title")}</h2>
       <p class="intro muted">
         {#if codesLeft === null}
-          Each code sets a new password once, without the admin.
+          {t("settings.codes.each")}
         {:else if codesLeft > 0}
-          You have {codesLeft} unused {codesLeft === 1 ? "code" : "codes"}. Each one sets a new password once, without the admin.
+          {t("settings.codes.left", { count: codesLeft })}
         {:else}
-          You have no recovery codes. Make some, so a forgotten password doesn't need the admin.
+          {t("settings.codes.none")}
         {/if}
-        Making new ones stops the old ones working.
+        {t("settings.codes.replace")}
       </p>
       <form class="inline-form" onsubmit={makeCodes}>
         <input type="text" class="sr-only" autocomplete="username" value={account.username} tabindex="-1" aria-hidden="true" readonly />
-        <input class="input" type="password" autocomplete="current-password" placeholder="Your password" aria-label="Your password" bind:value={codesPassword} />
+        <input class="input" type="password" autocomplete="current-password" placeholder={t("settings.codes.password")} aria-label={t("settings.codes.password")} bind:value={codesPassword} />
         <button class="btn" type="submit" disabled={makingCodes || !codesPassword}>
-          {#if makingCodes}<span class="spinner"></span>{/if} Make new codes
+          {#if makingCodes}<span class="spinner"></span>{/if} {t("settings.codes.make")}
         </button>
       </form>
       {#if codesError}<small class="error">{codesError}</small>{/if}
     </section>
 
     <section>
-      <h2>Signed in on</h2>
+      <h2>{t("settings.sessions.title")}</h2>
       {#if sessions === null}
-        <p class="muted"><span class="spinner"></span> Loading…</p>
+        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
       {:else}
         <ul class="plain-rows">
           {#each sessions as s (s.id)}
             <li>
               <span class="row-text">
-                <strong>{s.label ?? (s.kind === "web" ? "Web" : "Desktop")}</strong>
-                <small class="muted">{s.kind === "web" ? "website" : "app"} · last used {relativeDate(new Date(s.lastUsedAt), Date.now())}{s.current ? " · this app" : ""}</small>
+                <strong>{s.label ?? (s.kind === "web" ? t("settings.sessions.web") : t("settings.sessions.desktop"))}</strong>
+                <small class="muted">{s.kind === "web" ? t("settings.sessions.website") : t("settings.sessions.app")} · {t("settings.sessions.lastUsed", { when: relativeDate(new Date(s.lastUsedAt), Date.now()) })}{s.current ? ` · ${t("settings.sessions.thisApp")}` : ""}</small>
               </span>
               {#if !s.current}
-                <button class="btn btn-sm btn-ghost danger" onclick={() => signOutSession(s.id)}>Sign out</button>
+                <button class="btn btn-sm btn-ghost danger" onclick={() => signOutSession(s.id)}>{t("settings.sessions.signOut")}</button>
               {/if}
             </li>
           {/each}
@@ -1232,18 +1239,18 @@
     </section>
 
     <section>
-      <h2>Blocked</h2>
+      <h2>{t("settings.blocked.title")}</h2>
       {#if blocked === null}
-        <p class="muted"><span class="spinner"></span> Loading…</p>
+        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
       {:else if blocked.length === 0}
-        <p class="intro muted">Nobody. Block someone from the ••• menu on their profile.</p>
+        <p class="intro muted">{t("settings.blocked.none")}</p>
       {:else}
         <ul class="plain-rows">
           {#each blocked as b (b.username)}
             <li>
               <Avatar name={nameOf(b)} url={b.avatarUrl ?? null} size={28} />
               <span class="row-text"><strong>{nameOf(b)}</strong><small class="muted">@{b.username}</small></span>
-              <button class="btn btn-sm" onclick={() => unblock(b.username)}>Unblock</button>
+              <button class="btn btn-sm" onclick={() => unblock(b.username)}>{t("settings.blocked.unblock")}</button>
             </li>
           {/each}
         </ul>
@@ -1252,36 +1259,36 @@
 
     {:else if tab === "about"}
     <section>
-      <h2>Help</h2>
-      <p class="intro muted">Something not working, or an idea? It goes straight to your admin.</p>
+      <h2>{t("settings.help.title")}</h2>
+      <p class="intro muted">{t("settings.help.intro")}</p>
       <div class="help-actions">
-        <button class="btn" onclick={() => (feedbackKind = "bug")}><Icon name="alert" size={16} /> Report a problem</button>
-        <button class="btn" onclick={() => (feedbackKind = "idea")}><Icon name="bulb" size={16} /> Suggest a feature</button>
-        <button class="btn btn-ghost" onclick={openLogs}><Icon name="folder" size={16} /> Open logs folder</button>
+        <button class="btn" onclick={() => (feedbackKind = "bug")}><Icon name="alert" size={16} /> {t("feedback.reportProblem")}</button>
+        <button class="btn" onclick={() => (feedbackKind = "idea")}><Icon name="bulb" size={16} /> {t("feedback.suggestFeature")}</button>
+        <button class="btn btn-ghost" onclick={openLogs}><Icon name="folder" size={16} /> {t("settings.help.logs")}</button>
       </div>
     </section>
 
     <section>
-      <h2>About</h2>
+      <h2>{t("settings.about.title")}</h2>
       {#if info}
         <p class="about">
           {#if info.dev}
-            Klipt · development build
+            Klipt · {t("settings.about.dev")}
           {:else}
             Klipt <strong>{info.version}</strong>
             {#if info.commit}
-              <span class="muted">· build <code>{info.commit}</code></span>
+              <span class="muted">· {t("settings.about.build")} <code>{info.commit}</code></span>
             {/if}
           {/if}
         </p>
       {/if}
       <div class="update-check">
-        <button class="btn" onclick={() => (notesOpen = true)}><Icon name="info" size={16} /> What's new</button>
+        <button class="btn" onclick={() => (notesOpen = true)}><Icon name="info" size={16} /> {t("whatsNew.title")}</button>
         <button class="btn" onclick={checkForUpdate} disabled={updateCheck.checking || updateCheck.installing}>
-          {#if updateCheck.checking}<span class="spinner"></span> Checking…{:else}<Icon name="retry" size={16} /> Check for updates{/if}
+          {#if updateCheck.checking}<span class="spinner"></span> {t("settings.about.checking")}{:else}<Icon name="retry" size={16} /> {t("settings.about.check")}{/if}
         </button>
         {#if updateCheck.result?.status === "upToDate"}
-          <span class="update-result ok"><Icon name="check" size={16} /> You have the latest version.</span>
+          <span class="update-result ok"><Icon name="check" size={16} /> {t("settings.about.latest")}</span>
         {:else if updateCheck.result?.status === "unsupported"}
           <span class="update-result muted">{updateCheck.result.reason}</span>
         {:else if updateCheck.error}
@@ -1291,15 +1298,15 @@
       {#if updateCheck.result?.status === "available"}
         {@const found = updateCheck.result}
         <div class="update-found">
-          <span><Icon name="download" size={16} /> <strong>Klipt {found.version}</strong> is available.</span>
+          <span><Icon name="download" size={16} /> <strong>Klipt {found.version}</strong> {t("settings.about.available")}</span>
           {#if found.command}
-            <span class="muted">To install it, run this in a terminal:</span>
+            <span class="muted">{t("settings.about.runInTerminal")}</span>
             <code title={found.command}>{found.command}</code>
-            <div><button class="btn btn-sm btn-primary" onclick={() => copyFoundCommand(found.command!)}>Copy command</button></div>
+            <div><button class="btn btn-sm btn-primary" onclick={() => copyFoundCommand(found.command!)}>{t("settings.about.copyCommand")}</button></div>
           {:else}
             <div>
               <button class="btn btn-sm btn-primary" onclick={installFoundUpdate} disabled={updateCheck.installing}>
-                {#if updateCheck.installing}<span class="spinner"></span> Installing…{:else}Restart to install{/if}
+                {#if updateCheck.installing}<span class="spinner"></span> {t("update.installing")}{:else}{t("update.restartToInstall")}{/if}
               </button>
             </div>
           {/if}
@@ -1335,7 +1342,7 @@
     onsaved={(a) => {
       cropping = null;
       onaccount(a);
-      toast("Picture saved", "success");
+      toast(t("settings.picture.saved"), "success");
     }}
   />
 {/if}
@@ -1345,7 +1352,7 @@
 {/if}
 
 {#if notesOpen}
-  <WhatsNew entries={CHANGELOG} title="What's new" onclose={() => (notesOpen = false)} />
+  <WhatsNew entries={CHANGELOG} title={t("whatsNew.title")} onclose={() => (notesOpen = false)} />
 {/if}
 
 <style>
@@ -1430,7 +1437,8 @@
     flex: none;
     flex-direction: column;
     gap: 0.2rem;
-    width: 13.5rem;
+    /* Wide enough for the longest label in every language (Slovak "Priečinok klipov"). */
+    width: 14.5rem;
     padding: 0 0.75rem 1.5rem 2rem;
     overflow-y: auto;
   }
@@ -1453,6 +1461,10 @@
     transition:
       background 0.15s,
       color 0.15s;
+  }
+
+  .tab > :global(svg) {
+    flex: none;
   }
 
   .tab:hover {

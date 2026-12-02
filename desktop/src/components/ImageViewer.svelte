@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import Icon from "./Icon.svelte";
 
   // A screenshot over the page. Escape or a click outside the picture closes it.
@@ -15,7 +16,7 @@
   <div class="viewer" role="dialog" aria-modal="true" aria-label={title}>
     <div class="head">
       <div class="title">{title}</div>
-      <button class="btn btn-sm btn-ghost btn-icon" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
+      <button class="btn btn-sm btn-ghost btn-icon" aria-label={t("common.close")} onclick={onclose}><Icon name="close" /></button>
     </div>
     <img {src} alt={title} />
   </div>

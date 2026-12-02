@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, type FeedbackKind, type InfoLine } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import Modal from "./Modal.svelte";
@@ -32,14 +33,14 @@
   async function send(e: SubmitEvent) {
     e.preventDefault();
     if (!message.trim()) {
-      error = kind === "bug" ? "Say what happened." : "Say what you'd like.";
+      error = kind === "bug" ? t("feedback.sayWhat") : t("feedback.sayWish");
       return;
     }
     sending = true;
     error = null;
     try {
       await api.sendFeedback(kind, message, includeLogs);
-      toast(kind === "bug" ? "Problem sent to your admin. Thanks!" : "Idea sent. Thanks!", "success");
+      toast(kind === "bug" ? t("feedback.problemSent") : t("feedback.ideaSent"), "success");
       onclose();
     } catch (err) {
       error = errorMessage(err);
@@ -49,18 +50,18 @@
   }
 </script>
 
-<Modal title={kind === "bug" ? "Report a problem" : "Suggest a feature"} {onclose} width="34rem" closeOnBackdrop={false}>
+<Modal title={kind === "bug" ? t("feedback.reportProblem") : t("feedback.suggestFeature")} {onclose} width="34rem" closeOnBackdrop={false}>
   <form class="feedback" onsubmit={send} id="feedback-form">
-    <div class="segmented" role="radiogroup" aria-label="Kind">
+    <div class="segmented" role="radiogroup" aria-label={t("feedback.kind")}>
       <button type="button" role="radio" aria-checked={kind === "bug"} class:on={kind === "bug"} onclick={() => pick("bug")}>
-        Problem
+        {t("admin.problem")}
       </button>
       <button type="button" role="radio" aria-checked={kind === "idea"} class:on={kind === "idea"} onclick={() => pick("idea")}>
-        Idea
+        {t("admin.idea")}
       </button>
     </div>
     <label class="field">
-      <span>{kind === "bug" ? "What happened? What did you expect?" : "What would you like Klipt to do?"}</span>
+      <span>{kind === "bug" ? t("feedback.bugLabel") : t("feedback.ideaLabel")}</span>
       <!-- svelte-ignore a11y_autofocus -->
       <textarea
         class="input"
@@ -68,21 +69,18 @@
         maxlength="10000"
         bind:value={message}
         autofocus
-        placeholder={kind === "bug"
-          ? "e.g. Pressing the shortcut in Valorant does nothing, no sound either."
-          : "e.g. Let me pick a clip length when I save."}
+        placeholder={kind === "bug" ? t("feedback.bugPlaceholder") : t("feedback.ideaPlaceholder")}
       ></textarea>
     </label>
     <label class="check">
       <input type="checkbox" bind:checked={includeLogs} />
       <span>
-        <strong>Include system info and the app's log</strong>
+        <strong>{t("feedback.includeLogs")}</strong>
         <small>
-          Your PC's OS, CPU, graphics card, recording settings and recent log lines (they contain file paths, never your
-          password). Only your admin sees them.
+          {t("feedback.includeLogsHelp")}
           {#if info && info.length}
             <button type="button" class="link" onclick={() => (showInfo = !showInfo)}>
-              {showInfo ? "Hide" : "Show"} what's sent
+              {showInfo ? t("feedback.hideSent") : t("feedback.showSent")}
             </button>
           {/if}
         </small>
@@ -94,11 +92,11 @@
           <dt>{line.label}</dt>
           <dd>{line.value}</dd>
         {/each}
-        <dt>Log</dt>
+        <dt>{t("feedback.log")}</dt>
         <dd>
-          the last part of it
+          {t("feedback.logPart")}
           <button type="button" class="link" onclick={() => api.openLogsFolder().catch((e) => toast(errorMessage(e), "error"))}>
-            open the folder
+            {t("feedback.openFolder")}
           </button>
         </dd>
       </dl>
@@ -106,9 +104,9 @@
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
-    <button class="btn btn-ghost" type="button" onclick={onclose} disabled={sending}>Cancel</button>
+    <button class="btn btn-ghost" type="button" onclick={onclose} disabled={sending}>{t("common.cancel")}</button>
     <button class="btn btn-primary" type="submit" form="feedback-form" disabled={sending}>
-      {#if sending}<span class="spinner"></span> Sending…{:else}Send{/if}
+      {#if sending}<span class="spinner"></span> {t("feedback.sending")}{:else}{t("feedback.send")}{/if}
     </button>
   {/snippet}
 </Modal>

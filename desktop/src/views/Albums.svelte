@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
   import { api, errorCode, errorMessage, nameOf, type Album, type AlbumSummary, type FeedClip } from "../lib/api";
   import { neighbors } from "../lib/clipNav";
@@ -46,7 +47,7 @@
   let renaming = $state<string | null>(null);
   let deleting = $state(false);
 
-  const clipsLabel = (n: number) => (n === 1 ? "1 clip" : `${n} clips`);
+  const clipsLabel = (n: number) => t("common.clipCount", { count: n });
   const totalMs = $derived(open ? open.clips.reduce((sum, c) => sum + (c.kind === "screenshot" ? 0 : c.durationMs), 0) : 0);
 
   function failed(e: unknown, what: string) {
@@ -88,7 +89,7 @@
         open = null;
         return;
       }
-      failed(e, "Couldn't load the album");
+      failed(e, t("albums.loadFailed"));
     }
   }
 
@@ -98,7 +99,7 @@
       open = album.builtIn ? await api.userFavorites(username) : await api.getAlbum(album.id);
       now = Date.now();
     } catch (e) {
-      failed(e, "Couldn't open the album");
+      failed(e, t("albums.openFailed"));
     } finally {
       opening = null;
     }
@@ -120,7 +121,7 @@
       albums = [made, ...albums];
       await show(made);
     } catch (e) {
-      failed(e, "Couldn't make the album");
+      failed(e, t("albums.makeFailed"));
     } finally {
       creating = false;
     }
@@ -129,7 +130,7 @@
   async function copyLink(url: string) {
     try {
       await api.copyText(url);
-      toast("Album link copied!", "success");
+      toast(t("albums.linkCopied"), "success");
     } catch (e) {
       toast(errorMessage(e), "error");
     }
@@ -161,9 +162,9 @@
         open = await api.updateAlbum(album.id, { clipIds: ids });
       } catch (e) {
         if (errorCode(e) === "album_changed") {
-          toast("The album changed meanwhile, so here it is as it is now.", "info");
+          toast(t("albums.changedMeanwhile"), "info");
           await reopen(album.id);
-        } else failed(e, "Couldn't move the clip");
+        } else failed(e, t("albums.moveFailed"));
       }
     });
   }
@@ -179,9 +180,9 @@
           open.clipCount = open.clips.length;
         }
         if (playing?.id === clip.id) playing = null;
-        toast(`Removed “${clip.title}” from the album`);
+        toast(t("albums.removed", { title: clip.title }));
       } catch (e) {
-        failed(e, "Couldn't remove the clip");
+        failed(e, t("albums.removeFailed"));
       }
     });
   }
@@ -195,7 +196,7 @@
       open = await api.updateAlbum(album.id, { title });
       renaming = null;
     } catch (e) {
-      failed(e, "Couldn't rename the album");
+      failed(e, t("albums.renameFailed"));
     }
   }
 
@@ -207,9 +208,9 @@
       deleting = false;
       albums = albums.filter((a) => a.id !== album.id);
       open = null;
-      toast(`Deleted “${album.title}”. Its clips stay online.`);
+      toast(t("albums.deleted", { title: album.title }));
     } catch (e) {
-      failed(e, "Couldn't delete the album");
+      failed(e, t("albums.deleteFailed"));
     }
   }
 </script>
@@ -219,17 +220,17 @@
     <div class="page-top" use:stickyTop>
       <header class="page-head">
         <div>
-          <h1>Albums</h1>
-          <p class="subtitle">Clips, yours or your friends', under one link. Anyone with the link can watch.</p>
+          <h1>{t("nav.albums")}</h1>
+          <p class="subtitle">{t("albums.subtitle")}</p>
         </div>
         <div class="page-tools">
           <form class="new" onsubmit={create}>
-            <input class="input" bind:value={newTitle} maxlength="100" placeholder="Name a new album" aria-label="New album name" />
+            <input class="input" bind:value={newTitle} maxlength="100" placeholder={t("albums.newPlaceholder")} aria-label={t("albums.newAria")} />
             <button class="btn btn-primary" type="submit" disabled={!newTitle.trim() || creating}>
-              <Icon name="album" size={16} /> New album
+              <Icon name="album" size={16} /> {t("albums.new")}
             </button>
           </form>
-          <button class="btn" onclick={load} disabled={loading} aria-label="Refresh" title="Refresh">
+          <button class="btn" onclick={load} disabled={loading} aria-label={t("common.refresh")} title={t("common.refresh")}>
             <span class:spinning={loading}><Icon name="retry" size={16} /></span>
           </button>
         </div>
@@ -239,16 +240,16 @@
     {#if loadError && !loaded}
       <div class="empty">
         <div class="empty-icon error"><Icon name="alert" size={28} /></div>
-        <p>Couldn't load your albums: {loadError}</p>
-        <button class="btn" onclick={load}><Icon name="retry" size={16} /> Try again</button>
+        <p>{t("albums.listFailed", { reason: loadError })}</p>
+        <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
       </div>
     {:else if !loaded}
-      <p class="muted loading"><span class="spinner" aria-hidden="true"></span> Loading your albums…</p>
+      <p class="muted loading"><span class="spinner" aria-hidden="true"></span> {t("albums.loading")}</p>
     {:else if albums.length === 0 && !favorites}
       <div class="empty">
         <div class="empty-icon"><Icon name="album" size={28} /></div>
-        <h2>No albums yet</h2>
-        <p>Name one above, or select uploaded clips in My clips and press Add to album.</p>
+        <h2>{t("albums.none")}</h2>
+        <p>{t("albums.noneHelp")}</p>
       </div>
     {:else}
       <div class="album-grid">
@@ -264,8 +265,8 @@
               <span class="count">{clipsLabel(fav.clipCount)}</span>
               {#if opening === fav.id}<span class="cover-busy"><span class="spinner"></span></span>{/if}
             </span>
-            <span class="album-title"><Icon name="starFilled" size={14} /> Favorites</span>
-            <span class="album-meta">{fav.clipCount > 0 ? `Starred ${relativeDate(new Date(fav.updatedAt), now)}` : "Star clips to fill it"}</span>
+            <span class="album-title"><Icon name="starFilled" size={14} /> {t("library.place.favorites")}</span>
+            <span class="album-meta">{fav.clipCount > 0 ? t("albums.starred", { when: relativeDate(new Date(fav.updatedAt), now) }) : t("albums.starToFill")}</span>
           </button>
         {/if}
         {#each albums as album, i (album.id)}
@@ -280,7 +281,7 @@
               {#if opening === album.id}<span class="cover-busy"><span class="spinner"></span></span>{/if}
             </span>
             <span class="album-title" title={album.title}>{album.title}</span>
-            <span class="album-meta">Changed {relativeDate(new Date(album.updatedAt), now)}</span>
+            <span class="album-meta">{t("albums.changed", { when: relativeDate(new Date(album.updatedAt), now) })}</span>
           </button>
         {/each}
       </div>
@@ -288,26 +289,26 @@
   {:else}
     {@const album = open}
     <div class="detail-top">
-      <button class="btn btn-ghost back" onclick={close}><Icon name="back" size={16} /> Albums</button>
+      <button class="btn btn-ghost back" onclick={close}><Icon name="back" size={16} /> {t("nav.albums")}</button>
       <header class="detail-head">
         <div class="detail-text">
           <h1 title={album.title}>{album.title}</h1>
           <p class="detail-meta">
             <span>{clipsLabel(album.clips.length)}</span>
-            {#if totalMs > 0}<span>{formatDuration(totalMs)} in total</span>{/if}
+            {#if totalMs > 0}<span>{t("albums.total", { length: formatDuration(totalMs) })}</span>{/if}
             {#if album.builtIn}
-              <span>Made by Klipt from the clips you starred</span>
+              <span>{t("albums.builtIn")}</span>
             {:else}
-              <span>Changed {relativeDate(new Date(album.updatedAt), now)}</span>
+              <span>{t("albums.changed", { when: relativeDate(new Date(album.updatedAt), now) })}</span>
             {/if}
           </p>
         </div>
         <div class="detail-tools">
-          <button class="btn btn-primary" onclick={() => copyLink(album.shareUrl)}><Icon name="link" size={16} /> Copy link</button>
-          <button class="btn" onclick={() => openOnWebsite(album.shareUrl)}><Icon name="external" size={16} /> Open on website</button>
+          <button class="btn btn-primary" onclick={() => copyLink(album.shareUrl)}><Icon name="link" size={16} /> {t("common.copyLink")}</button>
+          <button class="btn" onclick={() => openOnWebsite(album.shareUrl)}><Icon name="external" size={16} /> {t("profile.openOnWebsite")}</button>
           {#if !album.builtIn}
-            <button class="btn btn-ghost" onclick={() => (renaming = album.title)}><Icon name="rename" size={16} /> Rename</button>
-            <button class="btn btn-ghost danger" onclick={() => (deleting = true)}><Icon name="trash" size={16} /> Delete</button>
+            <button class="btn btn-ghost" onclick={() => (renaming = album.title)}><Icon name="rename" size={16} /> {t("card.rename")}</button>
+            <button class="btn btn-ghost danger" onclick={() => (deleting = true)}><Icon name="trash" size={16} /> {t("common.delete")}</button>
           {/if}
         </div>
       </header>
@@ -316,11 +317,11 @@
     {#if album.clips.length === 0}
       <div class="empty">
         <div class="empty-icon"><Icon name="album" size={28} /></div>
-        <h2>This album is empty</h2>
+        <h2>{t("albums.empty")}</h2>
         {#if album.builtIn}
-          <p>Star clips in the Feed or on a profile and they show up here.</p>
+          <p>{t("albums.emptyFavorites")}</p>
         {:else}
-          <p>In My clips, select uploaded clips and press Add to album. Friends' clips can be added from their page on the website.</p>
+          <p>{t("albums.emptyHelp")}</p>
         {/if}
       </div>
     {:else}
@@ -328,10 +329,10 @@
         {#each album.clips as clip, i (clip.id)}
           <li class:busy={busy.has(clip.id)}>
             <span class="num">{i + 1}</span>
-            <button class="thumb" onclick={() => (playing = clip)} aria-label="Play {clip.title}">
+            <button class="thumb" onclick={() => (playing = clip)} aria-label={t("common.playTitle", { title: clip.title })}>
               <img src={clip.thumbnailUrl} alt="" loading="lazy" decoding="async" />
               <span class="play"><Icon name={clip.kind === "screenshot" ? "image" : "play"} size={18} /></span>
-              <span class="dur">{clip.kind === "screenshot" ? "Shot" : formatDuration(clip.durationMs)}</span>
+              <span class="dur">{clip.kind === "screenshot" ? t("albums.shot") : formatDuration(clip.durationMs)}</span>
             </button>
             <button class="text" onclick={() => (playing = clip)}>
               <span class="title" title={clip.title}>{clip.title}</span>
@@ -342,13 +343,13 @@
             </button>
             {#if !album.builtIn}
             <span class="tools">
-              <button class="btn btn-sm btn-ghost btn-icon" onclick={() => move(clip, -1)} disabled={i === 0 || busy.size > 0} aria-label="Move up" title="Move up">
+              <button class="btn btn-sm btn-ghost btn-icon" onclick={() => move(clip, -1)} disabled={i === 0 || busy.size > 0} aria-label={t("albums.moveUp")} title={t("albums.moveUp")}>
                 <span class="arrow up"><Icon name="back" size={15} /></span>
               </button>
-              <button class="btn btn-sm btn-ghost btn-icon" onclick={() => move(clip, 1)} disabled={i === album.clips.length - 1 || busy.size > 0} aria-label="Move down" title="Move down">
+              <button class="btn btn-sm btn-ghost btn-icon" onclick={() => move(clip, 1)} disabled={i === album.clips.length - 1 || busy.size > 0} aria-label={t("albums.moveDown")} title={t("albums.moveDown")}>
                 <span class="arrow down"><Icon name="back" size={15} /></span>
               </button>
-              <button class="btn btn-sm btn-ghost btn-icon danger" onclick={() => remove(clip)} disabled={busy.has(clip.id)} aria-label="Remove from the album" title="Remove from the album">
+              <button class="btn btn-sm btn-ghost btn-icon danger" onclick={() => remove(clip)} disabled={busy.has(clip.id)} aria-label={t("albums.removeFrom")} title={t("albums.removeFrom")}>
                 <Icon name="close" size={15} />
               </button>
             </span>
@@ -365,24 +366,24 @@
 {/if}
 
 {#if renaming !== null && open}
-  <Modal title="Rename album" onclose={() => (renaming = null)}>
+  <Modal title={t("albums.renameTitle")} onclose={() => (renaming = null)}>
     <form id="rename-album" onsubmit={rename}>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input wide" bind:value={renaming} maxlength="100" aria-label="Album name" autofocus />
+      <input class="input wide" bind:value={renaming} maxlength="100" aria-label={t("albums.nameAria")} autofocus />
     </form>
     {#snippet footer()}
-      <button class="btn" onclick={() => (renaming = null)}>Cancel</button>
-      <button class="btn btn-primary" type="submit" form="rename-album" disabled={!renaming?.trim()}>Rename</button>
+      <button class="btn" onclick={() => (renaming = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" type="submit" form="rename-album" disabled={!renaming?.trim()}>{t("card.rename")}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if deleting && open}
-  <Modal title="Delete “{open.title}”?" onclose={() => (deleting = false)}>
-    <p>The album's link stops working. Its clips stay online and in My clips.</p>
+  <Modal title={t("albums.deleteTitle", { title: open.title })} onclose={() => (deleting = false)}>
+    <p>{t("albums.deleteBody")}</p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (deleting = false)}>Cancel</button>
-      <button class="btn btn-danger" onclick={confirmDelete}>Delete album</button>
+      <button class="btn" onclick={() => (deleting = false)}>{t("common.cancel")}</button>
+      <button class="btn btn-danger" onclick={confirmDelete}>{t("albums.deleteButton")}</button>
     {/snippet}
   </Modal>
 {/if}

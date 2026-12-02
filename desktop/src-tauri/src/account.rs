@@ -18,15 +18,16 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 pub const REPORT_LOG_BYTES: u64 = 1_500_000;
 
 /// Friendly words for the server's refusals on these calls.
-fn refusal(code: &str) -> Option<&'static str> {
+fn refusal(code: &str) -> Option<String> {
+    use crate::i18n::t;
     Some(match code {
-        "wrong_password" => "That isn't your current password.",
-        "weak_password" => "The new password needs at least 8 characters.",
-        "invalid_display_name" => "Names are up to 32 characters.",
-        "not_unlocked" => "Earn the achievement that unlocks it first.",
-        "not_an_image" => "Klipt can't read that file as a picture.",
-        "unsupported_media_type" => "Use a JPEG, PNG or WebP picture.",
-        "rate_limited" => "Too many tries. Wait a minute and try again.",
+        "wrong_password" => t("refusal.wrongCurrentPassword"),
+        "weak_password" => t("refusal.weakNewPassword"),
+        "invalid_display_name" => t("refusal.invalidDisplayName"),
+        "not_unlocked" => t("refusal.notUnlocked"),
+        "not_an_image" => t("refusal.notAnImage"),
+        "unsupported_media_type" => t("refusal.unsupportedImage"),
+        "rate_limited" => t("refusal.rateLimited"),
         _ => return None,
     })
 }
@@ -253,7 +254,7 @@ fn picture_data_url(path: &std::path::Path) -> Result<String> {
     };
     let len = std::fs::metadata(path)?.len();
     if len == 0 || len > MAX_PICTURE_BYTES as u64 {
-        return Err(AppError::Refused("Pictures can be up to 10 MB.".into()));
+        return Err(AppError::Refused(crate::i18n::t("refusal.pictureTooBig")));
     }
     let bytes = std::fs::read(path)?;
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
@@ -285,7 +286,7 @@ pub async fn send_feedback(app: AppHandle, kind: String, message: String, includ
     }
     let message = message.trim().to_string();
     if message.is_empty() || message.chars().count() > 10_000 {
-        return Err(AppError::Refused("Write a few words, up to 10,000 characters.".into()));
+        return Err(AppError::Refused(crate::i18n::t("refusal.reportLength")));
     }
     let (auth, client) = saved(&app)?;
     crate::elog!("klipt: sending a {} report", if kind == "bug" { "problem" } else { "idea" });
@@ -310,7 +311,7 @@ pub async fn send_feedback(app: AppHandle, kind: String, message: String, includ
     match client.post_json(&auth.token, "/api/feedback", &body).await {
         Ok(_) => Ok(()),
         Err(ApiError::Server { status: 404, .. }) => {
-            Err(AppError::Refused("Your server is too old for reports. Ask your admin to update it.".into()))
+            Err(AppError::Refused(crate::i18n::t("refusal.serverTooOldReports")))
         }
         Err(e) => {
             let e = api_error(e);

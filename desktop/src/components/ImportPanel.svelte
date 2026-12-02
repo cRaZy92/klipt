@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { dismissImportSummary, importing, stopImport } from "../lib/imports.svelte";
   import { elapsedText, etaText } from "../lib/importSummary";
   import Icon from "./Icon.svelte";
@@ -13,7 +14,8 @@
     if (importing.phase !== "running") stopping = false;
   });
 
-  const ACTION: Record<string, string> = { importing: "Importing", copying: "Copying", remuxing: "Copying", converting: "Converting" };
+  const ACTION = (a: string) =>
+    a === "copying" || a === "remuxing" ? t("importPanel.copying") : a === "converting" ? t("importPanel.converting") : t("importPanel.importing");
 
   function stop() {
     stopping = true;
@@ -22,24 +24,24 @@
 </script>
 
 {#if importing.phase === "running"}
-  <section class="import-panel" role="status" aria-label="Import progress">
+  <section class="import-panel" role="status" aria-label={t("importPanel.aria")}>
     <div class="top">
       <div class="title">
-        <strong>Importing clips</strong>
+        <strong>{t("importPanel.title")}</strong>
         {#if p}
           <span class="pct">{Math.round(p.fraction * 100)}%</span>
         {/if}
       </div>
       <div class="times">
         {#if p}
-          <span title="Time left, from the speed so far">{p.done >= p.total ? "Finishing…" : `${etaText(p.etaSecs)} left`}</span>
-          <span class="muted">· {elapsedText(p.elapsedSecs)} elapsed</span>
+          <span title={t("importPanel.etaTitle")}>{p.done >= p.total ? t("importPanel.finishing") : t("importPanel.left", { eta: etaText(p.etaSecs) })}</span>
+          <span class="muted">· {t("importPanel.elapsed", { time: elapsedText(p.elapsedSecs) })}</span>
         {:else}
-          <span class="muted">Starting…</span>
+          <span class="muted">{t("upload.status.starting")}</span>
         {/if}
       </div>
       <button class="btn btn-sm btn-ghost" onclick={stop} disabled={stopping}>
-        {stopping ? "Stopping…" : "Stop"}
+        {stopping ? t("common.stopping") : t("importDialog.stop")}
       </button>
     </div>
 
@@ -47,17 +49,17 @@
 
     {#if p}
       <div class="stats">
-        <span><b>{p.done}</b> of {p.total} files</span>
-        <span><b>{p.imported}</b> imported</span>
-        {#if p.converted > 0}<span><b>{p.converted}</b> converted</span>{/if}
-        {#if p.alreadyThere > 0}<span><b>{p.alreadyThere}</b> already there</span>{/if}
-        {#if p.skipped > 0}<span class="warn"><b>{p.skipped}</b> skipped</span>{/if}
+        <span><b>{p.done}</b> {t("importPanel.ofFiles", { total: p.total })}</span>
+        <span><b>{p.imported}</b> {t("importPanel.imported")}</span>
+        {#if p.converted > 0}<span><b>{p.converted}</b> {t("importPanel.converted")}</span>{/if}
+        {#if p.alreadyThere > 0}<span><b>{p.alreadyThere}</b> {t("importPanel.alreadyThere")}</span>{/if}
+        {#if p.skipped > 0}<span class="warn"><b>{p.skipped}</b> {t("importDialog.skipped")}</span>{/if}
       </div>
 
       {#if p.current}
         <div class="current">
           <div class="current-line">
-            <span class="action">{ACTION[p.action ?? "importing"]}</span>
+            <span class="action">{ACTION(p.action ?? "importing")}</span>
             <span class="file" title={p.current}>{p.current}</span>
             {#if p.fileFraction !== null}<span class="file-pct">{Math.round(p.fileFraction * 100)}%</span>{/if}
           </div>
@@ -66,7 +68,7 @@
           {/if}
           {#if p.action === "converting"}
             <div class="muted detail">
-              {p.speed !== null ? `${p.speed.toFixed(1)}× real time` : "Measuring speed…"}{p.encoder ? ` · on your ${p.encoder}` : ""}
+              {p.speed !== null ? t("importPanel.speed", { speed: p.speed.toFixed(1) }) : t("importPanel.measuringSpeed")}{p.encoder ? ` · ${t("importPanel.onYour", { encoder: p.encoder })}` : ""}
             </div>
           {/if}
         </div>
@@ -78,7 +80,7 @@
     <details>
       <summary>
         <Icon name="alert" size={15} />
-        {importing.summary.skipped.length === 1 ? "1 file wasn't imported" : `${importing.summary.skipped.length} files weren't imported`}
+        {t("importPanel.notImported", { count: importing.summary.skipped.length })}
       </summary>
       <ul>
         {#each importing.summary.skipped as s (s.file)}
@@ -86,7 +88,7 @@
         {/each}
       </ul>
     </details>
-    <button class="btn btn-sm btn-ghost btn-icon" onclick={dismissImportSummary} aria-label="Dismiss"><Icon name="close" size={15} /></button>
+    <button class="btn btn-sm btn-ghost btn-icon" onclick={dismissImportSummary} aria-label={t("admin.dismiss")}><Icon name="close" size={15} /></button>
   </section>
 {/if}
 

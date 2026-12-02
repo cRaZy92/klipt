@@ -49,14 +49,14 @@ pub fn take_in_background(app: &AppHandle) {
                     crate::sound::play_saved();
                 }
                 if notification {
-                    crate::feedback::notify(&app, "Screenshot saved", view.clip.game_name.as_deref());
+                    crate::feedback::notify(&app, &crate::i18n::t("notify.screenshotSaved"), view.clip.game_name.as_deref());
                 }
                 let _ = app.emit(crate::recorder::events::CLIP_SAVED, view);
                 crate::activity::changed(&app);
             }
             Err(e) => {
                 crate::elog!("klipt: screenshot failed: {e}");
-                crate::feedback::notify(&app, "Screenshot not saved", Some(&e.user_message()));
+                crate::feedback::notify(&app, &crate::i18n::t("notify.screenshotNotSaved"), Some(&e.user_message()));
             }
         }
     });

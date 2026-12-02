@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { api, errorMessage, type Account } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import Icon from "../components/Icon.svelte";
@@ -51,15 +52,15 @@
     e.preventDefault();
     if (!server) return;
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username.trim())) {
-      error = "Usernames are 3–24 letters, numbers or underscores.";
+      error = t("login.badUsername");
       return;
     }
     if (password.length < 8) {
-      error = "Passwords need at least 8 characters.";
+      error = t("login.shortPassword");
       return;
     }
     if (password !== again) {
-      error = "The two passwords aren't the same.";
+      error = t("login.passwordMismatch");
       return;
     }
     busy = true;
@@ -67,7 +68,7 @@
     try {
       const result = await api.signUp(server, username, password, invite);
       password = again = "";
-      if (result.inviteFailed) toast("That invite link was already used or expired. Your account is ready anyway.", "info");
+      if (result.inviteFailed) toast(t("login.inviteFailed"), "info");
       made = { account: result.account, codes: result.recoveryCodes };
     } catch (err) {
       error = errorMessage(err);
@@ -80,15 +81,15 @@
     e.preventDefault();
     if (!server) return;
     if (!username.trim() || !code.trim()) {
-      error = "Enter your username and one of your recovery codes.";
+      error = t("login.needCode");
       return;
     }
     if (password.length < 8) {
-      error = "Passwords need at least 8 characters.";
+      error = t("login.shortPassword");
       return;
     }
     if (password !== again) {
-      error = "The two passwords aren't the same.";
+      error = t("login.passwordMismatch");
       return;
     }
     busy = true;
@@ -99,12 +100,12 @@
       if (result.codesLeft <= 2) {
         toast(
           result.codesLeft === 0
-            ? "That was your last recovery code. Make new ones in Settings → Account."
-            : `Only ${result.codesLeft} recovery codes left. Make new ones in Settings → Account.`,
+            ? t("login.lastCode")
+            : t("login.codesLeft", { count: result.codesLeft }),
           "info",
         );
       } else {
-        toast("New password set. You're signed out everywhere else.", "success");
+        toast(t("login.passwordSet"), "success");
       }
       onlogin(result.account);
     } catch (err) {
@@ -118,7 +119,7 @@
     e.preventDefault();
     if (!server) return;
     if (!username.trim() || !password) {
-      error = "Enter your username and password.";
+      error = t("login.needBoth");
       return;
     }
     busy = true;
@@ -143,19 +144,19 @@
         <div class="logo"><Icon name="logo" size={34} /></div>
         <span class="wordmark">Klipt</span>
       </div>
-      <h1>Your best moments, one key away.</h1>
+      <h1>{t("login.hero")}</h1>
       <ul class="features">
         <li>
           <span class="f-icon rec"><span class="rec-dot"></span></span>
-          <div><strong>Always ready</strong><small>Klipt records in the background. Press the hotkey to keep what just happened.</small></div>
+          <div><strong>{t("login.feature1")}</strong><small>{t("login.feature1Text")}</small></div>
         </li>
         <li>
           <span class="f-icon"><Icon name="scissors" size={18} /></span>
-          <div><strong>Trim in seconds</strong><small>Cut it down and balance game sound and your mic.</small></div>
+          <div><strong>{t("login.feature2")}</strong><small>{t("login.feature2Text")}</small></div>
         </li>
         <li>
           <span class="f-icon"><Icon name="users" size={18} /></span>
-          <div><strong>Share with friends</strong><small>Clips show up in your friends' feed and play right in Discord.</small></div>
+          <div><strong>{t("login.feature3")}</strong><small>{t("login.feature3Text")}</small></div>
         </li>
       </ul>
     </div>
@@ -165,15 +166,15 @@
     <div class="form-card">
       <div class="head">
         {#if mode === "signup"}
-          <h2>Join Klipt</h2>
-          <p class="muted">Already have an account? <button class="link-button" type="button" onclick={() => switchTo("login")}>Log in</button></p>
+          <h2>{t("login.join")}</h2>
+          <p class="muted">{t("login.haveAccount")} <button class="link-button" type="button" onclick={() => switchTo("login")}>{t("login.logIn")}</button></p>
         {:else if mode === "forgot"}
-          <h2>Forgot your password?</h2>
-          <p class="muted">Use one of the recovery codes you got when you signed up. Each code works once.</p>
+          <h2>{t("login.forgot")}</h2>
+          <p class="muted">{t("login.forgotIntro")}</p>
         {:else}
-          <h2>Log in</h2>
+          <h2>{t("login.logIn")}</h2>
           <p class="muted">
-            No account yet? <button class="link-button" type="button" onclick={() => switchTo("signup")} disabled={!server}>Create one</button>
+            {t("login.noAccount")} <button class="link-button" type="button" onclick={() => switchTo("signup")} disabled={!server}>{t("login.createOne")}</button>
           </p>
         {/if}
       </div>
@@ -185,72 +186,72 @@
       {#if mode === "signup"}
       <form onsubmit={signUp}>
         <label class="field">
-          <span>Username</span>
+          <span>{t("settings.account.username")}</span>
           <!-- svelte-ignore a11y_autofocus -->
           <input class="input" bind:value={username} autocomplete="username" spellcheck="false" maxlength="24" autofocus />
-          <small class="muted">3–24 letters, numbers or underscores. Friends find you by it.</small>
+          <small class="muted">{t("login.usernameHelp")}</small>
         </label>
         <label class="field">
-          <span>Password</span>
+          <span>{t("settings.password.title")}</span>
           <input class="input" type="password" bind:value={password} autocomplete="new-password" />
         </label>
         <label class="field">
-          <span>Password again</span>
+          <span>{t("login.passwordAgain")}</span>
           <input class="input" type="password" bind:value={again} autocomplete="new-password" />
         </label>
         <label class="field">
-          <span>Invite link <span class="muted">(optional)</span></span>
+          <span>{t("friends.inviteAria")} <span class="muted">({t("login.optional")})</span></span>
           <input class="input" bind:value={invite} spellcheck="false" placeholder="https://…/r/…" />
-          <small class="muted">From a friend: you'll be friends as soon as your account is made.</small>
+          <small class="muted">{t("login.inviteHelp")}</small>
         </label>
         {#if error}<p class="form-error" role="alert">{error}</p>{/if}
         <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
-          {#if busy}<span class="spinner"></span> Making your account…{:else}Create account{/if}
+          {#if busy}<span class="spinner"></span> {t("login.making")}{:else}{t("login.create")}{/if}
         </button>
       </form>
       {:else if mode === "forgot"}
       <form onsubmit={recover}>
         <label class="field">
-          <span>Username</span>
+          <span>{t("settings.account.username")}</span>
           <!-- svelte-ignore a11y_autofocus -->
           <input class="input" bind:value={username} autocomplete="username" spellcheck="false" autofocus />
         </label>
         <label class="field">
-          <span>Recovery code</span>
+          <span>{t("login.recoveryCode")}</span>
           <input class="input" bind:value={code} spellcheck="false" placeholder="abcde-fghjk" autocomplete="one-time-code" />
         </label>
         <label class="field">
-          <span>New password</span>
+          <span>{t("settings.password.new")}</span>
           <input class="input" type="password" bind:value={password} autocomplete="new-password" />
         </label>
         <label class="field">
-          <span>New password again</span>
+          <span>{t("settings.password.again")}</span>
           <input class="input" type="password" bind:value={again} autocomplete="new-password" />
         </label>
         {#if error}<p class="form-error" role="alert">{error}</p>{/if}
         <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
-          {#if busy}<span class="spinner"></span> Setting it…{:else}Set password and log in{/if}
+          {#if busy}<span class="spinner"></span> {t("login.setting")}{:else}{t("login.setAndLogIn")}{/if}
         </button>
         <p class="muted small">
-          No codes left? Ask your admin for a password link. · <button class="link-button" type="button" onclick={() => switchTo("login")}>Back to log in</button>
+          {t("login.noCodes")} · <button class="link-button" type="button" onclick={() => switchTo("login")}>{t("login.backToLogIn")}</button>
         </p>
       </form>
       {:else}
       <form onsubmit={logIn}>
         <label class="field">
-          <span>Username</span>
+          <span>{t("settings.account.username")}</span>
           <!-- svelte-ignore a11y_autofocus -->
           <input class="input" bind:value={username} autocomplete="username" spellcheck="false" autofocus />
         </label>
         <label class="field">
-          <span>Password</span>
+          <span>{t("settings.password.title")}</span>
           <input class="input" type="password" bind:value={password} autocomplete="current-password" />
         </label>
         {#if error}<p class="form-error" role="alert">{error}</p>{/if}
         <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
-          {#if busy}<span class="spinner"></span> Logging in…{:else}Log in{/if}
+          {#if busy}<span class="spinner"></span> {t("login.loggingIn")}{:else}{t("login.logIn")}{/if}
         </button>
-        <p class="muted small"><button class="link-button" type="button" onclick={() => switchTo("forgot")}>Forgot your password?</button></p>
+        <p class="muted small"><button class="link-button" type="button" onclick={() => switchTo("forgot")}>{t("login.forgot")}</button></p>
       </form>
       {/if}
     </div>

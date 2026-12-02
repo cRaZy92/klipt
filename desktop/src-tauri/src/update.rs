@@ -259,11 +259,11 @@ pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
     {
         let Some(commit) = option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty()) else {
             let reason = if cfg!(debug_assertions) {
-                "Development builds don't check for updates."
+                crate::i18n::t("update.devBuild")
             } else {
-                "This build wasn't installed from the Klipt package, so it can't tell which version it is."
+                crate::i18n::t("update.notPackaged")
             };
-            return Ok(CheckResult::Unsupported { reason: reason.into() });
+            return Ok(CheckResult::Unsupported { reason });
         };
         return match newer_release(REPO_API, commit).await {
             Ok(Some(version)) => {
@@ -278,7 +278,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
     #[allow(unreachable_code)]
     {
         let _ = app;
-        Ok(CheckResult::Unsupported { reason: "Updates aren't available on this system.".into() })
+        Ok(CheckResult::Unsupported { reason: crate::i18n::t("update.unsupported") })
     }
 }
 

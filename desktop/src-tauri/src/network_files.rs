@@ -41,15 +41,16 @@ pub fn reencode(address: &str) -> String {
     out
 }
 
-const MOUNT_FIRST: &str =
-    "Klipt can't open files from a network share directly. Mount the share as a folder first, then drop the files from there.";
+fn mount_first() -> String {
+    crate::i18n::t("refusal.mountFirst")
+}
 
 /// Turns a network address into a local path through kio-fuse.
 #[cfg(target_os = "linux")]
 pub async fn local_path(address: &str) -> Result<PathBuf> {
     let failed = |e: ashpd::zbus::Error| {
         crate::elog!("klipt: kio-fuse couldn't mount {address}: {e}");
-        AppError::Refused(MOUNT_FIRST.into())
+        AppError::Refused(mount_first())
     };
     let connection = ashpd::zbus::Connection::session().await.map_err(failed)?;
     let reply = connection
@@ -68,7 +69,7 @@ pub async fn local_path(address: &str) -> Result<PathBuf> {
 
 #[cfg(not(target_os = "linux"))]
 pub async fn local_path(_address: &str) -> Result<PathBuf> {
-    Err(AppError::Refused(MOUNT_FIRST.into()))
+    Err(AppError::Refused(mount_first()))
 }
 
 #[cfg(test)]

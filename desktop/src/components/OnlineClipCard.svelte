@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import GameIcon from "./GameIcon.svelte";
   import type { MyUpload, Visibility } from "../lib/api";
   import { VISIBILITY } from "../lib/visibility";
@@ -94,8 +95,8 @@
         class="select"
         role="checkbox"
         aria-checked={selected}
-        aria-label="Select {upload.title}"
-        title={selected ? "Selected" : "Select (or Ctrl+click the picture)"}
+        aria-label={t("card.selectAria", { title: upload.title })}
+        title={selected ? t("card.selected") : t("card.selectTitle")}
         onclick={onselect}
       >
         <Icon name="check" size={14} />
@@ -106,9 +107,9 @@
     {:else}
       <div class="placeholder"><Icon name="film" size={30} /></div>
     {/if}
-    <button class="open" onclick={open} aria-label="Play {upload.title}">
+    <button class="open" onclick={open} aria-label={t("common.playTitle", { title: upload.title })}>
       <span class="open-pill">
-        {#if selecting}<Icon name="check" size={15} /> {selected ? "Unselect" : "Select"}{:else}<Icon name="play" size={15} /> Play{/if}
+        {#if selecting}<Icon name="check" size={15} /> {selected ? t("card.unselect") : t("card.select")}{:else}<Icon name="play" size={15} /> {t("player.play")}{/if}
       </span>
     </button>
     <span class="badge badge-icon badge-online" role="img" aria-label={WHERE.online.title} title={WHERE.online.title}>
@@ -121,12 +122,12 @@
           e.stopPropagation();
           onvisibility("friends");
         }}
-        title="Only people with the link can see it. Click to show it to your friends"
+        title={t("card.linkOnlyTitle")}
       >
-        Link only
+        {t("visibility.link")}
       </button>
     {:else if upload.visibility === "public"}
-      <span class="link-only public" title="Public: anyone can find it on your profile"><Icon name="globe" size={12} /> Public</span>
+      <span class="link-only public" title={t("card.publicTitle")}><Icon name="globe" size={12} /> {t("visibility.public")}</span>
     {/if}
     <ProcessingPill state={upload.processing} />
     {#if onfavorite}
@@ -135,16 +136,16 @@
         class:on={upload.favorite}
         onclick={onfavorite}
         aria-pressed={!!upload.favorite}
-        aria-label={upload.favorite ? "Remove from favorites" : "Add to favorites"}
-        title={upload.favorite ? "In your favorites" : "Add to favorites"}
+        aria-label={upload.favorite ? t("common.unfavorite") : t("common.favorite")}
+        title={upload.favorite ? t("common.inFavorites") : t("common.favorite")}
       >
         <Icon name={upload.favorite ? "starFilled" : "star"} size={16} />
       </button>
     {/if}
-    <span class="duration">{upload.kind === "screenshot" ? "Screenshot" : formatDuration(upload.durationMs)}</span>
+    <span class="duration">{upload.kind === "screenshot" ? t("card.screenshot") : formatDuration(upload.durationMs)}</span>
     {#if downloading}
       <div class="overlay">
-        <span class="status">Downloading…</span>
+        <span class="status">{t("card.downloading")}</span>
         <div class="progress indeterminate"><div></div></div>
       </div>
     {/if}
@@ -154,7 +155,7 @@
     <h3 title={upload.title}>{upload.title}</h3>
     <p class="meta">
       {#if upload.gameName}<GameIcon name={upload.gameName} steamAppId={upload.steamAppId} size="1rem"><span class="game-dot" style:--hue={hueOf(upload.gameName)}></span></GameIcon>{/if}
-      <span class="game" class:unknown={!upload.gameName}>{upload.gameName ?? "Unknown game"}</span>
+      <span class="game" class:unknown={!upload.gameName}>{upload.gameName ?? t("common.unknownGame")}</span>
       <span aria-hidden="true">·</span>
       <span class="when" title={clipWhenTitle(upload)}>{clipWhen(upload, now)}</span>
       {#if upload.views > 0}
@@ -166,25 +167,25 @@
 
   <div class="actions">
     {#if upload.shareReady === false}
-      <button class="btn btn-sm grow" disabled title="The link works in a few minutes, once its Discord preview is made">
-        <Icon name="link" size={15} /> Preparing link…
+      <button class="btn btn-sm grow" disabled title={t("player.preparingLinkTitle")}>
+        <Icon name="link" size={15} /> {t("upload.status.preparing")}
       </button>
     {:else}
-      <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> Copy link</button>
+      <button class="btn btn-sm grow" onclick={oncopy}><Icon name="link" size={15} /> {t("common.copyLink")}</button>
     {/if}
     <button
       class="btn btn-sm btn-ghost btn-icon"
       onclick={ondownload}
       disabled={downloading}
-      aria-label="Download to this PC"
-      title="Download to this PC (to trim it or keep a copy)"
+      aria-label={t("card.download")}
+      title={t("card.downloadTitle")}
     >
       <Icon name="download" size={16} />
     </button>
     <div class="menu-wrap" bind:this={menuWrap}>
       <button
         class="btn btn-sm btn-ghost btn-icon"
-        aria-label="More actions"
+        aria-label={t("common.moreActions")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onclick={() => (menuOpen = !menuOpen)}
@@ -193,13 +194,13 @@
       </button>
       {#if menuOpen}
         <div class="menu" role="menu" use:menu={{ close: () => (menuOpen = false) }}>
-          <button role="menuitem" onclick={() => pick(onopenweb)}><Icon name="external" size={16} /> Open on website</button>
-          <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> Rename</button>
+          <button role="menuitem" onclick={() => pick(onopenweb)}><Icon name="external" size={16} /> {t("profile.openOnWebsite")}</button>
+          <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> {t("card.rename")}</button>
           {#if onalbum}
-            <button role="menuitem" onclick={() => pick(onalbum)}><Icon name="album" size={16} /> Add to album</button>
+            <button role="menuitem" onclick={() => pick(onalbum)}><Icon name="album" size={16} /> {t("card.addToAlbum")}</button>
           {/if}
           {#if onthumbnail}
-            <button role="menuitem" onclick={() => pick(onthumbnail)}><Icon name="image" size={16} /> Change thumbnail…</button>
+            <button role="menuitem" onclick={() => pick(onthumbnail)}><Icon name="image" size={16} /> {t("card.changeThumbnail")}</button>
           {/if}
           <hr />
           {#each VISIBILITY as v (v.value)}
@@ -210,11 +211,11 @@
           {/each}
           <hr />
           <button role="menuitem" onclick={() => pick(ondownload)} disabled={downloading}>
-            <Icon name="download" size={16} /> Download to this PC
+            <Icon name="download" size={16} /> {t("card.download")}
           </button>
           <hr />
           <button role="menuitem" class="danger" onclick={() => pick(ondelete)} disabled={downloading}>
-            <Icon name="trash" size={16} /> Delete from server
+            <Icon name="trash" size={16} /> {t("card.deleteFromServer")}
           </button>
         </div>
       {/if}

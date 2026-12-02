@@ -2,6 +2,7 @@
 // time, never overlapping on one track. The export (src-tauri/src/export.rs, `track_volume`) turns
 // each track down by the same amounts at the same moments, with the same short fades.
 
+import { t } from "./i18n.svelte";
 import type { AudioRange } from "./api";
 import { moveRange, resizeRange, roomAt } from "./ranges";
 import type { TrimRange } from "./trim";
@@ -117,7 +118,7 @@ export function setPartLevel(parts: AudioRange[], i: number, level: number): Aud
 
 /** How a part's level reads on its block. */
 export function levelLabel(level: number): string {
-  return level <= 0 ? "Muted" : `${Math.round(level * 100)}%`;
+  return level <= 0 ? t("lanes.muted") : `${Math.round(level * 100)}%`;
 }
 
 export function sameParts(a: AudioRange[], b: AudioRange[]): boolean {

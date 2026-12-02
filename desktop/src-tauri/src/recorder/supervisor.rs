@@ -224,24 +224,20 @@ pub struct Supervisor {
 }
 
 pub fn friendly_message(code: &str) -> String {
+    use crate::i18n::t;
     match code {
-        "recorder_crashed" => {
-            "The recorder stopped unexpectedly and couldn't be restarted. Check your recording settings or restart Klipt."
-        }
-        "save_failed" => "Klipt couldn't save that clip.",
-        "not_recording" => "Klipt isn't recording right now.",
-        "no_encoder" => "Klipt couldn't find a video encoder it can use on this PC.",
-        "no_display" => "Klipt can't capture the selected display. Pick another one in Settings.",
-        "recording_stopped" => "Recording stopped — restarting…",
-        "recording_paused" => "Recording is paused. Resume it from the tray icon to save clips.",
-        "full_recording_lost" => {
-            "The recording stopped unexpectedly. What was recorded so far may be in the Recordings folder."
-        }
-        "full_recording_failed" => "Klipt couldn't start the recording.",
-        "disk_full_stopped" => "Recording stopped: the disk is almost full",
-        _ => "Something went wrong with recording.",
+        "recorder_crashed" => t("recorder.crashed"),
+        "save_failed" => t("recorder.saveFailed"),
+        "not_recording" => t("error.notRecording"),
+        "no_encoder" => t("recorder.noEncoder"),
+        "no_display" => t("recorder.noDisplay"),
+        "recording_stopped" => t("recorder.restarting"),
+        "recording_paused" => t("recorder.paused"),
+        "full_recording_lost" => t("recorder.fullRecordingLost"),
+        "full_recording_failed" => t("recorder.fullRecordingFailed"),
+        "disk_full_stopped" => t("recorder.diskFullStopped"),
+        _ => t("recorder.unknown"),
     }
-    .into()
 }
 
 impl Supervisor {
@@ -551,7 +547,7 @@ impl Supervisor {
                 crate::elog!("klipt: the disk is almost full ({left} left) during a recording");
                 self.emit(SupervisorEvent::Error {
                     code: "disk_low".into(),
-                    message: format!("Disk almost full: {left} left. The recording stops at 1 GB."),
+                    message: crate::i18n::tf("recorder.diskLow", &[("left", &left)]),
                 });
             }
             DiskAction::Stop => {

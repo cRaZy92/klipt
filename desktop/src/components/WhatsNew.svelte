@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale, t, tOr } from "../lib/i18n.svelte";
   import type { ChangelogEntry } from "../lib/changelog";
   import Modal from "./Modal.svelte";
 
@@ -8,11 +9,11 @@
 
   function day(date: string | null): string {
     if (!date) return "";
-    return new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    return new Date(`${date}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
   }
 </script>
 
-<Modal title={title ?? (entries.length === 1 ? `What's new in Klipt ${entries[0]!.version}` : "What's new in Klipt")} {onclose} width="32rem">
+<Modal title={title ?? (entries.length === 1 ? t("whatsNew.inVersion", { version: entries[0]!.version }) : t("whatsNew.inKlipt"))} {onclose} width="32rem">
   <div class="notes">
     {#each entries as entry (entry.version)}
       <section>
@@ -20,7 +21,7 @@
           <h3>{entry.version} <span class="muted">{day(entry.date)}</span></h3>
         {/if}
         {#each entry.groups as group (group.title)}
-          {#if group.title}<h4>{group.title}</h4>{/if}
+          {#if group.title}<h4>{tOr(`whatsNew.group.${group.title.toLowerCase()}`, group.title)}</h4>{/if}
           <ul>
             {#each group.items as item (item)}
               <li>{item}</li>
@@ -31,7 +32,7 @@
     {/each}
   </div>
   {#snippet footer()}
-    <button class="btn btn-primary" onclick={onclose}>Got it</button>
+    <button class="btn btn-primary" onclick={onclose}>{t("whatsNew.gotIt")}</button>
   {/snippet}
 </Modal>
 

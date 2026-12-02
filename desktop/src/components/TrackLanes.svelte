@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import type { Snippet } from "svelte";
   import type { Piece } from "../lib/cuts";
   import { blockLayout, laneShading, rulerTicks } from "../lib/lanes";
@@ -183,7 +184,7 @@
     ["auto", "auto", ...Array(extraRows).fill("auto"), ...tracks.map(() => "auto"), ...(zoomed ? ["auto"] : [])].join(" "),
   );
 
-  const level = (v: number) => (v === 0 ? "Off" : `${v}%`);
+  const level = (v: number) => (v === 0 ? t("common.off") : `${v}%`);
 
   /** The lane being dragged on (its pointer is captured). */
   let scrubbing: EventTarget | null = null;
@@ -663,10 +664,10 @@
 
 <div class="lanes" class:locked class:zoomed style:grid-template-rows={rows} use:wheel>
   <div class="label ruler-label">
-    <div class="timeline-zoom" title="Zoom the timeline (Ctrl+scroll, + and −)">
+    <div class="timeline-zoom" title={t("lanes.zoomTimeline")}>
       <button
         class="zoom-step"
-        aria-label="Zoom the timeline out"
+        aria-label={t("lanes.zoomOut")}
         disabled={!canZoom || scale <= 1}
         onclick={() => zoomScale(scale / 2)}
       >
@@ -681,13 +682,13 @@
         value={Math.round(scaleToSlider(scale, duration) * 1000)}
         disabled={!canZoom}
         style:--fill="{scaleToSlider(scale, duration) * 100}%"
-        aria-label="Timeline zoom"
+        aria-label={t("lanes.timelineZoom")}
         aria-valuetext="{scale < 10 ? scale.toFixed(1) : Math.round(scale)}×"
         oninput={(e) => zoomScale(sliderToScale(Number(e.currentTarget.value) / 1000, duration))}
       />
       <button
         class="zoom-step"
-        aria-label="Zoom the timeline in"
+        aria-label={t("lanes.zoomIn")}
         disabled={!canZoom || scale >= maxScale(duration)}
         onclick={() => zoomScale(scale * 2)}
       >
@@ -697,30 +698,30 @@
   </div>
   <div class="ruler" aria-hidden="true">
     <div class="area" bind:this={rulerArea} bind:clientWidth={laneWidth}>
-      {#each ticks as t (t.ms)}
-        <span style:left="{t.pct}%">{t.label}</span>
+      {#each ticks as tk (tk.ms)}
+        <span style:left="{tk.pct}%">{tk.label}</span>
       {/each}
     </div>
   </div>
 
   <div class="label video-label">
-    <span class="name">Video</span>
+    <span class="name">{t("lanes.video")}</span>
     <button
       class="btn btn-sm blur"
       class:on={blur}
       aria-pressed={blur}
       disabled={locked}
-      title="For clips where only the sound matters: uploads and exports blur the whole picture (to blur just a part, use Blur under the player or B)"
+      title={t("lanes.blurAllTitle")}
       onclick={() => onblur(!blur)}
     >
-      <Icon name="eye" size={14} /> Blur
+      <Icon name="eye" size={14} /> {t("editor.blur")}
     </button>
   </div>
   <div class="lane video">{@render video()}</div>
 
   {#if zooms.length > 0}
   <div class="label zoom-label">
-    <span class="name">Zoom</span>
+    <span class="name">{t("editor.zoom")}</span>
   </div>
   <div class="lane zoom">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -750,9 +751,9 @@
           class:resizing={zoomDrag?.i === i && zoomDrag.what !== "move"}
           role="button"
           tabindex="0"
-          aria-label="Zoom {z.zoom.toFixed(1)}× from {(z.startMs / 1000).toFixed(1)} s"
+          aria-label={t("lanes.zoomAria", { zoom: z.zoom.toFixed(1), from: (z.startMs / 1000).toFixed(1) })}
           aria-pressed={selectedZoom === i}
-          title="Drag to move, drag an edge to make it longer or shorter, Delete to remove"
+          title={t("lanes.dragTitle")}
           style:left="{pct(z.startMs)}%"
           style:width="{pct(z.endMs) - pct(z.startMs)}%"
           onpointerdown={(e) => zoomDown(e, i)}
@@ -773,8 +774,8 @@
           {#if selectedZoom === i && !locked && fit.showRemove}
             <button
               class="zoom-remove"
-              aria-label="Remove this zoom"
-              title="Remove this zoom (Delete)"
+              aria-label={t("lanes.removeZoom")}
+              title={t("lanes.removeZoomKey")}
               onpointerdown={(e) => e.stopPropagation()}
               onclick={(e) => {
                 e.stopPropagation();
@@ -793,7 +794,7 @@
 
   {#if blurs.length > 0}
   <div class="label zoom-label">
-    <span class="name">Blur</span>
+    <span class="name">{t("editor.blur")}</span>
   </div>
   <div class="lane zoom">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -823,9 +824,9 @@
           class:resizing={blurDrag?.i === i && blurDrag.what !== "move"}
           role="button"
           tabindex="0"
-          aria-label="Blurred from {(b.startMs / 1000).toFixed(1)} s to {(b.endMs / 1000).toFixed(1)} s"
+          aria-label={t("lanes.blurAria", { from: (b.startMs / 1000).toFixed(1), to: (b.endMs / 1000).toFixed(1) })}
           aria-pressed={selectedBlur === i}
-          title="Drag to move, drag an edge to make it longer or shorter, Delete to remove"
+          title={t("lanes.dragTitle")}
           style:left="{pct(b.startMs)}%"
           style:width="{pct(b.endMs) - pct(b.startMs)}%"
           onpointerdown={(e) => blurDown(e, i)}
@@ -838,13 +839,13 @@
           <span class="zoom-edge start" aria-hidden="true" style:width="{fit.edgePx}px"></span>
           <span class="zoom-edge end" aria-hidden="true" style:width="{fit.edgePx}px"></span>
           {#if fit.showText}
-            <span class="zoom-text"><Icon name="eye" size={12} /> Blur</span>
+            <span class="zoom-text"><Icon name="eye" size={12} /> {t("editor.blur")}</span>
           {/if}
           {#if selectedBlur === i && !locked && fit.showRemove}
             <button
               class="zoom-remove"
-              aria-label="Remove this blurred part"
-              title="Remove this blurred part (Delete)"
+              aria-label={t("lanes.removeBlur")}
+              title={t("lanes.removeBlurKey")}
               onpointerdown={(e) => e.stopPropagation()}
               onclick={(e) => {
                 e.stopPropagation();
@@ -863,7 +864,7 @@
 
   {#if subtitles.length > 0}
   <div class="label zoom-label">
-    <span class="name">Subtitles</span>
+    <span class="name">{t("lanes.subtitles")}</span>
   </div>
   <div class="lane zoom">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -893,9 +894,9 @@
           class:resizing={subDrag?.i === i && subDrag.what !== "move"}
           role="button"
           tabindex="0"
-          aria-label="Subtitle “{s.text}” from {(s.startMs / 1000).toFixed(1)} s"
+          aria-label={t("lanes.subtitleAria", { text: s.text, from: (s.startMs / 1000).toFixed(1) })}
           aria-pressed={selectedSubtitle === i}
-          title="Double-click to edit the text, drag to move, drag an edge to make it longer or shorter, Delete to remove"
+          title={t("lanes.subtitleTitle")}
           style:left="{pct(s.startMs)}%"
           style:width="{pct(s.endMs) - pct(s.startMs)}%"
           onpointerdown={(e) => subDown(e, i)}
@@ -916,8 +917,8 @@
           {#if selectedSubtitle === i && !locked && fit.showRemove}
             <button
               class="zoom-remove"
-              aria-label="Remove this subtitle"
-              title="Remove this subtitle (Delete)"
+              aria-label={t("lanes.removeSubtitle")}
+              title={t("lanes.removeSubtitleKey")}
               onpointerdown={(e) => e.stopPropagation()}
               onclick={(e) => {
                 e.stopPropagation();
@@ -934,30 +935,30 @@
 
   {/if}
 
-  {#each tracks as t, i (t.key)}
+  {#each tracks as tr, i (tr.key)}
     <div class="label" class:last={i === tracks.length - 1}>
       <div class="line">
-        <span class="name" title={t.name}>{t.name}</span>
+        <span class="name" title={tr.name}>{tr.name}</span>
         <button
           class="add-part"
-          aria-label="Mute part of {t.name}"
-          title="Mute part of {t.name} from the playhead (or Shift+drag on the lane)"
+          aria-label={t("lanes.mutePart", { track: tr.name })}
+          title={t("lanes.mutePartTitle", { track: tr.name })}
           disabled={locked}
-          onclick={() => onpartadd(t.track)}
+          onclick={() => onpartadd(tr.track)}
         >
           <Icon name="volume" size={12} />
         </button>
-        <output>{level(t.volume)}</output>
+        <output>{level(tr.volume)}</output>
       </div>
       <div class="line">
         <button
           class="mute"
-          class:on={t.muted}
-          aria-pressed={t.muted}
-          aria-label="Mute {t.name}"
-          title={t.muted ? `Unmute ${t.name}` : `Mute ${t.name}`}
+          class:on={tr.muted}
+          aria-pressed={tr.muted}
+          aria-label={t("lanes.mute", { track: tr.name })}
+          title={tr.muted ? t("lanes.unmute", { track: tr.name }) : t("lanes.mute", { track: tr.name })}
           disabled={locked}
-          onclick={() => onmute(t.key)}
+          onclick={() => onmute(tr.key)}
         >
           M
         </button>
@@ -967,11 +968,11 @@
           min="0"
           max="100"
           step="1"
-          value={t.volume}
+          value={tr.volume}
           disabled={locked}
-          style:--fill="{t.volume}%"
-          aria-label="{t.name} volume"
-          oninput={(e) => onvolume(t.key, Number(e.currentTarget.value))}
+          style:--fill="{tr.volume}%"
+          aria-label={t("lanes.volume", { track: tr.name })}
+          oninput={(e) => onvolume(tr.key, Number(e.currentTarget.value))}
         />
       </div>
     </div>
@@ -981,14 +982,14 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="area"
-        title="Shift+drag to mute part of {t.name}"
-        onpointerdown={(e) => laneDown(e, t.track)}
+        title={t("lanes.shiftDrag", { track: tr.name })}
+        onpointerdown={(e) => laneDown(e, tr.track)}
         onpointermove={laneMove}
         onpointerup={laneUp}
         onpointercancel={laneUp}
         onlostpointercapture={laneUp}
       >
-        <canvas class="wave {t.key.startsWith('track-') ? 'track' : t.key}" class:muted={t.muted} use:waveform={{ peaks: t.peaks, ...waveShare(t) }}></canvas>
+        <canvas class="wave {tr.key.startsWith('track-') ? 'track' : tr.key}" class:muted={tr.muted} use:waveform={{ peaks: tr.peaks, ...waveShare(tr) }}></canvas>
         {#each shading.dims as d, i (i)}
           <div class="dim" style:left="{d.left}%" style:width="{d.width}%"></div>
         {/each}
@@ -1001,7 +1002,7 @@
             style:width="{c.width}%"
           ></div>
         {/each}
-        {#each partsOn(audioParts, t.track) as { part: p, i } (i)}
+        {#each partsOn(audioParts, tr.track) as { part: p, i } (i)}
           {@const fit = layoutOf(p.startMs, p.endMs)}
           <!-- A pointer target for placing the part in time; Enter picks it from the keyboard. -->
           <div
@@ -1013,9 +1014,9 @@
             class:resizing={partDrag?.i === i && partDrag.what !== "move"}
             role="button"
             tabindex="0"
-            aria-label="{t.name} {levelLabel(p.level).toLowerCase()} from {(p.startMs / 1000).toFixed(1)} s to {(p.endMs / 1000).toFixed(1)} s"
+            aria-label={t("lanes.partAria", { track: tr.name, level: levelLabel(p.level).toLowerCase(), from: (p.startMs / 1000).toFixed(1), to: (p.endMs / 1000).toFixed(1) })}
             aria-pressed={selectedPart === i}
-            title="Drag to move, drag an edge to make it longer or shorter, Delete to remove"
+            title={t("lanes.dragTitle")}
             style:left="{pct(p.startMs)}%"
             style:width="{pct(p.endMs) - pct(p.startMs)}%"
             onpointerdown={(e) => partDown(e, i)}
@@ -1031,8 +1032,8 @@
               {#if selectedPart === i && !locked}
                 <button
                   class="part-level"
-                  title="Change how far it's turned down: Muted, 25% or 50%"
-                  aria-label="Level: {levelLabel(p.level)}. Change it"
+                  title={t("lanes.levelTitle")}
+                  aria-label={t("lanes.levelAria", { level: levelLabel(p.level) })}
                   onpointerdown={(e) => e.stopPropagation()}
                   onclick={(e) => {
                     e.stopPropagation();
@@ -1048,8 +1049,8 @@
             {#if selectedPart === i && !locked && fit.showRemove}
               <button
                 class="zoom-remove"
-                aria-label="Remove this muted part"
-                title="Remove (Delete)"
+                aria-label={t("lanes.removePart")}
+                title={t("lanes.removeKey")}
                 onpointerdown={(e) => e.stopPropagation()}
                 onclick={(e) => {
                   e.stopPropagation();
@@ -1068,8 +1069,8 @@
 
   {#if zoomed}
     <div class="label scroll-label">
-      <button class="btn btn-sm show-all" title="Show the whole clip (0)" onclick={() => onview(fullView(duration))}>
-        Show all
+      <button class="btn btn-sm show-all" title={t("lanes.showAllTitle")} onclick={() => onview(fullView(duration))}>
+        {t("lanes.showAll")}
       </button>
     </div>
     <div class="scroll">

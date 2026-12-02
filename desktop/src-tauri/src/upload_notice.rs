@@ -21,18 +21,20 @@ pub enum Notice {
     Nothing,
 }
 
+use crate::i18n::{t, tn};
+
 pub fn finish_notice(finished: &[Finished], still_queued: usize, focused: bool, auto_copy: bool) -> Notice {
     if still_queued > 0 {
         return Notice::Nothing;
     }
     let (title, body, link, copied) = match finished {
         [] => return Notice::Nothing,
-        [one] if auto_copy => ("Link copied".to_string(), one.title.clone(), None, true),
+        [one] if auto_copy => (t("notify.linkCopied"), one.title.clone(), None, true),
         [one] => {
-            let title = if one.replaced { "Video replaced" } else { "Clip uploaded" };
-            (title.to_string(), one.title.clone(), Some(one.link.clone()), false)
+            let title = if one.replaced { t("notify.videoReplaced") } else { t("notify.clipUploaded") };
+            (title, one.title.clone(), Some(one.link.clone()), false)
         }
-        many => (format!("{} clips uploaded", many.len()), "Their links are in My clips.".to_string(), None, false),
+        many => (tn("notify.clipsUploaded", many.len() as u64, &[]), t("notify.clipsUploadedBody"), None, false),
     };
     if focused {
         Notice::Toast { title, link: link.unwrap_or_default(), copied }

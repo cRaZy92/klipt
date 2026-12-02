@@ -1,5 +1,6 @@
 // "Combine": several clips from My clips joined in order into one new clip (made by the backend).
 
+import { t } from "./i18n.svelte";
 import { editedLength } from "./cuts";
 
 /** The most clips one combine takes (the backend's limit too). */
@@ -31,7 +32,7 @@ export function moveItem<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
 export function combinedTitle(clips: readonly { gameName: string | null }[]): string {
   const games = new Set(clips.map((c) => c.gameName));
   const [only] = games;
-  return games.size === 1 && only ? `${only} highlights` : "Highlights";
+  return games.size === 1 && only ? t("combine.gameHighlights", { game: only }) : t("combine.highlights");
 }
 
 /** How long the combined clip will be: every clip's edited length, added up. */

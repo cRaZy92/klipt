@@ -1,7 +1,13 @@
-// Display formatting for the library and upload dialog. Months are spelled out by hand so the
-// output never depends on the system locale (some ICU versions write "Sept").
+// Display formatting for the library and upload dialog. Months come from the catalogs, not the
+// system's ICU, so the output is the same everywhere (some ICU versions write "Sept").
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { t, type Key } from "./i18n.svelte";
+
+const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
+/** "Nov" / "nov." */
+const shortMonth = (m: number) => t(`month.short.${MONTH_KEYS[m]}` as Key);
+/** "November" / "november" */
+const longMonth = (m: number) => t(`month.long.${MONTH_KEYS[m]}` as Key);
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -33,13 +39,13 @@ export function formatSize(bytes: number): string {
 
 /** "1 view", "12 views". */
 export function viewsLabel(views: number): string {
-  return views === 1 ? "1 view" : `${views} views`;
+  return t("format.views", { count: views });
 }
 
 /** "9 Nov 2026" */
 export function formatDate(value: Date | number): string {
   const d = toDate(value);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  return t("format.date", { day: d.getDate(), month: shortMonth(d.getMonth()), year: d.getFullYear() });
 }
 
 function startOfDay(d: Date): number {
@@ -51,13 +57,25 @@ export function relativeDate(value: Date | number, now: Date | number): string {
   const date = toDate(value);
   const current = toDate(now);
   const diff = current.getTime() - date.getTime();
-  if (diff < MINUTE) return "just now";
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)} min ago`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)} h ago`;
+  if (diff < MINUTE) return t("format.justNow");
+  if (diff < HOUR) return t("format.minAgo", { n: Math.floor(diff / MINUTE) });
+  if (diff < DAY) return t("format.hAgo", { n: Math.floor(diff / HOUR) });
   const yesterday = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
-  if (startOfDay(date) === yesterday.getTime()) return "yesterday";
-  const dayMonth = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
-  return date.getFullYear() === current.getFullYear() ? dayMonth : `${dayMonth} ${date.getFullYear()}`;
+  if (startOfDay(date) === yesterday.getTime()) return t("format.yesterday");
+  const month = shortMonth(date.getMonth());
+  return date.getFullYear() === current.getFullYear()
+    ? t("format.dayMonth", { day: date.getDate(), month })
+    : t("format.date", { day: date.getDate(), month, year: date.getFullYear() });
+}
+
+/** "Joined March 2025": the month and year someone joined, as the server's own pages count it. */
+export function joinedText(joinedAt: Date | string): string {
+  const parts = new Intl.DateTimeFormat("en", { month: "numeric", year: "numeric", timeZone: "Europe/Bratislava" }).formatToParts(
+    new Date(joinedAt),
+  );
+  const month = Number(parts.find((p) => p.type === "month")?.value ?? 1) - 1;
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  return t("format.joined", { month: longMonth(month), year });
 }
 
 /**
@@ -73,28 +91,13 @@ export function olderRecording(clip: { recordedAt?: string | null; createdAt: st
 /** A server clip's date: "Recorded 9 Nov 2023" for an old clip uploaded later, else its upload. */
 export function clipWhen(clip: { recordedAt?: string | null; createdAt: string }, now: Date | number): string {
   const recorded = olderRecording(clip);
-  return recorded ? `Recorded ${relativeDate(recorded, now)}` : relativeDate(new Date(clip.createdAt), now);
+  return recorded ? t("format.recorded", { when: relativeDate(recorded, now) }) : relativeDate(new Date(clip.createdAt), now);
 }
 
 /** Hover text for `clipWhen`: the upload date, when it shows the recording instead. */
 export function clipWhenTitle(clip: { recordedAt?: string | null; createdAt: string }): string | undefined {
-  return olderRecording(clip) ? `Uploaded ${formatDate(new Date(clip.createdAt))}` : undefined;
+  return olderRecording(clip) ? t("format.uploaded", { date: formatDate(new Date(clip.createdAt)) }) : undefined;
 }
-
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
 
 /**
  * The heading a clip is listed under: "Today", "Yesterday", "Last 7 days", "Earlier this month",
@@ -105,12 +108,12 @@ export function dayGroup(value: Date | number, now: Date | number): string {
   const current = toDate(now);
   // Rounded, so a day with a daylight-saving change still counts as one day.
   const days = Math.round((startOfDay(current) - startOfDay(date)) / DAY);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  if (days < 7) return "Last 7 days";
+  if (days <= 0) return t("format.today");
+  if (days === 1) return t("format.yesterdayGroup");
+  if (days < 7) return t("format.last7Days");
   const sameYear = date.getFullYear() === current.getFullYear();
-  if (sameYear && date.getMonth() === current.getMonth()) return "Earlier this month";
-  const month = MONTH_NAMES[date.getMonth()];
+  if (sameYear && date.getMonth() === current.getMonth()) return t("format.earlierThisMonth");
+  const month = longMonth(date.getMonth());
   return sameYear ? month : `${month} ${date.getFullYear()}`;
 }
 
@@ -166,7 +169,7 @@ export function hotkeyKeys(label: string): string[] {
 
 /** The upload title suggestion: "Active Matter — 9 Nov 2026", or "Clip — 9 Nov 2026". */
 export function defaultTitle(game: string | null | undefined, date: Date | number): string {
-  const name = game?.trim() || "Clip";
+  const name = game?.trim() || t("format.clip");
   return `${name} — ${formatDate(date)}`;
 }
 
@@ -215,10 +218,9 @@ export function hotkeyLabel(accel: string): string {
 /** 30 → "30 seconds", 120 → "2 minutes". */
 export function bufferLabel(seconds: number): string {
   if (seconds >= 60 && seconds % 60 === 0) {
-    const minutes = seconds / 60;
-    return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+    return t("format.minutes", { count: seconds / 60 });
   }
-  return `${seconds} seconds`;
+  return t("format.seconds", { count: seconds });
 }
 
 /** The suggested file name for "Export copy…": the title without characters files can't have. */

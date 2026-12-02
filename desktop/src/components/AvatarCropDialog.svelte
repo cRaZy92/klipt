@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { onMount } from "svelte";
   import { api, errorMessage, type Account } from "../lib/api";
   import { cropSquare, MAX_ZOOM, MIN_ZOOM, panBy, zoomTo, type Point, type Size } from "../lib/avatarCrop";
@@ -26,7 +27,7 @@
       size = { w: picture.naturalWidth, h: picture.naturalHeight };
       center = { x: size.w / 2, y: size.h / 2 };
     };
-    picture.onerror = () => (error = "Klipt can't read that file as a picture.");
+    picture.onerror = () => (error = t("crop.notPicture"));
     picture.src = src;
   });
 
@@ -73,7 +74,7 @@
       out.width = out.height = OUT;
       draw(out, OUT);
       const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/jpeg", 0.9));
-      if (!blob) throw new Error("Klipt couldn't make the picture.");
+      if (!blob) throw new Error(t("crop.makeFailed"));
       onsaved(await api.setAvatar(new Uint8Array(await blob.arrayBuffer())));
     } catch (e) {
       error = errorMessage(e);
@@ -82,21 +83,21 @@
   }
 </script>
 
-<Modal title="Crop your picture" {onclose} width="22rem">
+<Modal title={t("crop.title")} {onclose} width="22rem">
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={() => (drag = null)} onwheel={wheel}>
     <canvas bind:this={canvas}></canvas>
   </div>
   <label class="zoom">
-    Zoom
+    {t("editor.zoom")}
     <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} step="0.01" value={zoom} oninput={(e) => setZoom(Number(e.currentTarget.value))} />
   </label>
-  <p class="hint">Drag to move the picture.</p>
+  <p class="hint">{t("crop.hint")}</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#snippet footer()}
-    <button class="btn" onclick={onclose}>Cancel</button>
+    <button class="btn" onclick={onclose}>{t("common.cancel")}</button>
     <button class="btn btn-primary" onclick={save} disabled={saving || !img}>
-      {#if saving}<span class="spinner"></span> Saving…{:else}Save picture{/if}
+      {#if saving}<span class="spinner"></span> {t("common.saving")}{:else}{t("crop.save")}{/if}
     </button>
   {/snippet}
 </Modal>

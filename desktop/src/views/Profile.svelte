@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { achievementName } from "../lib/sharedText";
+  import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
-  import { achievementById, joinedLabel, PROFILE_BADGES, rarityTier } from "@klipt/shared";
+  import { achievementById, PROFILE_BADGES, rarityTier } from "@klipt/shared";
   import { api, errorCode, errorMessage, type FeedClip, type GameCount, type UserProfile } from "../lib/api";
   import { neighbors } from "../lib/clipNav";
-  import { groupByDay, viewsLabel } from "../lib/format";
+  import { groupByDay, joinedText, viewsLabel } from "../lib/format";
   import { forgetProfiles, loadProfile } from "../lib/profiles.svelte";
   import { toast } from "../lib/toasts.svelte";
   import Avatar from "../components/Avatar.svelte";
@@ -63,7 +65,7 @@
 
   // Day headings only make sense newest first.
   const groups = $derived(
-    sort === null ? groupByDay(clips, (c) => new Date(c.createdAt), now) : [{ key: "all", label: sort === "old" ? "Oldest first" : "Most viewed", items: clips }],
+    sort === null ? groupByDay(clips, (c) => new Date(c.createdAt), now) : [{ key: "all", label: sort === "old" ? t("library.oldestFirst") : t("profile.mostViewed"), items: clips }],
   );
   /** What the player steps through: the tab that's open. */
   const shown = $derived(tab === "favorites" ? (favClips ?? []) : clips);
@@ -186,11 +188,11 @@
       await loadHead(true);
       const after = profile?.friendState;
       toast(
-        after === "friends" ? `You and ${name} are friends now`
-        : after === "outgoing" ? "Friend request sent"
-        : before === "friends" ? `${name} is no longer your friend`
-        : before === "incoming" ? "Request declined"
-        : "Request cancelled",
+        after === "friends" ? t("friends.nowFriends", { name })
+        : after === "outgoing" ? t("friends.requestSent")
+        : before === "friends" ? t("friends.noLongerFriend", { name })
+        : before === "incoming" ? t("friends.requestDeclined")
+        : t("friends.requestCancelled"),
         "success",
       );
       // Becoming (or no longer being) friends changes which clips you may see.
@@ -232,7 +234,7 @@
       await api.setBlocked(username, block);
       forgetProfiles();
       await loadHead(true);
-      toast(block ? `You blocked ${name}` : `You unblocked ${name}`, "success");
+      toast(block ? t("profile.blocked", { name }) : t("settings.unblocked", { name }), "success");
       // Blocking hides each other's clips; unblocking shows them again.
       favClips = null;
       if (tab === "favorites") void loadFavorites();
@@ -264,9 +266,9 @@
 
 <section class="page">
   <div class="top">
-    <button class="btn btn-ghost btn-sm" onclick={onback}><Icon name="back" size={16} /> Back</button>
+    <button class="btn btn-ghost btn-sm" onclick={onback}><Icon name="back" size={16} /> {t("common.back")}</button>
     {#if profile}
-      <button class="btn btn-ghost btn-sm" onclick={openWebsite}><Icon name="external" size={16} /> Open on website</button>
+      <button class="btn btn-ghost btn-sm" onclick={openWebsite}><Icon name="external" size={16} /> {t("profile.openOnWebsite")}</button>
     {/if}
   </div>
 
@@ -274,35 +276,35 @@
     <div class="empty">
       <div class="empty-icon error"><Icon name="alert" size={28} /></div>
       <p>{profileError}</p>
-      <button class="btn" onclick={() => loadHead(true)}><Icon name="retry" size={16} /> Try again</button>
+      <button class="btn" onclick={() => loadHead(true)}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     </div>
   {:else}
     <header class="hero banner-{profile?.banner ?? 'none'}" class:has-banner={!!profile?.banner}>
       {#if profile && profile.friendState !== "self"}
         <div class="actions">
           {#if profile.blockedByMe}
-            <span class="friends-pill blocked">Blocked</span>
-            <button class="btn btn-sm" disabled={busy} onclick={() => setBlocked(false)}>Unblock</button>
+            <span class="friends-pill blocked">{t("profile.blockedPill")}</span>
+            <button class="btn btn-sm" disabled={busy} onclick={() => setBlocked(false)}>{t("settings.blocked.unblock")}</button>
           {:else if profile.friendState === "none"}
-            <button class="btn btn-primary" disabled={busy} onclick={() => friend(true)}>Add friend</button>
+            <button class="btn btn-primary" disabled={busy} onclick={() => friend(true)}>{t("friends.add")}</button>
           {:else if profile.friendState === "outgoing"}
-            <button class="btn" disabled={busy} onclick={() => friend(false)}>Requested · Cancel</button>
+            <button class="btn" disabled={busy} onclick={() => friend(false)}>{t("friends.requestedCancel")}</button>
           {:else if profile.friendState === "incoming"}
-            <button class="btn btn-primary" disabled={busy} onclick={() => friend(true)}>Accept</button>
-            <button class="btn" disabled={busy} onclick={() => friend(false)}>Decline</button>
+            <button class="btn btn-primary" disabled={busy} onclick={() => friend(true)}>{t("friends.accept")}</button>
+            <button class="btn" disabled={busy} onclick={() => friend(false)}>{t("friends.decline")}</button>
           {:else if profile.friendState === "friends"}
-            <span class="friends-pill">Friends</span>
-            <button class="btn btn-sm btn-ghost" disabled={busy} onclick={() => friend(false)}>Unfriend</button>
+            <span class="friends-pill">{t("friends.pill")}</span>
+            <button class="btn btn-sm btn-ghost" disabled={busy} onclick={() => friend(false)}>{t("friends.unfriend")}</button>
           {/if}
           <div class="menu-wrap" bind:this={menuWrap}>
-            <button class="btn btn-sm btn-ghost btn-icon" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
+            <button class="btn btn-sm btn-ghost btn-icon" aria-label={t("common.more")} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
               <Icon name="more" size={16} />
             </button>
             {#if menuOpen}
               <div class="menu" role="menu">
-                <button role="menuitem" onclick={() => ((menuOpen = false), (reporting = true))}><Icon name="alert" size={15} /> Report profile…</button>
+                <button role="menuitem" onclick={() => ((menuOpen = false), (reporting = true))}><Icon name="alert" size={15} /> {t("profile.report")}</button>
                 {#if !profile.blockedByMe}
-                  <button role="menuitem" class="danger" onclick={() => ((menuOpen = false), (confirmBlock = true))}><Icon name="close" size={15} /> Block…</button>
+                  <button role="menuitem" class="danger" onclick={() => ((menuOpen = false), (confirmBlock = true))}><Icon name="close" size={15} /> {t("profile.block")}</button>
                 {/if}
               </div>
             {/if}
@@ -314,10 +316,10 @@
         <div class="names">
           <h1>{name}</h1>
           <p class="handle">
-            @{profile?.user.username ?? username}{#if profile?.joinedAt}<span class="joined">{" · "}{joinedLabel(profile.joinedAt)}</span>{/if}
+            @{profile?.user.username ?? username}{#if profile?.joinedAt}<span class="joined">{" · "}{joinedText(profile.joinedAt)}</span>{/if}
           </p>
           {#if badges.shown.length > 0}
-            <ul class="medals" class:all={allBadges} aria-label={allBadges ? "Achievements, rarest first" : "Rarest achievements"}>
+            <ul class="medals" class:all={allBadges} aria-label={allBadges ? t("profile.badgesAll") : t("profile.badgesRarest")}>
               {#each badges.shown as b (b.id)}
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex (focusable so the card shows from the keyboard too) -->
                 <li
@@ -325,13 +327,13 @@
                   tabindex="0"
                   use:tips.trigger={{ achievement: b.achievement, earnedAt: b.earnedAt ?? null, rarity: b.rarity ?? null }}
                 >
-                  <span class="medal-icon" aria-hidden="true">{b.icon}</span>{#if !allBadges}{b.name}{/if}
+                  <span class="medal-icon" aria-hidden="true">{b.icon}</span>{#if !allBadges}{achievementName(b)}{/if}
                 </li>
               {/each}
               {#if badges.more > 0}
                 <li>
                   <button class="medal more" aria-expanded={allBadges} onclick={() => (allBadges = !allBadges)}>
-                    {allBadges ? "Fewer" : `+${badges.more}`}
+                    {allBadges ? t("profile.fewer") : `+${badges.more}`}
                   </button>
                 </li>
               {/if}
@@ -342,12 +344,12 @@
           <div class="hero-stats">
             <div class="numbers">
               {#if profile?.stats && profile.stats.clips > 0}
-                <div class="num"><b>{profile.stats.clips}</b><span>{profile.stats.clips === 1 ? "clip" : "clips"}</span></div>
-                <div class="num"><b>{profile.stats.views}</b><span>{profile.stats.views === 1 ? "view" : "views"}</span></div>
+                <div class="num"><b>{profile.stats.clips}</b><span>{t("profile.clipsWord", { count: profile.stats.clips })}</span></div>
+                <div class="num"><b>{profile.stats.views}</b><span>{t("profile.viewsWord", { count: profile.stats.views })}</span></div>
               {/if}
               {#if hasFavorites}
                 <button class="num fav" class:on={tab === "favorites"} onclick={() => showTab(tab === "favorites" ? "clips" : "favorites")}>
-                  <b>{profile?.favorites?.count ?? 0}</b><span><Icon name="starFilled" size={11} /> favorites</span>
+                  <b>{profile?.favorites?.count ?? 0}</b><span><Icon name="starFilled" size={11} /> {t("profile.favoritesWord")}</span>
                 </button>
               {/if}
             </div>
@@ -355,7 +357,7 @@
               {@const top = profile.stats.top}
               {@const topClip = clips.find((c) => c.id === top.id)}
               <p class="top-clip">
-                <span class="faint">Most watched</span>
+                <span class="faint">{t("profile.mostWatched")}</span>
                 {#if topClip}
                   <button class="link" onclick={() => (playing = topClip)}>{top.title}</button>
                 {:else}
@@ -370,16 +372,16 @@
     </header>
 
     {#if profile?.blockedByMe}
-      <p class="muted private">You blocked {name}. You don't see each other's clips, and they can't add you.</p>
+      <p class="muted private">{t("profile.youBlocked", { name })}</p>
     {:else if profile && !profile.full}
-      <p class="muted private">Only friends see everything {name} posts. These are their public clips.</p>
+      <p class="muted private">{t("profile.onlyFriends", { name })}</p>
     {/if}
 
     {#if hasFavorites}
-      <div class="tabs" role="tablist" aria-label="What to show">
-        <button role="tab" class:on={tab === "clips"} aria-selected={tab === "clips"} onclick={() => showTab("clips")}>Clips</button>
+      <div class="tabs" role="tablist" aria-label={t("profile.whatToShow")}>
+        <button role="tab" class:on={tab === "clips"} aria-selected={tab === "clips"} onclick={() => showTab("clips")}>{t("nav.clips")}</button>
         <button role="tab" class:on={tab === "favorites"} aria-selected={tab === "favorites"} onclick={() => showTab("favorites")}>
-          <Icon name="starFilled" size={14} /> Favorites <span class="tab-count">{profile?.favorites?.count ?? 0}</span>
+          <Icon name="starFilled" size={14} /> {t("library.place.favorites")} <span class="tab-count">{profile?.favorites?.count ?? 0}</span>
         </button>
       </div>
     {/if}
@@ -389,10 +391,10 @@
         <div class="empty">
           <div class="empty-icon error"><Icon name="alert" size={28} /></div>
           <p>{favError}</p>
-          <button class="btn" onclick={loadFavorites}><Icon name="retry" size={16} /> Try again</button>
+          <button class="btn" onclick={loadFavorites}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
         </div>
       {:else if favClips === null}
-        <div class="clip-grid" aria-busy="true" aria-label="Loading favorites">
+        <div class="clip-grid" aria-busy="true" aria-label={t("profile.loadingFavorites")}>
           {#each { length: 4 }, i (i)}
             <FeedCard clip={null} />
           {/each}
@@ -400,10 +402,10 @@
       {:else if favClips.length === 0}
         <div class="empty">
           <div class="empty-icon"><Icon name="star" size={28} /></div>
-          <p>{profile?.friendState === "self" ? "Star clips and they show up here." : `Nothing ${name} starred is shared with you.`}</p>
+          <p>{profile?.friendState === "self" ? t("profile.favEmptySelf") : t("profile.favEmptyOther", { name })}</p>
         </div>
       {:else}
-        <p class="muted fav-note">Clips {profile?.friendState === "self" ? "you" : name} starred, latest first.</p>
+        <p class="muted fav-note">{profile?.friendState === "self" ? t("profile.favNoteSelf") : t("profile.favNoteOther", { name })}</p>
         <div class="clip-grid">
           {#each favClips as clip, i (clip.id)}
             <FeedCard {clip} {now} index={i} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
@@ -412,19 +414,19 @@
       {/if}
     {:else}
     <div class="filters">
-      <div class="search"><SearchInput bind:value={search} placeholder="Search {name}'s clips" label="Search these clips" delay={300} onsearch={() => void load()} /></div>
+      <div class="search"><SearchInput bind:value={search} placeholder={t("profile.searchPlaceholder", { name })} label={t("profile.searchLabel")} delay={300} onsearch={() => void load()} /></div>
       {#if games.length > 0}
-        <select class="input" aria-label="Game" bind:value={game} onchange={() => void load()}>
-          <option value={null}>All games · {gameTotal}</option>
+        <select class="input" aria-label={t("common.game")} bind:value={game} onchange={() => void load()}>
+          <option value={null}>{t("common.allGames")} · {gameTotal}</option>
           {#each games as g (g.name)}
             <option value={g.name}>{g.name} · {g.count}</option>
           {/each}
         </select>
       {/if}
-      <select class="input" aria-label="Sort by" bind:value={sort} onchange={() => void load()}>
-        <option value={null}>Newest</option>
-        <option value="old">Oldest</option>
-        <option value="views">Most viewed</option>
+      <select class="input" aria-label={t("profile.sortBy")} bind:value={sort} onchange={() => void load()}>
+        <option value={null}>{t("profile.newest")}</option>
+        <option value="old">{t("profile.oldest")}</option>
+        <option value="views">{t("profile.mostViewed")}</option>
       </select>
     </div>
 
@@ -432,10 +434,10 @@
       <div class="empty">
         <div class="empty-icon error"><Icon name="alert" size={28} /></div>
         <p>{loadError}</p>
-        <button class="btn" onclick={() => load()}><Icon name="retry" size={16} /> Try again</button>
+        <button class="btn" onclick={() => load()}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
       </div>
     {:else if !loaded}
-      <div class="clip-grid" aria-busy="true" aria-label="Loading clips">
+      <div class="clip-grid" aria-busy="true" aria-label={t("common.loadingClips")}>
         {#each { length: 4 }, i (i)}
           <FeedCard clip={null} />
         {/each}
@@ -444,11 +446,11 @@
       <div class="empty">
         <div class="empty-icon"><Icon name="users" size={28} /></div>
         {#if search.trim()}
-          <p>No clips match “{search.trim()}”.</p>
+          <p>{t("library.empty.search", { search: search.trim() })}</p>
         {:else if game}
-          <p>No clips for this game.</p>
+          <p>{t("library.empty.game")}</p>
         {:else}
-          <p>No clips here yet.</p>
+          <p>{t("profile.noClips")}</p>
         {/if}
       </div>
     {:else}
@@ -466,7 +468,7 @@
       </div>
       {#if cursor}
         <div class="more" use:watchEnd>
-          <span class="spinner" role="status" aria-label="Loading older clips"></span>
+          <span class="spinner" role="status" aria-label={t("common.loadingOlder")}></span>
         </div>
       {/if}
     {/if}
@@ -479,11 +481,11 @@
 {/if}
 
 {#if confirmBlock}
-  <Modal title="Block {name}?" onclose={() => (confirmBlock = false)}>
-    <p>You stop being friends, they can't add you or befriend you through an invite link, and neither of you sees the other's clips. Tags between you are removed.</p>
+  <Modal title={t("profile.blockTitle", { name })} onclose={() => (confirmBlock = false)}>
+    <p>{t("profile.blockBody")}</p>
     {#snippet footer()}
-      <button class="btn" onclick={() => (confirmBlock = false)}>Cancel</button>
-      <button class="btn btn-danger" onclick={() => setBlocked(true)}>Block</button>
+      <button class="btn" onclick={() => (confirmBlock = false)}>{t("common.cancel")}</button>
+      <button class="btn btn-danger" onclick={() => setBlocked(true)}>{t("profile.blockButton")}</button>
     {/snippet}
   </Modal>
 {/if}

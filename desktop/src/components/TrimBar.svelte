@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { clampPopupLeft, clampThumb, clampTrim, defaultThumb, formatClock, MIN_TRIM_MS } from "../lib/trim";
   import { fullView, inView, panView, viewMs, viewPct, viewSpan, type TimeView } from "../lib/timelineView";
   import { edgeScroller, edgeSpeed } from "../lib/edgeScroll";
@@ -358,8 +359,8 @@
           class:removed={p.removed}
           style:left="{visible.left + visible.width / 2}%"
           disabled={!allowed || locked}
-          aria-label={p.removed ? "Keep this part" : "Remove this part"}
-          title={!allowed ? "Keep at least part of the clip" : p.removed ? "Keep this part" : "Remove this part"}
+          aria-label={p.removed ? t("trim.keepPart") : t("trim.removePart")}
+          title={!allowed ? t("editor.nothingKept") : p.removed ? t("trim.keepPart") : t("trim.removePart")}
           onpointerdown={stop}
           onclick={() => (pieces = toggle(pieces, p.i))}
         >
@@ -374,13 +375,13 @@
         role="slider"
         tabindex="0"
         aria-disabled={locked}
-        aria-label="Split"
+        aria-label={t("editor.split")}
         aria-orientation="horizontal"
         aria-valuemin={0}
         aria-valuemax={duration}
         aria-valuenow={s.at}
         aria-valuetext={formatClock(s.at)}
-        title="Split: drag to move, Delete to remove"
+        title={t("trim.splitTitle")}
         onpointerdown={(e) => grabSplit(e, s.i)}
         onpointermove={move}
         onpointerup={release}
@@ -390,8 +391,8 @@
       >
         <button
           class="split-remove"
-          aria-label="Remove split"
-          title="Remove split"
+          aria-label={t("trim.removeSplit")}
+          title={t("trim.removeSplit")}
           tabindex="-1"
           disabled={locked}
           onpointerdown={stop}
@@ -413,7 +414,7 @@
         role="slider"
         tabindex="0"
         aria-disabled={locked}
-        aria-label={handle === "start" ? "Trim start" : "Trim end"}
+        aria-label={handle === "start" ? t("trim.start") : t("trim.end")}
         aria-orientation="horizontal"
         aria-valuemin={handle === "start" ? 0 : Math.min(start + MIN_TRIM_MS, duration)}
         aria-valuemax={handle === "start" ? Math.max(0, end - MIN_TRIM_MS) : duration}
@@ -445,8 +446,8 @@
       role="slider"
       tabindex="0"
       aria-disabled={locked}
-      aria-label="Thumbnail frame"
-      title="Thumbnail: drag to the frame you want"
+      aria-label={t("trim.thumbAria")}
+      title={t("trim.thumbTitle")}
       aria-orientation="horizontal"
       aria-valuemin={start}
       aria-valuemax={end}

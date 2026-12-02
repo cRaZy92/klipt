@@ -8,17 +8,19 @@ use crate::recorder::SupervisorEvent;
 use crate::state::AppState;
 use crate::tray::Tray;
 
-pub const BUSY_TEXT: &str = "Already saving…";
+use crate::i18n::{t, tf};
+
+fn game_or_unknown(game_name: Option<&str>) -> String {
+    game_name.map(str::to_string).unwrap_or_else(|| t("notify.unknownGame"))
+}
 
 pub fn saved_text(game_name: Option<&str>) -> String {
-    format!("Clip saved — {}", game_name.unwrap_or("Unknown game"))
+    tf("notify.clipSaved", &[("game", &game_or_unknown(game_name))])
 }
 
 pub fn recording_saved_text(game_name: Option<&str>) -> String {
-    format!("Recording saved — {}", game_name.unwrap_or("Unknown game"))
+    tf("notify.recordingSaved", &[("game", &game_or_unknown(game_name))])
 }
-
-pub const RECORDING_STARTED_TEXT: &str = "Recording started";
 
 /// Errors that end or prevent a full recording: always told, the window is usually hidden.
 pub fn is_recording_problem(code: &str) -> bool {
@@ -124,7 +126,7 @@ pub fn notify_with_copy(app: &AppHandle, title: &str, body: &str, link: Option<S
         n
     };
     let mut notification = notification;
-    notification.action("copy", "Copy link");
+    notification.action("copy", &t("notify.copyLink"));
     let app = app.clone();
     // Waiting for the click blocks: on its own thread, as long as the notification is up.
     std::thread::spawn(move || match notification.show() {
@@ -162,19 +164,17 @@ pub fn on_supervisor_event(app: &AppHandle, event: &SupervisorEvent) {
                 notify(app, &text, None);
             }
         }
-        SupervisorEvent::FullRecordingStarted { .. } if notification => notify(app, RECORDING_STARTED_TEXT, None),
+        SupervisorEvent::FullRecordingStarted { .. } if notification => notify(app, &t("notify.recordingStarted"), None),
         SupervisorEvent::Error { message, code } if is_recording_problem(code) => notify(app, "Klipt", Some(message)),
-        SupervisorEvent::SaveBusy if notification => notify(app, BUSY_TEXT, None),
+        SupervisorEvent::SaveBusy if notification => notify(app, &t("notify.busy"), None),
         // A press that saved nothing. The window is usually hidden in game, so the in-app toast
         // goes unseen; say so even when "Clip saved" notifications are off.
         SupervisorEvent::Error { code, message } if is_failed_save(code) => {
-            notify(app, NOT_SAVED_TEXT, Some(message));
+            notify(app, &t("notify.notSaved"), Some(message));
         }
         _ => {}
     }
 }
-
-pub const NOT_SAVED_TEXT: &str = "Clip not saved";
 
 /// Errors that answer a save request (hotkey or tray) with "nothing was saved".
 pub fn is_failed_save(code: &str) -> bool {

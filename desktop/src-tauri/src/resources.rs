@@ -241,10 +241,10 @@ impl Sampler {
     #[cfg(target_os = "linux")]
     fn read_gpu(&mut self, parts: &HashMap<u32, Part>, stats: &mut HashMap<u32, ProcStat>) -> GpuSummary {
         let Some(gpu) = self.nvidia.as_mut() else {
-            return GpuSummary::none("No NVIDIA graphics card found, so GPU and VRAM can't be shown.");
+            return GpuSummary::none(&crate::i18n::t("resources.noNvidia"));
         };
         let Some(reading) = gpu.read() else {
-            return GpuSummary::none("The NVIDIA driver didn't answer, so GPU and VRAM can't be shown.");
+            return GpuSummary::none(&crate::i18n::t("resources.driverSilent"));
         };
         for (pid, g) in reading.per_pid {
             if parts.contains_key(&pid) {
@@ -276,7 +276,7 @@ impl Sampler {
         if any {
             GpuSummary { available: true, note: None, name: None, total_vram_bytes: None }
         } else {
-            GpuSummary::none("Windows isn't reporting GPU use yet.")
+            GpuSummary::none(&crate::i18n::t("resources.windowsNoGpu"))
         }
     }
 

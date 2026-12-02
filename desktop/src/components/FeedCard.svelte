@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../lib/i18n.svelte";
   import { nameOf, type FeedClip } from "../lib/api";
   import { formatDuration, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
   import { failedIcons, gameIconUrl } from "../lib/gameIcon";
@@ -59,11 +60,11 @@
 {:else}
   {@const owner = nameOf(clip.owner)}
   <article class="card rise" style:--i={index}>
-    <button class="thumb" onclick={onplay} aria-label={`Play ${clip.title}`}>
+    <button class="thumb" onclick={onplay} aria-label={t("common.playTitle", { title: clip.title })}>
       <img src={clip.thumbnailUrl} alt="" loading="lazy" decoding="async" />
       <span class="play"><Icon name={clip.kind === "screenshot" ? "image" : "play"} size={22} /></span>
       <ProcessingPill state={clip.processing} />
-      <span class="dur">{clip.kind === "screenshot" ? "Screenshot" : formatDuration(clip.durationMs)}</span>
+      <span class="dur">{clip.kind === "screenshot" ? t("card.screenshot") : formatDuration(clip.durationMs)}</span>
     </button>
     {#if clip.favorite !== undefined && onfavorite}
       <button
@@ -71,8 +72,8 @@
         class:on={clip.favorite}
         onclick={onfavorite}
         aria-pressed={clip.favorite}
-        aria-label={clip.favorite ? "Remove from favorites" : "Add to favorites"}
-        title={clip.favorite ? "In your favorites" : "Add to favorites"}
+        aria-label={clip.favorite ? t("common.unfavorite") : t("common.favorite")}
+        title={clip.favorite ? t("common.inFavorites") : t("common.favorite")}
       >
         <Icon name={clip.favorite ? "starFilled" : "star"} size={16} />
       </button>
@@ -98,7 +99,7 @@
       <div class="text">
         <div class="title" title={clip.title}>
           {#if isNew}
-            <span class="new-dot" role="img" aria-label="New" title="New since you last opened the Feed"></span>
+            <span class="new-dot" role="img" aria-label={t("feed.new")} title={t("feed.newTitle")}></span>
           {/if}
           {clip.title}
         </div>

@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.7.0 — 2026-12-02
+
+### New
+
 - The editor has a star next to the clip's name to add it to your favorites, and once the clip
   is uploaded, a Copy link button, so you don't have to go back to your clips for either. Upload
   says Reupload when the clip is already online. Right after an upload from the editor, the ⋯

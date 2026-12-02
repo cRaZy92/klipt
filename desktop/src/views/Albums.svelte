@@ -426,9 +426,13 @@
     padding-top: 0.6rem;
   }
 
+  /* Flex, not grid: WebKitGTK sized the grid row shorter than the
+     aspect-ratio cover, so the cover spilled over the title. */
   .album-card {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 0.2rem;
+    min-width: 0;
     padding: 0;
     border: 0;
     background: none;
@@ -442,6 +446,7 @@
   .cover {
     position: relative;
     display: block;
+    flex: none;
     aspect-ratio: 16 / 9;
     margin: 10px 10px 0.45rem 0;
     border-radius: var(--radius);
@@ -453,6 +458,8 @@
   }
 
   .cover img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;

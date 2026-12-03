@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.8.0 — 2026-12-03
+
+### New
+
 - Klipt speaks Slovak. Pick the language in Settings → General or right on the first-start
   setup; by default Klipt follows your system's language. The tray menu, notifications and
   error messages switch too. Patch notes and messages from the server stay in English.

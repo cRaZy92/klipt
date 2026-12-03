@@ -16,6 +16,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- My clips opens quickly and scrolls smoothly even with a thousand clips: cards are drawn as
+  you scroll to them instead of all at once.
+- Album titles are no longer hidden under the cover on Linux.
+
 ## 1.7.0 — 2026-12-02
 
 ### New

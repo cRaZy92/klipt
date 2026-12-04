@@ -1,8 +1,8 @@
 // Settings form helpers. `validateSettings` mirrors `Settings::validate` in `settings.rs`
 // (same checks, order and messages); the core stays the authority and validates again on save.
 
-import { t } from "./i18n.svelte";
-import type { FieldError, Quality, Settings } from "./api";
+import { t, type Key } from "./i18n.svelte";
+import type { FieldError, InputCaptureStatus, Quality, Settings } from "./api";
 
 export const BUFFER_SECONDS_MIN = 10;
 export const BUFFER_SECONDS_MAX = 600;
@@ -91,4 +91,22 @@ export function sameSettings(a: Settings, b: Settings): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Settings)[]);
   // Arrays (voice apps) compare by content.
   return [...keys].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+/** The command that lets Klipt read the keyboard on Linux (then log out and back in). */
+export const INPUT_GROUP_COMMAND = "sudo usermod -aG input $USER";
+
+/** The line under the input display switch: what capture is doing, and on Linux without access
+ * the command to run. None while the switch is off. */
+export function inputCaptureLine(status: InputCaptureStatus): { key: Key; command: string | null } | null {
+  switch (status) {
+    case "working":
+      return { key: "settings.recording.inputsWorking", command: null };
+    case "waiting":
+      return { key: "settings.recording.inputsWaiting", command: null };
+    case "noAccess":
+      return { key: "settings.recording.inputsNoAccess", command: INPUT_GROUP_COMMAND };
+    default:
+      return null;
+  }
 }

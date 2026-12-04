@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Settings } from "./api";
-import { bitrateKbps, errorStillShowing, estimateRamMb, parseAppList, sameSettings, validateSettings } from "./settings";
+import { bitrateKbps, errorStillShowing, estimateRamMb, inputCaptureLine, parseAppList, sameSettings, validateSettings } from "./settings";
 
 const defaults: Settings = {
   recordingMode: "always",
@@ -30,6 +30,7 @@ const defaults: Settings = {
   friendNotifications: true,
   copyLinkOnUpload: false,
   voiceApps: ["discord", "vesktop"],
+  inputCapture: false,
   onboarded: true,
   language: "system",
 };
@@ -183,5 +184,21 @@ describe("screenshot shortcut", () => {
   it("is optional but can't be the save shortcut", () => {
     expect(fields({ screenshotHotkey: "" })).toEqual([]);
     expect(fields({ screenshotHotkey: "Alt+Backquote" })).toEqual(["screenshotHotkey"]);
+  });
+});
+
+describe("inputCaptureLine", () => {
+  it("says what the input display's capture is doing", () => {
+    expect(inputCaptureLine("working")).toEqual({ key: "settings.recording.inputsWorking", command: null });
+    expect(inputCaptureLine("waiting")).toEqual({ key: "settings.recording.inputsWaiting", command: null });
+    expect(inputCaptureLine("noAccess")).toEqual({
+      key: "settings.recording.inputsNoAccess",
+      command: "sudo usermod -aG input $USER",
+    });
+    expect(inputCaptureLine("off")).toBeNull();
+  });
+
+  it("the setting is part of the saved settings", () => {
+    expect(sameSettings(defaults, { ...defaults, inputCapture: true })).toBe(false);
   });
 });

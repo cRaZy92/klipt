@@ -204,11 +204,16 @@ export interface Settings {
   copyLinkOnUpload: boolean;
   /** Voice chat apps recorded on their own track (Linux); empty = recorded with the game. */
   voiceApps: string[];
+  /** Record keyboard and mouse presses for the input display (only while a game is focused). */
+  inputCapture: boolean;
   /** The first-start setup was finished or skipped. */
   onboarded: boolean;
   /** "system" (the PC's language) or a language code; changed only by `setLanguage`. */
   language: string;
 }
+
+/** What the input display's key capture is doing (Settings shows it under the switch). */
+export type InputCaptureStatus = "off" | "noAccess" | "waiting" | "working";
 
 export interface FieldError {
   field: string;
@@ -711,6 +716,7 @@ export const api = {
   /** Running apps with shortcuts of their own (overlays) that may take Klipt's. */
   shortcutApps: () => invoke<ShortcutApp[]>("shortcut_apps"),
   getHotkeyStatus: () => invoke<HotkeyStatus>("get_hotkey_status"),
+  inputCaptureStatus: () => invoke<InputCaptureStatus>("input_capture_status"),
   saveClipNow: () => invoke<void>("save_clip_now"),
   /** Starts a full recording, or stops the running one (results arrive as events). */
   toggleFullRecording: () => invoke<void>("toggle_full_recording"),

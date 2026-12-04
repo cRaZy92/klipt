@@ -17,6 +17,7 @@
     type AudioDevice,
     type Display,
     type HotkeyStatus,
+    type InputCaptureStatus,
     type MyStorage,
     type Quality,
     type Resolution,
@@ -35,8 +36,10 @@
     CLEANUP_DAYS_MIN,
     EDITOR_CACHE_GB_MAX,
     EDITOR_CACHE_GB_MIN,
+    INPUT_GROUP_COMMAND,
     PRESET_KBPS,
     bitrateKbps,
+    inputCaptureLine,
     parseAppList,
     estimateRamMb,
     sameSettings,
@@ -503,6 +506,40 @@
   type Tab = (typeof TABS)[number]["id"];
   let tab = $state<Tab>("recording");
 
+  // The input display's capture: what it's doing, asked every few seconds while the Recording
+  // tab shows and the (saved) setting is on.
+  let inputStatus = $state<InputCaptureStatus>("off");
+  const inputLine = $derived(inputCaptureLine(inputStatus));
+  $effect(() => {
+    if (!active || tab !== "recording" || !settings.inputCapture) {
+      inputStatus = "off";
+      return;
+    }
+    let stopped = false;
+    const poll = () =>
+      api
+        .inputCaptureStatus()
+        .then((s) => {
+          if (!stopped) inputStatus = s;
+        })
+        .catch(() => {});
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  });
+
+  async function copyInputCommand() {
+    try {
+      await api.copyText(INPUT_GROUP_COMMAND);
+      toast(t("settings.recording.inputsCopied"), "success");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   // Settings → About: "Check for updates".
   let updateCheck = $state<{ checking: boolean; result: UpdateCheck | null; error: string | null; installing: boolean }>({
     checking: false,
@@ -747,6 +784,26 @@
           </small>
         {/if}
       </div>
+
+      <label class="toggle">
+        <input type="checkbox" role="switch" bind:checked={draft.inputCapture} />
+        <span class="switch" aria-hidden="true"></span>
+        <span
+          ><strong>{t("settings.recording.inputs")}</strong><small>{t("settings.recording.inputsHelp")}</small></span
+        >
+      </label>
+      {#if inputLine && draft.inputCapture}
+        <div class="input-status">
+          <small>{t(inputLine.key)}</small>
+          {#if inputLine.command}
+            <div class="input-command">
+              <code>{inputLine.command}</code>
+              <button type="button" class="btn btn-sm" onclick={copyInputCommand}>{t("common.copy")}</button>
+            </div>
+            <small class="muted">{t("settings.recording.inputsNoAccessNote")}</small>
+          {/if}
+        </div>
+      {/if}
     </section>
 
     {:else if tab === "audio"}
@@ -1570,6 +1627,24 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+  }
+
+  .input-status {
+    display: grid;
+    gap: 0.4rem;
+    margin: -0.25rem 0 0.75rem 3.1rem;
+  }
+  .input-command {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .input-command code {
+    padding: 0.4rem 0.55rem;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.3);
+    font-size: 0.8rem;
+    user-select: all;
   }
 
   /* The whole command shows, wrapped (a grid item won't shrink, so one long line was cut off). */

@@ -73,13 +73,13 @@ fn shift(ms: u64, offset_ms: i32) -> u64 {
     (ms as i64 + offset_ms as i64).max(0) as u64
 }
 
+/// A key's box. libass grows `\bord` outwards, so the shape is inset by the border: with it the
+/// box covers exactly `p`, like the preview's border-box.
 fn rect(p: &Placed, colours: &str, border: u32) -> String {
-    let (w, h) = (p.w.round() as i64, p.h.round() as i64);
-    format!(
-        r"{{\an7\pos({},{})\bord{border}\shad0{colours}\p1}}m 0 0 l {w} 0 {w} {h} 0 {h}{{\p0}}",
-        p.x.round() as i64,
-        p.y.round() as i64
-    )
+    let b = border as i64;
+    let (x, y) = (p.x.round() as i64, p.y.round() as i64);
+    let (w, h) = (((p.x + p.w).round() as i64 - x - 2 * b).max(1), ((p.y + p.h).round() as i64 - y - 2 * b).max(1));
+    format!(r"{{\an7\pos({},{})\bord{border}\shad0{colours}\p1}}m 0 0 l {w} 0 {w} {h} 0 {h}{{\p0}}", x + b, y + b)
 }
 
 /// The key's name centred in its box, smaller for long names so it fits; or its arrow.
@@ -135,6 +135,22 @@ mod tests {
         assert_eq!(lines.iter().filter(|l| l.starts_with("Dialogue: 3,")).count(), 2);
         assert_eq!(lit(&lines).len(), 2);
         assert!(lines.iter().any(|l| l.contains("}W")), "{lines:?}");
+    }
+
+    #[test]
+    fn a_box_with_its_outline_covers_the_same_area_as_the_preview() {
+        // CSS draws the border inside the box (border-box); libass grows \bord outwards, so the
+        // shape is drawn inset by the border and its outer edge lands on the box's edge.
+        let b = KeyBox { key: Key::W, label: "W", arrow: None, x: 0.0, y: 0.0, w: 0.9, h: 0.9 };
+        let p = Placed { b: &b, x: 100.0, y: 200.0, w: 34.0, h: 34.0 };
+        let line = rect(&p, DARK, 2);
+        let pos = line.split(r"\pos(").nth(1).unwrap().split(')').next().unwrap();
+        let (x, y) = pos.split_once(',').unwrap();
+        let (x, y): (i64, i64) = (x.parse().unwrap(), y.parse().unwrap());
+        let shape = line.split("m 0 0 l ").nth(1).unwrap();
+        let w: i64 = shape.split(' ').next().unwrap().parse().unwrap();
+        assert_eq!((x - 2, y - 2), (100, 200));
+        assert_eq!(x + w + 2, 134);
     }
 
     #[test]

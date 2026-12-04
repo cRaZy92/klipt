@@ -146,6 +146,53 @@ pub fn listed_exe(exe_link: Option<&str>, argv0: Option<&str>) -> Option<String>
     (!name.is_empty() && !is_wrapper(name)).then(|| link.to_string())
 }
 
+/// Minecraft: Java Edition. It runs as a plain `java` process (from a launcher's own Java
+/// runtime), so neither Steam nor Discord's list knows it; its arguments name it: the main class
+/// (vanilla, Fabric, Quilt, Forge), the launcher's entry point (Prism, MultiMC), or Mojang's
+/// libraries on the classpath.
+pub fn is_minecraft(exe_link: Option<&str>, cmdline: &[u8]) -> bool {
+    let mut args = cmdline.split(|&b| b == 0);
+    let argv0 = args.next().map(String::from_utf8_lossy).unwrap_or_default();
+    let program = exe_link.unwrap_or(&argv0).rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
+    if program != "java" && program != "javaw" {
+        return false;
+    }
+    const MARKERS: [&str; 7] = [
+        "minecraft",
+        "mojang",
+        "org.prismlauncher.entrypoint",
+        "org.multimc.entrypoint",
+        "net.fabricmc.loader",
+        "org.quiltmc.loader",
+        "cpw.mods.bootstraplauncher",
+    ];
+    args.map(|a| String::from_utf8_lossy(a).to_ascii_lowercase()).any(|a| MARKERS.iter().any(|m| a.contains(m)))
+}
+
+/// A running Minecraft (not started by Klipt): its Java executable's path. Several → the one using
+/// the most memory.
+pub fn find_minecraft() -> Option<String> {
+    let ours = std::process::id();
+    let mut parents = HashMap::new();
+    let mut best: Option<(u64, String)> = None;
+    for entry in fs::read_dir("/proc").ok()?.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let Some(exe_link) = fs::read_link(format!("/proc/{pid}/exe")).ok().and_then(|p| p.to_str().map(String::from)) else { continue };
+        if !matches!(exe_link.rsplit('/').next(), Some("java" | "javaw")) {
+            continue;
+        }
+        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        if !is_minecraft(Some(&exe_link), &cmdline) || in_our_tree(pid, ours, &mut parents) {
+            continue;
+        }
+        let pages = resident_pages(pid);
+        if best.as_ref().is_none_or(|(most, _)| pages > *most) {
+            best = Some((pages, exe_link));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
 /// A running game from Discord's list that Steam didn't start: the matched path and the game.
 /// Several matches → the one using the most memory (the game, not a helper of it).
 pub fn find_listed_game(table: &Table) -> Option<(String, DiscordGame)> {
@@ -184,6 +231,9 @@ fn is_game_pid_in(proc_root: &std::path::Path, pid: u32, table: &Table) -> bool 
     }
     let exe_link = fs::read_link(dir.join("exe")).ok();
     let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+    if is_minecraft(exe_link.as_deref().and_then(|p| p.to_str()), &cmdline) {
+        return true;
+    }
     let argv0 = cmdline.split(|&b| b == 0).next().map(String::from_utf8_lossy);
     listed_exe(exe_link.as_deref().and_then(|p| p.to_str()), argv0.as_deref()).is_some_and(|path| table.match_path(&path).is_some())
 }
@@ -212,6 +262,26 @@ mod tests {
         assert!(!is_game_pid_in(root.path(), 12, &table));
         assert!(is_game_pid_in(root.path(), 13, &table));
         assert!(!is_game_pid_in(root.path(), 99, &table), "a pid that's gone");
+    }
+
+    #[test]
+    fn minecraft_java_is_recognised_by_its_arguments() {
+        let prism = b"/home/a/.local/share/PrismLauncher/java/java-runtime-epsilon/bin/java\0-Xmx8192m\0-cp\0/usr/share/PrismLauncher/NewLaunch.jar:/libs/lwjgl-freetype-3.4.3-mojang-2.15.0.3.jar\0org.prismlauncher.EntryPoint\0";
+        assert!(is_minecraft(None, prism));
+        let vanilla = b"/home/a/.minecraft/runtime/java-runtime-delta/bin/java\0-cp\0/x/client.jar\0net.minecraft.client.main.Main\0";
+        assert!(is_minecraft(Some("/home/a/.minecraft/runtime/java-runtime-delta/bin/java"), vanilla));
+        let fabric = b"javaw\0net.fabricmc.loader.impl.launch.knot.KnotClient\0--gameDir\0/x/.minecraft\0";
+        assert!(is_minecraft(None, fabric));
+        assert!(!is_minecraft(Some("/usr/bin/java"), b"/usr/bin/java\0-jar\0/opt/idea/lib/app.jar\0"), "other Java apps aren't games");
+        assert!(!is_minecraft(Some("/usr/bin/vim"), b"vim\0minecraft-notes.txt\0"), "only Java processes");
+    }
+
+    #[test]
+    fn is_game_pid_finds_minecraft() {
+        let root = tempfile::tempdir().unwrap();
+        let table = super::super::discord::Table::parse(b"[]").unwrap();
+        fake_proc(root.path(), 20, b"HOME=/h\0", b"/opt/java/bin/java\0-cp\0/l/lwjgl-3.4.3-mojang.jar\0org.prismlauncher.EntryPoint\0");
+        assert!(is_game_pid_in(root.path(), 20, &table));
     }
 
     #[test]

@@ -26,6 +26,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Minecraft: Java Edition is now recognised as a game on Linux (Prism, MultiMC, the official
+  launcher, Fabric, Forge, Quilt): its clips are named Minecraft, "Only while a game is running"
+  records it, and the input display records your keys in it.
 - Calmer buttons everywhere: flat colours instead of gradients and glows, the same rounded
   corners throughout. Buttons that delete or remove something are outlined in red and only
   fill when you point at them, so they never look like the main button, even with a red accent.

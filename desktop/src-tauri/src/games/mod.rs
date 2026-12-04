@@ -25,6 +25,10 @@ pub struct Detected {
     pub exe: Option<String>,
 }
 
+/// Minecraft: Java Edition's name, as Discord's list has it (so clips group with Windows ones).
+#[cfg(target_os = "linux")]
+const MINECRAFT: &str = "Minecraft";
+
 /// The game running right now (the foreground one on Windows), or an all-None `Detected`.
 /// `data_dir` is the app data dir that holds `mappings.json`.
 pub fn detect_now(data_dir: &Path) -> Detected {
@@ -43,8 +47,13 @@ fn detect_platform(data_dir: &Path, manifests: &[AppManifest]) -> Option<Detecte
     let Some(p) = proc_linux::find_steam_game() else {
         // Not started by Steam (Lutris, Heroic, a Steam shortcut to a non-Steam game…).
         let table = discord::current();
-        let (path, _) = proc_linux::find_listed_game(&table)?;
-        return listed_process(&path, manifests, data_dir, &table);
+        if let Some((path, _)) = proc_linux::find_listed_game(&table) {
+            return listed_process(&path, manifests, data_dir, &table);
+        }
+        // Minecraft: Java Edition, a `java` process no list knows.
+        let exe = proc_linux::find_minecraft()?;
+        let name = mappings::get(data_dir, &exe).unwrap_or_else(|| MINECRAFT.into());
+        return Some(Detected { game_name: Some(name), steam_app_id: None, exe: Some(exe) });
     };
     let name = manifests
         .iter()
@@ -60,6 +69,7 @@ fn running_platform(_data_dir: &Path, _manifests: &[AppManifest]) -> bool {
     proc_linux::find_steam_game().is_some()
         || proc_linux::find_listed_game(&discord::current())
             .is_some_and(|(_, g)| !g.steam_app_id.is_some_and(known::is_idle_app))
+        || proc_linux::find_minecraft().is_some()
 }
 
 #[cfg(windows)]

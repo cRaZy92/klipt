@@ -170,9 +170,49 @@ pub fn find_listed_game(table: &Table) -> Option<(String, DiscordGame)> {
     best.map(|(_, path, game)| (path, game))
 }
 
+/// Whether process `pid` is a game: Steam started it (and it isn't an idle app), or its
+/// executable is in Discord's list. For the input display's focus check.
+pub fn is_game_pid(pid: u32, table: &Table) -> bool {
+    is_game_pid_in(std::path::Path::new("/proc"), pid, table)
+}
+
+fn is_game_pid_in(proc_root: &std::path::Path, pid: u32, table: &Table) -> bool {
+    let dir = proc_root.join(pid.to_string());
+    let Ok(environ) = fs::read(dir.join("environ")) else { return false };
+    if parse_environ(&environ).is_some_and(|id| !super::known::is_idle_app(id)) {
+        return true;
+    }
+    let exe_link = fs::read_link(dir.join("exe")).ok();
+    let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+    let argv0 = cmdline.split(|&b| b == 0).next().map(String::from_utf8_lossy);
+    listed_exe(exe_link.as_deref().and_then(|p| p.to_str()), argv0.as_deref()).is_some_and(|path| table.match_path(&path).is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fake_proc(root: &std::path::Path, pid: u32, environ: &[u8], cmdline: &[u8]) {
+        let dir = root.join(pid.to_string());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("environ"), environ).unwrap();
+        fs::write(dir.join("cmdline"), cmdline).unwrap();
+    }
+
+    #[test]
+    fn is_game_pid_by_steam_id_or_listed_exe() {
+        let root = tempfile::tempdir().unwrap();
+        let table = super::super::discord::Table::parse(br#"[{"n":"ETS2","d":"2","i":null,"s":null,"x":["eurotrucks2.exe"]}]"#).unwrap();
+        fake_proc(root.path(), 10, b"HOME=/h\0SteamAppId=730\0", b"");
+        fake_proc(root.path(), 11, b"SteamAppId=223850\0", b""); // 3DMark: an idle app
+        fake_proc(root.path(), 12, b"HOME=/h\0", b"/usr/bin/firefox\0");
+        fake_proc(root.path(), 13, b"HOME=/h\0", b"Z:\\Games\\ETS2\\eurotrucks2.exe\0");
+        assert!(is_game_pid_in(root.path(), 10, &table));
+        assert!(!is_game_pid_in(root.path(), 11, &table));
+        assert!(!is_game_pid_in(root.path(), 12, &table));
+        assert!(is_game_pid_in(root.path(), 13, &table));
+        assert!(!is_game_pid_in(root.path(), 99, &table), "a pid that's gone");
+    }
 
     #[test]
     fn steam_shortcut_ids_are_not_steam_games() {

@@ -8,3 +8,8 @@ pub mod ring;
 pub use file::{presses_in, Press};
 pub use keys::Key;
 pub use ring::{InputRing, Inputs, Status};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{start, CaptureHandle};

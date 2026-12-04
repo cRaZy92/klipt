@@ -133,15 +133,71 @@ pub enum Status {
     Working,
 }
 
-/// The app's input state: the ring, what Settings shows and the running capture.
+/// The app's input state: the ring and what Settings shows.
 pub struct Inputs {
     pub ring: Mutex<InputRing>,
-    pub status: Mutex<Status>,
+    state: Mutex<StatusParts>,
+}
+
+#[derive(Clone, Copy)]
+struct StatusParts {
+    running: bool,
+    access: bool,
+    focused: bool,
 }
 
 impl Inputs {
     pub fn new(keep: Duration) -> Inputs {
-        Inputs { ring: Mutex::new(InputRing::new(keep)), status: Mutex::new(Status::Off) }
+        Inputs {
+            ring: Mutex::new(InputRing::new(keep)),
+            state: Mutex::new(StatusParts { running: false, access: true, focused: false }),
+        }
+    }
+
+    fn parts(&self) -> std::sync::MutexGuard<'_, StatusParts> {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn ring(&self) -> std::sync::MutexGuard<'_, InputRing> {
+        self.ring.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn status(&self) -> Status {
+        let p = *self.parts();
+        match p {
+            StatusParts { running: false, .. } => Status::Off,
+            StatusParts { access: false, .. } => Status::NoAccess,
+            StatusParts { focused: true, .. } => Status::Working,
+            _ => Status::Waiting,
+        }
+    }
+
+    /// Capture started or stopped. Stopping forgets every press.
+    pub fn set_running(&self, running: bool) {
+        let mut p = self.parts();
+        p.running = running;
+        if !running {
+            p.focused = false;
+            p.access = true;
+            let mut ring = self.ring();
+            ring.focus(Instant::now(), false);
+            ring.clear();
+        }
+    }
+
+    /// Whether any input device could be read.
+    pub fn set_access(&self, ok: bool) {
+        self.parts().access = ok;
+    }
+
+    /// The focused window is (or isn't) a game.
+    pub fn set_focus(&self, at: Instant, game_focused: bool) {
+        self.parts().focused = game_focused;
+        self.ring().focus(at, game_focused);
+    }
+
+    pub fn key(&self, at: Instant, key: crate::inputs::Key, down: bool) {
+        self.ring().key(at, key, down);
     }
 }
 
@@ -215,6 +271,23 @@ mod tests {
         r.end_hold();
         r.key(ms(b, 20_000), Key::E, true);
         assert_eq!(r.len(), 1);
+    }
+
+    #[test]
+    fn status_follows_access_and_focus() {
+        let inputs = Inputs::new(Duration::from_secs(60));
+        let now = Instant::now();
+        inputs.set_running(true);
+        assert_eq!(inputs.status(), Status::Waiting);
+        inputs.set_focus(now, true);
+        assert_eq!(inputs.status(), Status::Working);
+        inputs.set_access(false);
+        assert_eq!(inputs.status(), Status::NoAccess);
+        inputs.set_access(true);
+        inputs.set_focus(now, false);
+        assert_eq!(inputs.status(), Status::Waiting);
+        inputs.set_running(false);
+        assert_eq!(inputs.status(), Status::Off);
     }
 
     #[test]

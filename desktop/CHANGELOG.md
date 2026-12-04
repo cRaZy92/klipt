@@ -10,6 +10,13 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- A new Friends screen. At the top: how many friends you have, how many clips they shared this
+  week, how many views their clips have, and who was most active this week. Each friend gets a
+  card with their banner, clips and views, their usual game and when they last shared a clip,
+  marked when they posted this week. Search and sort your friends (recently active, name, most
+  clips). Requests waiting for you stand out at the top, adding friends and invite links sit in
+  a panel beside the list, and Unfriend moved into the ⋯ menu with a question first.
+
 ### Fixed
 
 - A tidier look across the app: every screen's title sits in the same place, text boxes and

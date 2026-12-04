@@ -1097,6 +1097,7 @@
   "profile.searchLabel": "Search these clips",
   "profile.searchPlaceholder": "Search {name}'s clips",
   "profile.sortBy": "Sort by",
+  "profile.topMissing": "That clip isn't available anymore.",
   "profile.viewsWord": {
     "one": "view",
     "other": "views"

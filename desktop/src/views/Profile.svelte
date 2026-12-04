@@ -56,6 +56,29 @@
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
   let playing = $state<FeedClip | null>(null);
+  /** The most watched clip is being looked up (it's often older than the clips loaded). */
+  let findingTop = $state(false);
+
+  /** Plays their most watched clip: from the loaded clips, else from the first "most viewed" page. */
+  async function playTop(id: string) {
+    const loadedClip = clips.find((c) => c.id === id);
+    if (loadedClip) {
+      playing = loadedClip;
+      return;
+    }
+    findingTop = true;
+    try {
+      const page = await api.feedClips(null, null, null, false, null, false, username, "views");
+      const found = page.items.find((c) => c.id === id);
+      if (found) playing = found;
+      else toast(t("profile.topMissing"), "error");
+    } catch (e) {
+      if (errorCode(e) === "unauthorized") onunauthorized();
+      else toast(errorMessage(e), "error");
+    } finally {
+      findingTop = false;
+    }
+  }
   let busy = $state(false);
   let now = $state(Date.now());
   /** Their clips, or their built-in Favorites album (the clips they starred that you may see). */
@@ -355,14 +378,9 @@
             </div>
             {#if profile?.stats?.top}
               {@const top = profile.stats.top}
-              {@const topClip = clips.find((c) => c.id === top.id)}
               <p class="top-clip">
                 <span class="faint">{t("profile.mostWatched")}</span>
-                {#if topClip}
-                  <button class="link" onclick={() => (playing = topClip)}>{top.title}</button>
-                {:else}
-                  <b>{top.title}</b>
-                {/if}
+                <button class="link" onclick={() => playTop(top.id)} disabled={findingTop} title={t("common.playTitle", { title: top.title })}>{top.title}</button>
                 <span>{viewsLabel(top.views)}</span>
               </p>
             {/if}
@@ -813,7 +831,6 @@
   .faint {
     color: var(--text-faint);
   }
-  .top-clip b,
   .link {
     min-width: 0;
     overflow: hidden;
@@ -830,8 +847,17 @@
     font-weight: 600;
     cursor: pointer;
   }
+  .link {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
+    text-underline-offset: 3px;
+  }
   .link:hover {
     color: var(--accent-text);
+    text-decoration-color: currentColor;
+  }
+  .link:disabled {
+    cursor: progress;
   }
   @media (max-width: 760px) {
     .hero-stats {

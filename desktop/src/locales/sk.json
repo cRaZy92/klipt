@@ -1139,6 +1139,7 @@
   "profile.searchLabel": "Hľadať v týchto klipoch",
   "profile.searchPlaceholder": "Hľadať v klipoch: {name}",
   "profile.sortBy": "Zoradiť podľa",
+  "profile.topMissing": "Ten klip už nie je dostupný.",
   "profile.viewsWord": {
     "one": "zhliadnutie",
     "few": "zhliadnutia",

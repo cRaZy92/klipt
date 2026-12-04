@@ -29,6 +29,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   ` key on keycaps is easier to see.
 - Settings → Clips folder dims the cleanup options while cleanup is off. The "Buffer location"
   card, whose only other choice never worked, is gone.
+- On a profile, the most watched clip's name always plays it, even when it's an older clip
+  that isn't on screen yet, and it looks like a link.
 - Big numbers read better: 1,203 views on a profile, 1.1 TB on the admin page.
 - The Slovak "Stlač … v hre" line on My clips no longer breaks in the middle.
 

@@ -269,9 +269,9 @@
               <div class="actions">
                 {#if !q.resolvedAt}
                   {#if q.clip && !q.clip.hidden}<button class="btn btn-sm" onclick={() => queueAction(q, "hide")}>{t("admin.hideClip")}</button>{/if}
-                  {#if q.clip}<button class="btn btn-sm btn-danger-soft" onclick={() => queueAction(q, "delete")}>{t("admin.deleteClip")}</button>{/if}
+                  {#if q.clip}<button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "delete")}>{t("admin.deleteClip")}</button>{/if}
                   {#if !q.subject.disabled && q.subject.username !== myUsername}
-                    <button class="btn btn-sm btn-danger-soft" onclick={() => queueAction(q, "disable")}>{t("admin.disableUser")}</button>
+                    <button class="btn btn-sm btn-danger" onclick={() => queueAction(q, "disable")}>{t("admin.disableUser")}</button>
                   {/if}
                   <button class="btn btn-sm" onclick={() => queueAction(q, "dismiss")}>{t("admin.dismiss")}</button>
                 {:else}
@@ -317,7 +317,7 @@
             <div class="actions">
               <button class="btn btn-sm" disabled={busy.has(`pw-${u.id}`)} onclick={() => passwordLink(u)} title={t("admin.passwordLinkTitle")}>{t("admin.passwordLink")}</button>
               {#if u.username !== myUsername}
-                <button class="btn btn-sm" class:btn-danger-soft={!u.disabled} onclick={() => setDisabled(u, !u.disabled)}>{u.disabled ? t("admin.enable") : t("admin.disable")}</button>
+                <button class="btn btn-sm" class:btn-danger={!u.disabled} onclick={() => setDisabled(u, !u.disabled)}>{u.disabled ? t("admin.enable") : t("admin.disable")}</button>
               {/if}
             </div>
           </li>

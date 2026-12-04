@@ -21,7 +21,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 ### Fixed
 
 - Calmer buttons everywhere: flat colours instead of gradients and glows, the same rounded
-  corners throughout, and red buttons only where you confirm something final.
+  corners throughout. Buttons that delete or remove something are outlined in red and only
+  fill when you point at them, so they never look like the main button, even with a red accent.
 - A tidier look across the app: every screen's title sits in the same place, text boxes and
   buttons in a row line up, and Albums and Admin say "Refresh" on their refresh button.
 - Settings → Hotkey is now Shortcuts, and its first card says what it does: Save a clip. The

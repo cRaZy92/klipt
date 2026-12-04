@@ -227,29 +227,22 @@ select {
   background: var(--surface-3);
 }
 
+/* Destructive: never solid at rest, so it can't be mistaken for a main action even when the
+   accent colour is red too (Crimson, Rose, Sunset). Red text and border; fills on hover. */
 .btn-danger {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--danger) 82%, #000);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  color: #fff;
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border-strong));
+  background: var(--surface-2);
+  color: var(--danger-text);
 }
 
 .btn-danger:hover:not(:disabled) {
   border-color: transparent;
-  background: color-mix(in srgb, var(--danger) 70%, #000);
-}
-
-/* A red action in a list or menu; the confirmation it opens uses .btn-danger. */
-.btn-danger-soft {
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-  background: var(--danger-soft);
-  color: var(--danger-text);
-}
-
-.btn-danger-soft:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
-  background: color-mix(in srgb, var(--danger) 22%, transparent);
+  background: color-mix(in srgb, var(--danger) 82%, #000);
   color: #fff;
+}
+
+.btn-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 70%, #000);
 }
 
 /* "Save clip now": a record button. The dot is drawn by `.rec-dot`. */

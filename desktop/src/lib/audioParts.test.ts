@@ -4,7 +4,14 @@ import {
   addPart,
   gainAt,
   gainPoints,
+  gainToY,
+  levelForGain,
   levelLabel,
+  lineGainAt,
+  partIndexAt,
+  volumeForGain,
+  volumeLine,
+  yToGain,
   movePart,
   nextLevel,
   partsOn,
@@ -116,5 +123,41 @@ describe("gainAt and gainPoints", () => {
       { ms: 1500, gain: 0 },
       { ms: 1600, gain: 0 },
     ]);
+  });
+});
+
+describe("the volume line", () => {
+  it("puts 100% in the middle of the lane, 0 at the bottom and 200% at the top", () => {
+    expect([0, 1, 2, 3].map(gainToY)).toEqual([1, 0.5, 0, 0]);
+    expect([1, 0.5, 0, -1].map(yToGain)).toEqual([0, 1, 2, 2]);
+  });
+
+  it("turns a dragged gain into a part's level, relative to the track and snapped to 100%", () => {
+    expect(levelForGain(0.25, 0.5)).toBe(0.5);
+    expect(levelForGain(0.98, 1)).toBe(1);
+    expect(levelForGain(1.5, 1)).toBe(1.5);
+    expect(levelForGain(1.9, 0.5)).toBe(2);
+    expect(levelForGain(0.3, 0)).toBe(0.3);
+    expect(levelForGain(-1, 1)).toBe(0);
+  });
+
+  it("turns a dragged gain outside parts into the track's slider (at most 100)", () => {
+    expect([0, 0.333, 0.97, 1.6].map(volumeForGain)).toEqual([0, 33, 100, 100]);
+  });
+
+  it("finds the part under a time on one track", () => {
+    const parts = [p(0, 1000, 2000), p(1, 1000, 2000)];
+    expect(partIndexAt(parts, 1, 1500)).toBe(1);
+    expect(partIndexAt(parts, 1, 2000)).toBe(-1);
+    expect(partIndexAt(parts, 2, 1500)).toBe(-1);
+  });
+
+  it("scales the parts' gain by the track's and reads between its points", () => {
+    const line = volumeLine([p(0, 1000, 2000, 1.5)], 0.5, 0, 3000);
+    expect(line[0]).toEqual({ ms: 0, gain: 0.5 });
+    expect(lineGainAt(line, 1500)).toBeCloseTo(0.75);
+    expect(lineGainAt(line, 1015)).toBeCloseTo(0.625);
+    expect(lineGainAt(line, 5000)).toBe(0.5);
+    expect(lineGainAt([], 5)).toBe(1);
   });
 });

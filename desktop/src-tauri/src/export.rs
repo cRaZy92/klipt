@@ -101,26 +101,30 @@ fn seconds(ms: u64) -> String {
 /// to be exact, long enough not to click. Shorter for a very short part.
 const AUDIO_RAMP_MS: u64 = 30;
 
+/// The loudest a part can be turned up to (twice its track's volume).
+const MAX_PART_LEVEL: f32 = crate::library::MAX_AUDIO_LEVEL;
+
 /// The `volume` filter (no labels) for audio track `track` at `vol`, with the parts of `audio`
 /// on that track muted or turned down. `offset_ms` is the file time of the input's `t = 0`.
 fn track_volume(track: u32, vol: f32, audio: &[crate::library::AudioRange], offset_ms: u64) -> String {
-    let parts: Vec<_> = audio.iter().filter(|r| r.track == track && r.level < 1.0).collect();
+    let parts: Vec<_> = audio.iter().filter(|r| r.track == track && r.level != 1.0).collect();
     if parts.is_empty() {
         return format!("volume={vol}");
     }
     let t = if offset_ms == 0 { "t".to_string() } else { format!("(t+{})", seconds(offset_ms)) };
-    // Per part, how far into it the sound is (0..1, ramped at both ends) times how much it drops.
-    // Parts on one track never overlap, so the drops just add up.
-    let drops: Vec<String> = parts
+    // Per part, how far into it the sound is (0..1, ramped at both ends) times how much it drops
+    // (or, for a part turned up, rises). Parts on one track never overlap, so the changes add up.
+    let changes: String = parts
         .iter()
         .map(|r| {
             let ramp = seconds((r.end_ms.saturating_sub(r.start_ms) / 2).clamp(1, AUDIO_RAMP_MS));
             let (s, e) = (seconds(r.start_ms), seconds(r.end_ms));
-            let drop = 1.0 - r.level.clamp(0.0, 1.0);
-            format!("{drop:.4}*clip(({t}-{s})/{ramp},0,1)*clip(({e}-{t})/{ramp},0,1)")
+            let drop = 1.0 - r.level.clamp(0.0, MAX_PART_LEVEL);
+            let sign = if drop >= 0.0 { '-' } else { '+' };
+            format!("{sign}{:.4}*clip(({t}-{s})/{ramp},0,1)*clip(({e}-{t})/{ramp},0,1)", drop.abs())
         })
         .collect();
-    format!("volume=volume='{vol}*max(0,1-{})':eval=frame", drops.join("-"))
+    format!("volume=volume='{vol}*max(0,1{changes})':eval=frame")
 }
 
 /// How long a zoom takes to ease in (and out): at most 400 ms, at most half of the zoom.
@@ -1194,6 +1198,14 @@ mod tests {
         let e = Edit { removed: vec![cut(2000, 3000)], audio: vec![part(0, 1000, 1100, 0.5)], ..edit(Some(500), None) };
         let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
         assert!(joined.contains("volume=volume='1*max(0,1-0.5000*clip((t-1.000)/0.030,0,1)*clip((1.100-t)/0.030,0,1))':eval=frame"), "{joined}");
+    }
+
+    #[test]
+    fn a_part_can_be_turned_up() {
+        let e = Edit { audio: vec![part(0, 1000, 1100, 1.5), part(0, 2000, 3000, 1.0)], ..edit(None, None) };
+        let joined = export_args(Path::new("i"), Path::new("o"), &e, &Tracks::default(), SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
+        // The part at 1.0 changes nothing, so it isn't in the filter.
+        assert!(joined.contains("volume=volume='1*max(0,1+0.5000*clip((t-1.000)/0.030,0,1)*clip((1.100-t)/0.030,0,1))':eval=frame"), "{joined}");
     }
 
     /// The mean loudness (dB) of `path`'s audio from `from_ms` for `len_ms`.

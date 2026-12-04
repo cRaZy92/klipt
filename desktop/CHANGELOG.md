@@ -10,6 +10,19 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Change the volume right on the timeline. Each sound lane has a yellow line: drag it up or down
+  to turn that track up or down, and its waveform shrinks or grows to match. With Advanced on,
+  Shift+drag marks a part of a track; drag the line inside it to set just that part anywhere from
+  muted to 200% (twice as loud). Uploads and exports sound the same.
+
+- A simpler editor. The Advanced switch under the video shows zoom, subtitles, blur, the input
+  display and parts of a track; with it off (the default), the editor is just trim, split and
+  volume. Zooms, subtitles and the rest you already made still show and play either way.
+
+- More room for the video. Drag the bar between the video and the timeline to share the space
+  your way (double-click puts it back). A clip with many sound tracks no longer squeezes the
+  video: the lanes get lower and scroll under the time ruler instead.
+
 ### Fixed
 
 - On Linux the recorder could stop capturing game and voice chat sound after running for a

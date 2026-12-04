@@ -70,6 +70,15 @@
   import ZoomBox from "../components/ZoomBox.svelte";
   import InputDisplayView from "../components/InputDisplay.svelte";
   import { DEFAULT_DISPLAY, nudge } from "../lib/inputDisplay";
+  import {
+    clampShare,
+    DEFAULT_TIMELINE_SHARE,
+    loadAdvanced,
+    loadTimelineShare,
+    saveAdvanced,
+    saveTimelineShare,
+    timelineMaxPx,
+  } from "../lib/editorLayout";
 
   let {
     clip,
@@ -82,6 +91,53 @@
     /** The clip was deleted: back to the library. */
     ondeleted: () => void;
   } = $props();
+
+  /**
+   * The advanced features show (zoom, subtitles, blur, the input display, parts of a track). Off,
+   * the editor is trim, split and volume; what was made with them still shows and plays.
+   */
+  let advanced = $state(loadAdvanced());
+
+  function toggleAdvanced() {
+    advanced = !advanced;
+    saveAdvanced(advanced);
+  }
+
+  /** The editor's height (px) and the share of it the timeline may take (the divider). */
+  let editorHeight = $state(0);
+  let timelineShare = $state(loadTimelineShare());
+  const timelineMax = $derived(timelineMaxPx(editorHeight, timelineShare));
+  /** The divider being dragged: the editor's box when the drag started. */
+  let splitDrag: { top: number; height: number } | null = null;
+  let editorEl = $state<HTMLElement>();
+
+  function splitDown(e: PointerEvent) {
+    if (e.button !== 0 || !editorEl) return;
+    e.preventDefault();
+    const r = editorEl.getBoundingClientRect();
+    splitDrag = { top: r.top, height: r.height };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function splitMove(e: PointerEvent) {
+    if (!splitDrag || !(splitDrag.height > 0)) return;
+    timelineShare = clampShare((splitDrag.top + splitDrag.height - e.clientY) / splitDrag.height);
+  }
+
+  function splitUp() {
+    if (!splitDrag) return;
+    splitDrag = null;
+    saveTimelineShare(timelineShare);
+  }
+
+  function splitKey(e: KeyboardEvent) {
+    const step = e.key === "ArrowUp" ? 0.05 : e.key === "ArrowDown" ? -0.05 : 0;
+    if (!step && e.key !== "Home") return;
+    e.preventDefault();
+    e.stopPropagation();
+    timelineShare = e.key === "Home" ? DEFAULT_TIMELINE_SHARE : clampShare(timelineShare + step);
+    saveTimelineShare(timelineShare);
+  }
 
   /** Plays every audio track on one clock; the muted video follows it. */
   const engine = new AudioEngine();
@@ -388,7 +444,7 @@
    * A drag on the timeline or a volume slider in progress: its changes become one undo step,
    * recorded when it ends (so a drag that rests is still one step).
    */
-  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part" | "inputs">(() => history?.record(editState));
+  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part" | "inputs" | "volume">(() => history?.record(editState));
 
   function applyState(s: EditState) {
     trim = s.trim;
@@ -1293,6 +1349,8 @@
     // Space plays even on a focused button (its press is prevented, so it isn't clicked).
     const action = editorKeyAction(e, keyTarget(e.target instanceof Element ? e.target : null), uploadOpen || parting !== null);
     if (!action) return;
+    // Z, T, B and K add what only the advanced editor shows.
+    if (!advanced && ["zoom", "subtitle", "blur", "inputs"].includes(action.kind)) return;
     e.preventDefault();
     if (action.kind === "undo") undo();
     else if (action.kind === "redo") redo();
@@ -1539,7 +1597,7 @@
   onpointercancel={() => gestures.end("slider")}
 />
 
-<section class="editor">
+<section class="editor" bind:this={editorEl} bind:clientHeight={editorHeight}>
   <header class="bar">
     <button class="btn btn-ghost back" onclick={onclose}>
       <Icon name="back" />
@@ -1773,9 +1831,43 @@
       {/if}
     </div>
 
-    <div class="timeline">
+    <!-- The divider: drag it to give the preview or the timeline more room (a focusable window
+         splitter: the arrows move it). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="splitter"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={t("editor.resizeTimeline")}
+      aria-valuenow={Math.round(timelineShare * 100)}
+      aria-valuemin={20}
+      aria-valuemax={75}
+      title={t("editor.resizeTimelineTitle")}
+      tabindex="0"
+      onpointerdown={splitDown}
+      onpointermove={splitMove}
+      onpointerup={splitUp}
+      onpointercancel={splitUp}
+      onlostpointercapture={splitUp}
+      ondblclick={() => {
+        timelineShare = DEFAULT_TIMELINE_SHARE;
+        saveTimelineShare(timelineShare);
+      }}
+      onkeydown={splitKey}
+    >
+      <span></span>
+    </div>
+
+    <div class="timeline" style:max-height="{timelineMax}px">
       <div class="transport">
-        <span class="transport-side"></span>
+        <span class="transport-side">
+          <label class="advanced" title={t("editor.advancedTitle")}>
+            <input type="checkbox" role="switch" checked={advanced} onchange={toggleAdvanced} />
+            <span class="switch" aria-hidden="true"></span>
+            {t("editor.advanced")}
+          </label>
+        </span>
         <div class="transport-main">
         <button class="btn btn-ghost btn-icon" onclick={() => stepBy(-frameMs)} aria-label={t("editor.prevFrame")} title={t("editor.prevFrameKey")}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1812,6 +1904,7 @@
         >
           <Icon name="scissors" size={15} /> {t("editor.split")}
         </button>
+        {#if advanced}
         <button
           class="btn btn-sm"
           onclick={zoomHere}
@@ -1848,6 +1941,7 @@
             <Icon name="keyboard" size={15} /> {t("editor.inputs")}
           </button>
         {/if}
+        {/if}
         </div>
         <label class="master" title={t("editor.masterTitle")}>
           <Icon name="volume" size={17} />
@@ -1868,7 +1962,7 @@
           <output>{masterVolume === 0 ? t("common.off") : `${masterVolume}%`}</output>
         </label>
       </div>
-      {#if clipInputs && inputDisplay?.on}
+      {#if advanced && clipInputs && inputDisplay?.on}
         <div class="inputs-bar">
           <span class="muted">{t("editor.inputsSize")}</span>
           <div class="segmented" role="group" aria-label={t("editor.inputsSize")}>
@@ -1961,6 +2055,8 @@
         onpartadd={partHere}
         view={timelineView}
         onview={(v) => (timelineView = v)}
+        {advanced}
+        onvolumegesture={(active) => (active ? gestures.start("volume") : gestures.end("volume"))}
       >
         {#snippet video()}
           <TrimBar
@@ -1986,10 +2082,13 @@
         <span><kbd>Space</kbd> {t("editor.hint.play")}</span>
         <span><kbd>I</kbd><kbd>O</kbd> {t("editor.hint.trim")}</span>
         <span><kbd>S</kbd> {t("editor.hint.split")}</span>
-        <span><kbd>Z</kbd> {t("editor.hint.zoom")}</span>
-        <span><kbd>T</kbd> {t("editor.hint.subtitle")}</span>
-        <span><kbd>B</kbd> {t("editor.hint.blur")}</span>
-        <span><kbd>Shift</kbd>+{t("editor.hint.mute")}</span>
+        <span>{t("editor.hint.volume")}</span>
+        {#if advanced}
+          <span><kbd>Z</kbd> {t("editor.hint.zoom")}</span>
+          <span><kbd>T</kbd> {t("editor.hint.subtitle")}</span>
+          <span><kbd>B</kbd> {t("editor.hint.blur")}</span>
+          <span><kbd>Shift</kbd>+{t("editor.hint.mute")}</span>
+        {/if}
         <span><kbd>←</kbd><kbd>→</kbd> {t("editor.hint.frame")}</span>
         <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> {t("editor.hint.second")}</span>
         <span><kbd>+</kbd><kbd>−</kbd> {t("editor.hint.or")} <kbd>Ctrl</kbd>+{t("editor.hint.timelineZoom")}</span>
@@ -2489,6 +2588,117 @@
     flex-direction: column;
     gap: 0.6rem;
     flex: none;
+    min-height: 0;
+  }
+
+  /* Only the lanes give way when the timeline is held to its height: they scroll. */
+  .timeline > :global(*) {
+    flex: none;
+  }
+
+  .timeline > :global(.lanes) {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  /* Between the preview and the timeline; the editor's gap is around it. */
+  .splitter {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 0.6rem;
+    margin: -0.8rem 0 -0.4rem;
+    border-radius: 4px;
+    cursor: ns-resize;
+    touch-action: none;
+  }
+
+  .splitter span {
+    width: 3rem;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 0.15s, width 0.15s;
+  }
+
+  .splitter:hover span,
+  .splitter:focus-visible span {
+    width: 4.5rem;
+    background: var(--accent);
+  }
+
+  .splitter:focus-visible {
+    outline: none;
+  }
+
+  /* The Advanced switch, at the left of the controls. */
+  .transport-side {
+    display: flex;
+    align-items: center;
+  }
+
+  .advanced {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .advanced:hover {
+    color: var(--text);
+  }
+
+  .advanced input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .switch {
+    position: relative;
+    flex: none;
+    width: 2.1rem;
+    height: 1.2rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface-3);
+    transition:
+      background 0.2s,
+      border-color 0.2s;
+  }
+
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition:
+      transform 0.2s var(--ease-out),
+      background 0.2s;
+  }
+
+  .advanced input:checked + .switch {
+    border-color: transparent;
+    background: var(--accent);
+  }
+
+  .advanced input:checked + .switch::after {
+    transform: translateX(0.9rem);
+    background: #fff;
+  }
+
+  .advanced input:focus-visible + .switch {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   /* Controls centred under the video; the master volume at the right. */

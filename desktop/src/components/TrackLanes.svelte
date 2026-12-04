@@ -23,7 +23,23 @@
   import { windowPeaks } from "../lib/waveform";
   import { edgeScroller, edgeSpeed } from "../lib/edgeScroll";
   import type { AudioRange, BlurRange, SubtitleRange, ZoomRange } from "../lib/api";
-  import { addPart, levelLabel, movePart, MIN_AUDIO_PART_MS, partsOn, resizePart, spanPart } from "../lib/audioParts";
+  import {
+    addPart,
+    gainToY,
+    levelForGain,
+    levelLabel,
+    lineGainAt,
+    movePart,
+    MIN_AUDIO_PART_MS,
+    partIndexAt,
+    partsOn,
+    resizePart,
+    setPartLevel,
+    spanPart,
+    volumeForGain,
+    volumeLine,
+    yToGain,
+  } from "../lib/audioParts";
   import { moveZoom, rampMs, resizeZoom } from "../lib/zoom";
   import { moveSubtitle, resizeSubtitle } from "../lib/subtitles";
   import { moveBlur, resizeBlur } from "../lib/blur";
@@ -90,6 +106,8 @@
     view,
     onview,
     video,
+    advanced = true,
+    onvolumegesture,
   }: {
     /** The clip's length in ms. */
     duration: number;
@@ -166,6 +184,13 @@
     onview: (view: TimeView) => void;
     /** The video lane: the TrimBar. */
     video: Snippet;
+    /**
+     * The editor's advanced features are on: parts of a track (Shift+drag, the button by its name)
+     * and the Blur button. Off, the lanes still show what was made with them.
+     */
+    advanced?: boolean;
+    /** A drag of a track's volume line started (true) or ended (false): one drag is one undo step. */
+    onvolumegesture?: (active: boolean) => void;
   } = $props();
 
   const ticks = $derived(rulerTicks(duration, view));
@@ -449,10 +474,15 @@
   let partDrag: { i: number; what: "move" | "start" | "end" | "span"; offset: number; anchor: number } | null =
     $state(null);
 
-  /** A press on an audio lane: Shift draws a new muted part; otherwise it seeks and scrubs. */
-  function laneDown(e: PointerEvent, track: number) {
+  /**
+   * A press on an audio lane: on the volume line it drags the line; with Shift (advanced) it
+   * draws a new muted part; otherwise it seeks and scrubs.
+   */
+  function laneDown(e: PointerEvent, tr: LaneTrack) {
     onlanedown?.();
-    if (e.button === 0 && e.shiftKey && !locked) {
+    const track = tr.track;
+    if (volumeDown(e, e.currentTarget as HTMLElement, tr, e.currentTarget as HTMLElement)) return;
+    if (e.button === 0 && e.shiftKey && !locked && advanced) {
       const area = e.currentTarget as HTMLElement;
       const ms = msAt(e, area);
       const added = addPart(audioParts, track, ms, trim, MIN_AUDIO_PART_MS);
@@ -471,7 +501,17 @@
     grab(e);
   }
 
-  function laneMove(e: PointerEvent) {
+  function laneMove(e: PointerEvent, tr: LaneTrack) {
+    if (volDrag) {
+      volumeTo(e);
+      return;
+    }
+    // Nothing held: show when the pointer is on the volume line.
+    if (!partDrag && scrubbing === null) {
+      const on = !locked && onLine(e, e.currentTarget as HTMLElement, tr);
+      if (on) hoverLine = tr.key;
+      else if (hoverLine === tr.key) hoverLine = null;
+    }
     if (partDrag?.what === "span") {
       if (edgeDrag) edgeDrag.e = e;
       partTo(e, e.currentTarget as HTMLElement);
@@ -481,17 +521,20 @@
   }
 
   function laneUp() {
-    if (partDrag?.what === "span") partUp();
+    if (volDrag) volumeUp();
+    else if (partDrag?.what === "span") partUp();
     else release();
   }
 
-  function partDown(e: PointerEvent, i: number) {
+  function partDown(e: PointerEvent, i: number, tr: LaneTrack) {
     if (e.button !== 0) return;
     onlanedown?.();
-    e.preventDefault();
-    e.stopPropagation();
     const block = e.currentTarget as HTMLElement;
     const area = block.parentElement as HTMLElement;
+    // On its volume line, the press sets the part's level instead of moving it.
+    if (volumeDown(e, area, tr, block)) return;
+    e.preventDefault();
+    e.stopPropagation();
     const p = audioParts[i];
     if (!p) return;
     onpartselect(i);
@@ -505,6 +548,10 @@
   }
 
   function partMove(e: PointerEvent) {
+    if (volDrag) {
+      volumeTo(e);
+      return;
+    }
     if (!partDrag) return;
     if (edgeDrag) edgeDrag.e = e;
     partTo(e, (e.currentTarget as HTMLElement).parentElement as HTMLElement);
@@ -525,6 +572,10 @@
   }
 
   function partUp() {
+    if (volDrag) {
+      volumeUp();
+      return;
+    }
     if (!partDrag) return;
     const { i, what } = partDrag;
     partDrag = null;
@@ -541,6 +592,104 @@
       onpartselect(i);
       onseek(audioParts[i].startMs);
     }
+  }
+
+  /**
+   * Each track's volume line over the view: its volume times its parts' levels, fades included,
+   * as points to join with straight lines.
+   */
+  const lines = $derived(
+    Object.fromEntries(
+      tracks.map((tr) => [
+        tr.key,
+        volumeLine(
+          audioParts.filter((p) => p.track === tr.track),
+          tr.volume / 100,
+          view.from,
+          view.to,
+        ),
+      ]),
+    ) as Record<string, { ms: number; gain: number }[]>,
+  );
+
+  /** The line as SVG points on a 100 × 100 box (stretched over the lane). */
+  const linePoints = (points: { ms: number; gain: number }[]) =>
+    points.map((p) => `${pct(p.ms).toFixed(3)},${(gainToY(p.gain) * 100).toFixed(2)}`).join(" ");
+
+  /** How far (px) from the volume line a press still grabs it. */
+  const LINE_GRAB_PX = 6;
+
+  /** The box the volume line is drawn in, on a lane's time area. */
+  const lineBox = (area: HTMLElement) => area.querySelector<HTMLElement>(".vol-box")?.getBoundingClientRect() ?? null;
+
+  /** The pointer is on track `tr`'s volume line (on `area`, its lane's time area). */
+  function onLine(e: PointerEvent, area: HTMLElement, tr: LaneTrack): boolean {
+    const box = lineBox(area);
+    if (!box?.height) return false;
+    const y = box.top + gainToY(lineGainAt(lines[tr.key] ?? [], msAt(e, area))) * box.height;
+    return Math.abs(e.clientY - y) <= LINE_GRAB_PX;
+  }
+
+  /**
+   * The volume line being dragged up or down: a part's (its level) or, outside the parts, the
+   * whole track's (its slider). `tag` is what the label by the pointer reads.
+   */
+  let volDrag = $state<{
+    key: string;
+    area: HTMLElement;
+    part: number | null;
+    trackGain: number;
+    ms: number;
+    tag: string;
+  } | null>(null);
+  /** The track whose volume line is under the pointer (it shows it can be dragged). */
+  let hoverLine = $state<string | null>(null);
+
+  /** A press on the volume line starts dragging it; false (nothing done) anywhere else. */
+  function volumeDown(e: PointerEvent, area: HTMLElement, tr: LaneTrack, holder: HTMLElement): boolean {
+    if (e.button !== 0 || locked || e.shiftKey || !onLine(e, area, tr)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const ms = msAt(e, area);
+    const i = partIndexAt(audioParts, tr.track, ms);
+    holder.setPointerCapture(e.pointerId);
+    volDrag = { key: tr.key, area, part: i >= 0 ? i : null, trackGain: tr.volume / 100, ms, tag: "" };
+    if (i >= 0) {
+      onpartselect(i);
+      onpartgesture(true);
+    } else {
+      onpartselect(null);
+      onvolumegesture?.(true);
+    }
+    volumeTo(e);
+    return true;
+  }
+
+  /** The dragged line follows the pointer's height (its time stays where the drag started). */
+  function volumeTo(e: PointerEvent) {
+    if (!volDrag) return;
+    const box = lineBox(volDrag.area);
+    if (!box?.height) return;
+    const gain = yToGain((e.clientY - box.top) / box.height);
+    if (volDrag.part !== null) {
+      const p = audioParts[volDrag.part];
+      if (!p) return;
+      const next = levelForGain(gain, volDrag.trackGain);
+      if (next !== p.level) onpartchange(setPartLevel(audioParts, volDrag.part, next));
+      volDrag.tag = levelLabel(next);
+    } else {
+      const next = volumeForGain(gain);
+      onvolume(volDrag.key, next);
+      volDrag.tag = level(next);
+    }
+  }
+
+  function volumeUp() {
+    if (!volDrag) return;
+    const wasPart = volDrag.part !== null;
+    volDrag = null;
+    if (wasPart) onpartgesture(false);
+    else onvolumegesture?.(false);
   }
 
   /** The share of a track's peaks (0–1) the view shows, for peaks covering `peaksFrom`–`peaksTo` of the clip. */
@@ -624,7 +773,17 @@
    * Draws the part of `peaks` the view shows across the canvas in device pixels, again whenever
    * the canvas is resized or the view moves.
    */
-  function waveform(canvas: HTMLCanvasElement, initial: { peaks: Float32Array | null; from: number; to: number }) {
+  type WaveInput = {
+    peaks: Float32Array | null;
+    from: number;
+    to: number;
+    /** The volume line over the view (`viewFrom`–`viewTo` ms): the waveform is drawn as loud as it plays. */
+    line: { ms: number; gain: number }[];
+    viewFrom: number;
+    viewTo: number;
+  };
+
+  function waveform(canvas: HTMLCanvasElement, initial: WaveInput) {
     let current = initial;
     function draw() {
       const dpr = window.devicePixelRatio || 1;
@@ -640,9 +799,18 @@
       const fit = windowPeaks(current.peaks, current.from, current.to, w);
       ctx.fillStyle = getComputedStyle(canvas).color;
       const mid = h / 2;
+      const { line, viewFrom, viewTo } = current;
+      // Faintly, the sound as recorded; on top, as loud as it plays (turned down parts shrink).
+      ctx.globalAlpha = 0.22;
       for (let x = 0; x < w; x++) {
-        const v = fit[x];
-        const half = Math.max(dpr / 2, Math.min(1, v) * mid);
+        const half = Math.max(dpr / 2, Math.min(1, fit[x]) * mid);
+        ctx.fillRect(x, mid - half, 1, half * 2);
+      }
+      ctx.globalAlpha = 1;
+      for (let x = 0; x < w; x++) {
+        const gain = lineGainAt(line, viewFrom + ((x + 0.5) / w) * (viewTo - viewFrom));
+        if (gain <= 0) continue;
+        const half = Math.max(dpr / 2, Math.min(1, fit[x] * gain) * mid);
         ctx.fillRect(x, mid - half, 1, half * 2);
       }
     }
@@ -650,8 +818,16 @@
     resized.observe(canvas);
     draw();
     return {
-      update(next: { peaks: Float32Array | null; from: number; to: number }) {
-        if (next.peaks === current.peaks && next.from === current.from && next.to === current.to) return;
+      update(next: WaveInput) {
+        if (
+          next.peaks === current.peaks &&
+          next.from === current.from &&
+          next.to === current.to &&
+          next.line === current.line &&
+          next.viewFrom === current.viewFrom &&
+          next.viewTo === current.viewTo
+        )
+          return;
         current = next;
         draw();
       },
@@ -662,7 +838,7 @@
   }
 </script>
 
-<div class="lanes" class:locked class:zoomed style:grid-template-rows={rows} use:wheel>
+<div class="lanes" class:locked class:zoomed class:compact={tracks.length > 3} style:grid-template-rows={rows} use:wheel>
   <div class="label ruler-label">
     <div class="timeline-zoom" title={t("lanes.zoomTimeline")}>
       <button
@@ -706,6 +882,7 @@
 
   <div class="label video-label">
     <span class="name">{t("lanes.video")}</span>
+    {#if advanced || blur}
     <button
       class="btn btn-sm blur"
       class:on={blur}
@@ -716,6 +893,7 @@
     >
       <Icon name="eye" size={14} /> {t("editor.blur")}
     </button>
+    {/if}
   </div>
   <div class="lane video">{@render video()}</div>
 
@@ -939,6 +1117,7 @@
     <div class="label" class:last={i === tracks.length - 1}>
       <div class="line">
         <span class="name" title={tr.name}>{tr.name}</span>
+        {#if advanced}
         <button
           class="add-part"
           aria-label={t("lanes.mutePart", { track: tr.name })}
@@ -948,6 +1127,7 @@
         >
           <Icon name="volume" size={12} />
         </button>
+        {/if}
         <output>{level(tr.volume)}</output>
       </div>
       <div class="line">
@@ -982,14 +1162,22 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="area"
-        title={t("lanes.shiftDrag", { track: tr.name })}
-        onpointerdown={(e) => laneDown(e, tr.track)}
-        onpointermove={laneMove}
+        class:on-line={hoverLine === tr.key || volDrag?.key === tr.key}
+        title={advanced ? t("lanes.lineTitleAdvanced", { track: tr.name }) : t("lanes.lineTitle", { track: tr.name })}
+        onpointerdown={(e) => laneDown(e, tr)}
+        onpointermove={(e) => laneMove(e, tr)}
+        onpointerleave={() => {
+          if (hoverLine === tr.key) hoverLine = null;
+        }}
         onpointerup={laneUp}
         onpointercancel={laneUp}
         onlostpointercapture={laneUp}
       >
-        <canvas class="wave {tr.key.startsWith('track-') ? 'track' : tr.key}" class:muted={tr.muted} use:waveform={{ peaks: tr.peaks, ...waveShare(tr) }}></canvas>
+        <canvas
+          class="wave {tr.key.startsWith('track-') ? 'track' : tr.key}"
+          class:muted={tr.muted}
+          use:waveform={{ peaks: tr.peaks, ...waveShare(tr), line: lines[tr.key] ?? [], viewFrom: view.from, viewTo: view.to }}
+        ></canvas>
         {#each shading.dims as d, i (i)}
           <div class="dim" style:left="{d.left}%" style:width="{d.width}%"></div>
         {/each}
@@ -1007,7 +1195,8 @@
           <!-- A pointer target for placing the part in time; Enter picks it from the keyboard. -->
           <div
             class="part-block"
-            class:down={p.level > 0}
+            class:down={p.level > 0 && p.level < 1}
+            class:up={p.level > 1}
             class:compact={!fit.showText}
             class:selected={selectedPart === i}
             class:moving={partDrag?.i === i && partDrag.what === "move"}
@@ -1019,7 +1208,7 @@
             title={t("lanes.dragTitle")}
             style:left="{pct(p.startMs)}%"
             style:width="{pct(p.endMs) - pct(p.startMs)}%"
-            onpointerdown={(e) => partDown(e, i)}
+            onpointerdown={(e) => partDown(e, i, tr)}
             onpointermove={partMove}
             onpointerup={partUp}
             onpointercancel={partUp}
@@ -1028,7 +1217,8 @@
           >
             <span class="zoom-edge start" aria-hidden="true" style:width="{fit.edgePx}px"></span>
             <span class="zoom-edge end" aria-hidden="true" style:width="{fit.edgePx}px"></span>
-            {#if fit.showText}
+            <!-- While its line is dragged, the label by the pointer shows the level instead. -->
+            {#if fit.showText && volDrag?.part !== i}
               {#if selectedPart === i && !locked}
                 <button
                   class="part-level"
@@ -1062,6 +1252,21 @@
             {/if}
           </div>
         {/each}
+        <!-- The volume line (Premiere's "rubber band"): drag it up or down. Over the parts, so a
+             press on it inside one sets that part's level. -->
+        <div class="vol-box" aria-hidden="true">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+            <line class="unity" x1="0" x2="100" y1="50" y2="50" />
+            <polyline points={linePoints(lines[tr.key] ?? [])} />
+          </svg>
+          {#if volDrag?.key === tr.key}
+            <span
+              class="vol-tag"
+              style:left="{pct(volDrag.ms)}%"
+              style:top="{gainToY(lineGainAt(lines[tr.key] ?? [], volDrag.ms)) * 100}%">{volDrag.tag}</span
+            >
+          {/if}
+        </div>
       </div>
     </div>
   {/each}
@@ -1113,7 +1318,10 @@
     position: relative;
     display: grid;
     grid-template-columns: 170px minmax(0, 1fr);
-    overflow: hidden;
+    /* Many tracks: the lanes scroll under the ruler, so the preview keeps its room. */
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     background: var(--surface);
@@ -1222,8 +1430,15 @@
 
   .ruler-label,
   .ruler {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     height: 1.6rem;
     padding: 0;
+  }
+
+  .ruler {
+    background: var(--surface);
   }
 
   /* The timeline's zoom: − slider + in the ruler's corner. */
@@ -1362,6 +1577,75 @@
   .lane.audio {
     height: 3.4rem;
     background: var(--bg);
+  }
+
+  /* More than three tracks: lower lanes, so more fit. */
+  .compact .lane.audio {
+    height: 2.75rem;
+  }
+
+  .compact .label:has(.mute) {
+    gap: 0.15rem;
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+  }
+
+  /* The volume line, over the waveform and the parts (only the line itself takes the pointer,
+     through the lane's own handlers). */
+  .vol-box {
+    position: absolute;
+    top: 0.3rem;
+    left: 0;
+    width: 100%;
+    height: calc(100% - 0.6rem);
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .vol-box svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .vol-box polyline {
+    fill: none;
+    stroke: #ffd36b;
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.9;
+  }
+
+  .vol-box .unity {
+    stroke: rgba(255, 255, 255, 0.12);
+    stroke-width: 1px;
+    stroke-dasharray: 3 4;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .on-line .vol-box polyline {
+    stroke-width: 2.5px;
+    opacity: 1;
+  }
+
+  .on-line,
+  .on-line .part-block {
+    cursor: ns-resize !important;
+  }
+
+  .vol-tag {
+    position: absolute;
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+    background: rgba(5, 4, 10, 0.85);
+    color: #ffd36b;
+    font-size: 0.7rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    transform: translate(-50%, -135%);
   }
 
   .lane.zoom {
@@ -1524,16 +1808,21 @@
     border: 1px solid var(--border-strong);
     border-radius: 6px;
     background:
-      repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 8px),
-      rgba(11, 10, 16, 0.85);
+      repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 0 2px, transparent 2px 8px),
+      rgba(11, 10, 16, 0.35);
     color: var(--text);
     cursor: grab;
     touch-action: none;
   }
   .part-block.down {
     background:
-      repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 8px),
-      rgba(11, 10, 16, 0.5);
+      repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 8px),
+      rgba(11, 10, 16, 0.2);
+  }
+  /* Turned up: a warm tint instead of the hatching. */
+  .part-block.up {
+    background: rgba(255, 211, 107, 0.08);
+    border-color: rgba(255, 211, 107, 0.45);
   }
   .part-block.moving {
     cursor: grabbing;

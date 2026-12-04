@@ -198,9 +198,13 @@ pub struct SubtitleRange {
 /// The shortest part of a lane that can be muted or turned down.
 pub const MIN_AUDIO_RANGE_MS: u64 = 200;
 
+/// The loudest an audio part can be turned up to: twice its track's volume (+6 dB).
+pub const MAX_AUDIO_LEVEL: f32 = 2.0;
+
 /// A part of one audio track muted or turned down in the editor: during `start_ms..end_ms` (into
 /// the video file) track `track` (0 = the game, then mic, voice chat and any others, as the file
-/// has them) plays at `level` (0 = silent, below 1) of its volume. The video isn't cut.
+/// has them) plays at `level` (0 = silent, 1 = as it is, up to `MAX_AUDIO_LEVEL` = turned up) of
+/// its volume. The video isn't cut.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioRange {

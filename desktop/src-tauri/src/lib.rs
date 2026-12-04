@@ -124,6 +124,7 @@ pub fn run() {
             // Discord's game list for detection: loaded and kept fresh in the background.
             games::discord::start(data_dir.clone());
             // The input display's key capture, if the user turned it on.
+            crate::inputs::set_shortcuts(&[&settings.hotkey, &settings.screenshot_hotkey, &settings.record_hotkey]);
             inputs::apply(settings.input_capture, settings.buffer_seconds, &data_dir);
             app.manage(recorder::spawn_for_app(app.handle(), data_dir, &settings));
             smoke::start(app.handle());

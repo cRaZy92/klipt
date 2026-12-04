@@ -7,6 +7,7 @@ pub mod keys;
 pub mod layout;
 pub mod rawinput;
 pub mod ring;
+pub mod shortcut;
 
 pub use file::{presses_in, Press};
 pub use keys::Key;
@@ -45,6 +46,19 @@ pub fn shared() -> &'static Arc<Inputs> {
 
 #[cfg(any(target_os = "linux", windows))]
 static CAPTURE: Mutex<Option<CaptureHandle>> = Mutex::new(None);
+
+/// Klipt's shortcuts, left out of saved clips (`shortcut`).
+static SHORTCUTS: Mutex<Vec<shortcut::Combo>> = Mutex::new(Vec::new());
+
+/// Sets the shortcuts left out of saved clips: the save, screenshot and record shortcuts.
+pub fn set_shortcuts(accels: &[&str]) {
+    let combos = accels
+        .iter()
+        .filter_map(|a| crate::hotkey::normalize(a).ok())
+        .filter_map(|a| shortcut::Combo::parse(&a))
+        .collect();
+    *SHORTCUTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = combos;
+}
 
 /// Starts or stops capture to match the setting; the ring keeps `buffer_seconds` + 5 s.
 pub fn apply(on: bool, buffer_seconds: u32, data_dir: &Path) {
@@ -116,6 +130,8 @@ pub fn save_for_clip(path: &PathBuf, window: InputWindow, duration_ms: u64) -> b
         return false;
     }
     let presses = presses_for(&shared().ring(), window, duration_ms);
+    let combos = SHORTCUTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let presses = shortcut::without_shortcuts(presses, &combos, duration_ms);
     if presses.is_empty() {
         return false;
     }
@@ -158,5 +174,50 @@ mod tests {
         let got = presses_for(&ring, InputWindow::StartsAt(b), 2_000);
         assert_eq!(got, vec![Press { key: Key::A, start_ms: 1_000, end_ms: 1_200 }]);
         assert!(presses_for(&ring, InputWindow::None, 2_000).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::shortcut::*;
+    use super::{Key, Press};
+
+    fn p(key: Key, start_ms: u64, end_ms: u64) -> Press {
+        Press { key, start_ms, end_ms }
+    }
+
+    #[test]
+    fn reads_klipt_shortcuts_as_keys() {
+        let alt = Combo::parse("Alt+Backquote").unwrap();
+        assert_eq!(alt.key, Key::Backquote);
+        assert!(alt.is_modifier(Key::LAlt) && alt.is_modifier(Key::RAlt) && !alt.is_modifier(Key::LCtrl));
+        assert_eq!(Combo::parse("Ctrl+Shift+S").unwrap().key, Key::S);
+        assert_eq!(Combo::parse("Alt+1").unwrap().key, Key::Digit1);
+        assert_eq!(Combo::parse("F9").unwrap().key, Key::F9);
+        assert_eq!(Combo::parse("Alt+PageUp"), None, "a key the display doesn't know");
+        assert_eq!(Combo::parse(""), None);
+    }
+
+    #[test]
+    fn the_save_shortcut_at_the_end_is_left_out() {
+        let combos = [Combo::parse("Alt+Backquote").unwrap()];
+        let presses = vec![
+            p(Key::W, 0, 9000),
+            p(Key::LAlt, 200, 300),          // Alt used in the game, early: kept
+            p(Key::Backquote, 2000, 2100),   // ` alone mid-clip: kept
+            p(Key::LAlt, 9500, 10_000),      // the shortcut, held to the end
+            p(Key::Backquote, 9600, 9700),
+        ];
+        assert_eq!(
+            without_shortcuts(presses, &combos, 10_000),
+            vec![p(Key::W, 0, 9000), p(Key::LAlt, 200, 300), p(Key::Backquote, 2000, 2100)]
+        );
+    }
+
+    #[test]
+    fn the_record_shortcut_at_the_start_is_left_out() {
+        let combos = [Combo::parse("Ctrl+Alt+Backquote").unwrap()];
+        let presses = vec![p(Key::LCtrl, 0, 150), p(Key::LAlt, 0, 150), p(Key::Backquote, 0, 80), p(Key::D, 50, 400)];
+        assert_eq!(without_shortcuts(presses, &combos, 60_000), vec![p(Key::D, 50, 400)]);
     }
 }

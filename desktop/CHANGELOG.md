@@ -13,7 +13,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Show your keys on a clip. Turn on Settings → Recording → "Record keyboard and mouse for the
   input display", and each clip saved while a game is focused keeps the keys and mouse buttons
   you pressed. In the editor, Inputs (or K) shows them on the video, lit while held; drag them
-  anywhere, pick a size, and nudge them earlier or later if they're off. Uploads and exports
+  anywhere, pick a size, and nudge them earlier or later if they're off. It shows W, A, S, D
+  and the left and right mouse buttons. Uploads and exports
   show them too. Your presses stay on your PC, and nothing is recorded outside a game.
 
 - A new Friends screen. At the top: how many friends you have, how many clips they shared this

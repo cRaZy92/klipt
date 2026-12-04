@@ -129,10 +129,11 @@ mod tests {
 
     #[test]
     fn ass_has_one_unlit_box_and_label_per_key() {
-        let presses = [press(Key::W, 0, 100), press(Key::A, 0, 100)];
+        // The six keys of the cluster, two of them pressed; Space isn't shown.
+        let presses = [press(Key::W, 0, 100), press(Key::A, 0, 100), press(Key::Space, 0, 100)];
         let lines = ass_lines(&layout(&presses), &presses, &D, &[(0, 5_000)], (1920, 1080));
-        assert_eq!(lines.iter().filter(|l| l.starts_with("Dialogue: 1,0:00:00.00,0:00:05.00,")).count(), 2);
-        assert_eq!(lines.iter().filter(|l| l.starts_with("Dialogue: 3,")).count(), 2);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("Dialogue: 1,0:00:00.00,0:00:05.00,")).count(), 6);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("Dialogue: 3,")).count(), 6);
         assert_eq!(lit(&lines).len(), 2);
         assert!(lines.iter().any(|l| l.contains("}W")), "{lines:?}");
     }
@@ -181,13 +182,5 @@ mod tests {
         let d = InputDisplay { on: false, ..D };
         assert!(ass_lines(&layout(&presses), &presses, &d, &[(0, 5_000)], (1920, 1080)).is_empty());
         assert!(ass_lines(&layout(&[]), &[], &D, &[(0, 5_000)], (1920, 1080)).is_empty());
-    }
-
-    #[test]
-    fn arrows_are_drawn_not_written() {
-        let presses = [press(Key::Up, 0, 100)];
-        let lines = ass_lines(&layout(&presses), &presses, &D, &[(0, 5_000)], (1920, 1080));
-        let label = lines.iter().find(|l| l.starts_with("Dialogue: 3,")).unwrap();
-        assert!(label.contains("\\p1") && !label.contains('↑'), "{label}");
     }
 }

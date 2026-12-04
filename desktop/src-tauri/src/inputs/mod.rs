@@ -118,10 +118,11 @@ pub struct ClipInputs {
     pub presses: Vec<Press>,
 }
 
-/// The presses saved at `path` (a clip's inputs file), or None when it has none.
+/// The presses saved at `path` (a clip's inputs file), or None when it has none the display shows.
 pub fn clip_inputs(path: &Path) -> Option<ClipInputs> {
-    let presses = file::read(path).ok().filter(|p| !p.is_empty())?;
-    Some(ClipInputs { layout: layout::layout(&presses), presses })
+    let presses = file::read(path).ok()?;
+    let layout = layout::layout(&presses);
+    (!layout.keys.is_empty()).then_some(ClipInputs { layout, presses })
 }
 
 /// Writes a saved clip's presses to `path`, if it has any. Returns whether a file was written.
@@ -156,7 +157,9 @@ mod tests {
         file::write(&path, &[Press { key: Key::W, start_ms: 0, end_ms: 100 }]).unwrap();
         let got = clip_inputs(&path).unwrap();
         assert_eq!(got.presses.len(), 1);
-        assert_eq!(got.layout.keys.len(), 1);
+        assert_eq!(got.layout.keys.len(), 6, "the whole cluster");
+        file::write(&path, &[Press { key: Key::Space, start_ms: 0, end_ms: 100 }]).unwrap();
+        assert_eq!(clip_inputs(&path), None, "no key the display shows: no Inputs button");
     }
 
     #[test]

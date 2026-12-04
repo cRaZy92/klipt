@@ -207,7 +207,7 @@ pub(crate) fn reencodes(edit: &Edit) -> bool {
 }
 
 fn draws_inputs(edit: &Edit) -> bool {
-    edit.input_display.is_some_and(|d| d.on) && !edit.inputs.is_empty()
+    edit.input_display.is_some_and(|d| d.on) && !crate::inputs::layout::layout(&edit.inputs).keys.is_empty()
 }
 
 /// The input display's ASS lines for an export of `edit` on a `size` picture of a file
@@ -1044,6 +1044,8 @@ mod tests {
         assert!(reencodes(&on));
         assert!(!reencodes(&Edit { input_display: Some(InputDisplay { on: false, ..d }), ..on.clone() }));
         assert!(!reencodes(&Edit { inputs: Vec::new(), ..on.clone() }), "no presses, nothing to draw");
+        let space = Press { key: Key::Space, ..w };
+        assert!(!reencodes(&Edit { inputs: vec![space], ..on.clone() }), "no key the display shows");
     }
 
     // Review Focus 2: a zoom across a removed part plays right on both sides of the cut.

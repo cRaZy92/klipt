@@ -18,7 +18,7 @@ use windows::Win32::UI::Input::{
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetMessageW, PostThreadMessageW, EVENT_SYSTEM_FOREGROUND, HWND_MESSAGE, MSG,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, PostThreadMessageW, EVENT_SYSTEM_FOREGROUND, HWND_MESSAGE, MSG,
     WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WM_INPUT, WM_QUIT,
 };
 
@@ -77,7 +77,6 @@ unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
 }
 
 unsafe fn run(inputs: Arc<Inputs>, data_dir: PathBuf, ready: &std::sync::mpsc::Sender<u32>) {
-    let _ = ready.send(GetCurrentThreadId());
     let window = match CreateWindowExW(
         WINDOW_EX_STYLE(0),
         w!("STATIC"),
@@ -98,6 +97,9 @@ unsafe fn run(inputs: Arc<Inputs>, data_dir: PathBuf, ready: &std::sync::mpsc::S
             return;
         }
     };
+    // The thread has a message queue now (creating a window makes one), so the WM_QUIT that
+    // stops it can't be lost: it's only told where to post once there's somewhere to post to.
+    let _ = ready.send(GetCurrentThreadId());
     let devices = [
         RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: window },
         RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: window },
@@ -115,6 +117,9 @@ unsafe fn run(inputs: Arc<Inputs>, data_dir: PathBuf, ready: &std::sync::mpsc::S
         if msg.message == WM_INPUT {
             read_input(&inputs, HRAWINPUT(msg.lParam.0 as *mut core::ffi::c_void));
         }
+        // WM_INPUT must reach DefWindowProc (the STATIC class's procedure ends there) so the
+        // system frees the input's data.
+        DispatchMessageW(&msg);
     }
     if !hook.is_invalid() {
         let _ = UnhookWinEvent(hook);

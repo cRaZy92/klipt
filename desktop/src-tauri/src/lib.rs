@@ -21,6 +21,7 @@ pub mod hotkey;
 pub mod i18n;
 pub mod import;
 pub mod import_date;
+pub mod inputs;
 pub mod jobs;
 #[cfg(target_os = "linux")]
 mod autostart_linux;

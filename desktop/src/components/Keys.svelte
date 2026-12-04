@@ -66,13 +66,10 @@
     min-width: 2.4em;
     height: 2.2em;
     padding: 0 0.65em;
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    border-bottom-width: 5px;
-    border-radius: 12px;
-    background: linear-gradient(180deg, #2c2742, #1d1a2b);
-    box-shadow:
-      0 10px 30px -8px var(--accent-glow),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    border-bottom-width: 4px;
+    border-radius: 10px;
+    background: var(--surface-3);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     font-size: 0.8em;
   }
 </style>

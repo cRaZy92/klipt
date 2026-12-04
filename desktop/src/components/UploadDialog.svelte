@@ -423,7 +423,6 @@
   .step.active .bullet {
     border-color: var(--accent);
     background: var(--accent);
-    box-shadow: 0 0 12px var(--accent-glow);
     color: #fff;
   }
 

@@ -1729,7 +1729,7 @@
 
   .segmented label.active {
     background: var(--accent);
-    box-shadow: 0 4px 12px -4px var(--accent-glow);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
     color: #fff;
   }
 
@@ -1799,7 +1799,6 @@
   .toggle input:checked + .switch {
     border-color: transparent;
     background: var(--accent);
-    box-shadow: 0 0 14px -2px var(--accent-glow);
   }
 
   .toggle input:checked + .switch::after {

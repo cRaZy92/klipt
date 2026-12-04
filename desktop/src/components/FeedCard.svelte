@@ -225,8 +225,9 @@
     height: 3.25rem;
     padding-left: 3px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--accent) 90%, transparent);
-    box-shadow: 0 8px 26px -4px var(--accent-glow);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(10, 9, 15, 0.62);
+    backdrop-filter: blur(6px);
     color: #fff;
     opacity: 0;
     transform: translate(-50%, -50%) scale(0.85);

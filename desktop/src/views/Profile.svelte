@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import { achievementName } from "../lib/sharedText";
   import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
@@ -434,18 +435,27 @@
     <div class="filters">
       <div class="search"><SearchInput bind:value={search} placeholder={t("profile.searchPlaceholder", { name })} label={t("profile.searchLabel")} delay={300} onsearch={() => void load()} /></div>
       {#if games.length > 0}
-        <select class="input" aria-label={t("common.game")} bind:value={game} onchange={() => void load()}>
-          <option value={null}>{t("common.allGames")} · {gameTotal}</option>
-          {#each games as g (g.name)}
-            <option value={g.name}>{g.name} · {g.count}</option>
-          {/each}
-        </select>
+        <Select
+          bind:value={game}
+          label={t("common.game")}
+          maxWidth="16rem"
+          options={[
+            { value: null, label: t("common.allGames"), count: gameTotal },
+            ...games.map((g) => ({ value: g.name, label: g.name, count: g.count })),
+          ]}
+          onchange={() => void load()}
+        />
       {/if}
-      <select class="input" aria-label={t("profile.sortBy")} bind:value={sort} onchange={() => void load()}>
-        <option value={null}>{t("profile.newest")}</option>
-        <option value="old">{t("profile.oldest")}</option>
-        <option value="views">{t("profile.mostViewed")}</option>
-      </select>
+      <Select
+        bind:value={sort}
+        label={t("profile.sortBy")}
+        options={[
+          { value: null, label: t("profile.newest") },
+          { value: "old", label: t("profile.oldest") },
+          { value: "views", label: t("profile.mostViewed") },
+        ]}
+        onchange={() => void load()}
+      />
     </div>
 
     {#if loadError}
@@ -882,10 +892,6 @@
   }
   .filters .search > :global(*) {
     flex: 1;
-  }
-  .filters select {
-    width: auto;
-    max-width: 16rem;
   }
   .more {
     display: flex;

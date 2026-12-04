@@ -1,4 +1,6 @@
 <script lang="ts">
+  import GameInput from "../components/GameInput.svelte";
+  import GameIcon from "../components/GameIcon.svelte";
   import { t } from "../lib/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -229,6 +231,8 @@
   let thumbImage = $state(false);
   // svelte-ignore state_referenced_locally
   let gameName = $state(clip.gameName);
+  // svelte-ignore state_referenced_locally
+  let steamAppId = $state(clip.steamAppId);
   /** "Set game": the name being typed and the games Klipt knows (for suggestions). */
   let tagging = $state<{ value: string; games: GameCount[] } | null>(null);
   /** "Delete clip?": the clip as the library has it now (it may have been uploaded meanwhile). */
@@ -1421,6 +1425,9 @@
     const name = tagging.value.trim() || null;
     try {
       await api.setClipGame(clip.id, name);
+      // The Steam app the backend now gives the clip (steam_app_id_for): the named game's, else
+      // the clip's own when it was Unknown, so the icon matches without reloading the clip.
+      steamAppId = name === null ? null : (tagging.games.find((g) => g.name === name)?.steamAppId ?? (gameName === null ? steamAppId : null));
       gameName = name;
       tagging = null;
     } catch (err) {
@@ -1553,7 +1560,7 @@
         </button>
       {/if}
       <button class="game" class:unknown={!gameName} onclick={setGame} title={t("library.setGame")}>
-        {#if gameName}<span class="game-dot" style:--hue={hueOf(gameName)}></span>{/if}
+        {#if gameName}<GameIcon name={gameName} {steamAppId} size="1.1rem"><span class="game-dot" style:--hue={hueOf(gameName)}></span></GameIcon>{/if}
         {gameName ?? t("common.unknownGame")}
         <Icon name="chevronDown" size={13} />
       </button>
@@ -2047,11 +2054,7 @@
     <form id="editor-game-form" onsubmit={submitGame}>
       <label class="field">
         <span>{t("common.game")}</span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" bind:value={tagging.value} list="editor-known-games" placeholder={t("common.unknownGame")} autofocus />
-        <datalist id="editor-known-games">
-          {#each tagging.games as g (g.name)}<option value={g.name}></option>{/each}
-        </datalist>
+        <GameInput bind:value={tagging.value} games={tagging.games} placeholder={t("common.unknownGame")} autofocus />
       </label>
     </form>
     {#snippet footer()}

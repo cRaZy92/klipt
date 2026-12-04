@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GameInput from "../components/GameInput.svelte";
   import { t } from "../lib/i18n.svelte";
   import { untrack } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -947,11 +948,7 @@
     <form id="game-form" onsubmit={submitGame}>
       <label class="field">
         <span>{t("common.game")}</span>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" bind:value={tagging.value} list="known-games" placeholder={t("common.unknownGame")} autofocus />
-        <datalist id="known-games">
-          {#each gameCounts(items) as g (g.name)}<option value={g.name}></option>{/each}
-        </datalist>
+        <GameInput bind:value={tagging.value} games={gameCounts(items)} placeholder={t("common.unknownGame")} autofocus />
       </label>
       {#if tagging.clips.length === 1 && !tagging.clips[0].gameName && tagging.clips[0].exe && tagging.clips[0].steamAppId === null}
         <p class="muted hint">{t("library.rememberGame")}</p>

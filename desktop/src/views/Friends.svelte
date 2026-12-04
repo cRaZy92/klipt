@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import { locale, t } from "../lib/i18n.svelte";
   import { loadProfile, openProfile, userHover } from "../lib/profiles.svelte";
   import { api, errorCode, errorMessage, nameOf, type FeedClip, type FriendList, type Person, type Referral, type UserProfile } from "../lib/api";
@@ -318,11 +319,15 @@
           {#if friends.length > 4}
             <div class="search"><SearchInput bind:value={search} placeholder={t("friends.searchPlaceholder")} label={t("friends.searchPlaceholder")} /></div>
           {/if}
-          <select class="input sort" bind:value={sort} aria-label={t("friends.sortAria")}>
-            <option value="recent">{t("friends.sort.recent")}</option>
-            <option value="name">{t("friends.sort.name")}</option>
-            <option value="clips">{t("friends.sort.clips")}</option>
-          </select>
+          <Select
+            bind:value={sort}
+            label={t("friends.sortAria")}
+            options={[
+              { value: "recent", label: t("friends.sort.recent") },
+              { value: "name", label: t("friends.sort.name") },
+              { value: "clips", label: t("friends.sort.clips") },
+            ]}
+          />
         </div>
 
         {#if shown.length === 0}
@@ -657,9 +662,6 @@
   }
   .toolbar .search {
     width: 14rem;
-  }
-  .sort {
-    width: auto;
   }
   .no-match {
     margin: 0;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import { chooseLanguage, LANGUAGES, languageSetting, t, formatNumber } from "../lib/i18n.svelte";
   import { onMount, tick } from "svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -283,12 +284,16 @@
   <div class="card">
     <header>
       <div class="brand"><span class="logo"><Icon name="logo" size={22} /></span> {t("onboarding.title")}</div>
-      <select class="input language" value={languageSetting()} onchange={(e) => pickLanguage(e.currentTarget.value)} aria-label={t("settings.general.language")}>
-        <option value="system">{t("settings.general.languageSystem")}</option>
-        {#each LANGUAGES as l (l.code)}
-          <option value={l.code}>{l.name}</option>
-        {/each}
-      </select>
+      <Select
+        value={languageSetting() as string}
+        size="sm"
+        label={t("settings.general.language")}
+        options={[
+          { value: "system", label: t("settings.general.languageSystem") },
+          ...LANGUAGES.map((l) => ({ value: l.code as string, label: l.name })),
+        ]}
+        onchange={pickLanguage}
+      />
       <button class="btn btn-ghost btn-sm" onclick={skipAll} disabled={saving}>{t("onboarding.skipSetup")}</button>
     </header>
 
@@ -456,12 +461,6 @@
   header .brand {
     margin-right: auto;
     white-space: nowrap;
-  }
-
-  .language {
-    width: auto;
-    padding-block: 0.3rem;
-    font-size: 0.85rem;
   }
 
   .brand {

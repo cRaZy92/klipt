@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Select from "../components/Select.svelte";
   import { chooseLanguage, LANGUAGES, languageSetting, t, formatNumber } from "../lib/i18n.svelte";
   import { tick, untrack } from "svelte";
   import { cached, refresh } from "../lib/cache";
@@ -674,17 +675,18 @@
         </div>
       </fieldset>
 
-      <label class="row">
-        <span class="label">{t("settings.recording.display")}</span>
-        <select class="input" bind:value={draft.displayId} disabled={displays === null}>
-          <option value={null}>{t("settings.recording.displayAuto")}</option>
-          {#each displays ?? [] as d (d.id)}
-            <option value={d.id}>{displayLabel(d)}</option>
-          {/each}
-          {#if missingDisplay}
-            <option value={missingDisplay}>{t("settings.recording.notConnected", { name: missingDisplay })}</option>
-          {/if}
-        </select>
+      <div class="row">
+        <span class="label" id="display-label">{t("settings.recording.display")}</span>
+        <Select
+          bind:value={draft.displayId}
+          labelledby="display-label"
+          disabled={displays === null}
+          options={[
+            { value: null, label: t("settings.recording.displayAuto") },
+            ...(displays ?? []).map((d) => ({ value: d.id, label: displayLabel(d) })),
+            ...(missingDisplay ? [{ value: missingDisplay, label: t("settings.recording.notConnected", { name: missingDisplay }) }] : []),
+          ]}
+        />
         {#if displays === null}
           <small class="help">{t("settings.recording.displaysLoading")}</small>
         {:else if displaysFailed}
@@ -692,18 +694,14 @@
         {:else}
           <small class="help">{t("settings.recording.displayHelp")}</small>
         {/if}
-      </label>
+      </div>
 
       <div class="grid">
-        <label class="row">
-          <span class="label">{t("settings.recording.resolution")}</span>
-          <select class="input" bind:value={draft.resolution}>
-            {#each RESOLUTIONS as r (r.value)}
-              <option value={r.value}>{r.label}</option>
-            {/each}
-          </select>
+        <div class="row">
+          <span class="label" id="resolution-label">{t("settings.recording.resolution")}</span>
+          <Select bind:value={draft.resolution} labelledby="resolution-label" options={RESOLUTIONS} />
           <small class="help">{t("settings.recording.resolutionHelp")}</small>
-        </label>
+        </div>
 
         <fieldset class="row">
           <legend>{t("settings.recording.fps")}</legend>
@@ -720,15 +718,11 @@
       </div>
 
       <div class="grid">
-        <label class="row">
-          <span class="label">{t("settings.recording.quality")}</span>
-          <select class="input" bind:value={draft.quality}>
-            {#each QUALITIES as q (q.value)}
-              <option value={q.value}>{q.label}</option>
-            {/each}
-          </select>
+        <div class="row">
+          <span class="label" id="quality-label">{t("settings.recording.quality")}</span>
+          <Select bind:value={draft.quality} labelledby="quality-label" options={QUALITIES} />
           <small class="help">{t("settings.recording.qualityHelp")}</small>
-        </label>
+        </div>
 
         {#if draft.quality === "custom"}
           <label class="row">
@@ -815,21 +809,22 @@
         <span class="switch" aria-hidden="true"></span>
         <span><strong>{t("settings.audio.mic")}</strong><small>{t("settings.audio.micHelp")}</small></span>
       </label>
-      <label class="row">
-        <span class="label">{t("settings.audio.microphone")}</span>
-        <select class="input" bind:value={draft.micDeviceId} disabled={!draft.micEnabled || mics === null}>
-          <option value={null}>{t("settings.audio.defaultMic")}</option>
-          {#each mics ?? [] as m (m.id)}
-            <option value={m.id}>{m.name}</option>
-          {/each}
-          {#if missingMic}
-            <option value={missingMic}>{t("settings.audio.unavailableMic")}</option>
-          {/if}
-        </select>
+      <div class="row">
+        <span class="label" id="mic-label">{t("settings.audio.microphone")}</span>
+        <Select
+          bind:value={draft.micDeviceId}
+          labelledby="mic-label"
+          disabled={!draft.micEnabled || mics === null}
+          options={[
+            { value: null, label: t("settings.audio.defaultMic") },
+            ...(mics ?? []).map((m) => ({ value: m.id, label: m.name })),
+            ...(missingMic ? [{ value: missingMic, label: t("settings.audio.unavailableMic") }] : []),
+          ]}
+        />
         {#if micsFailed}
           <small class="help">{t("settings.audio.micsFailed")}</small>
         {/if}
-      </label>
+      </div>
       {#if info}
         {#if info.platform === "linux"}
           <label class="row">
@@ -1091,16 +1086,19 @@
     {:else if tab === "general"}
     <section>
       <h2>{t("settings.general.title")}</h2>
-      <label class="row">
-        <span class="label">{t("settings.general.language")}</span>
-        <select class="input" value={languageSetting()} onchange={(e) => pickLanguage(e.currentTarget.value)}>
-          <option value="system">{t("settings.general.languageSystem")}</option>
-          {#each LANGUAGES as l (l.code)}
-            <option value={l.code}>{l.name}</option>
-          {/each}
-        </select>
+      <div class="row">
+        <span class="label" id="language-label">{t("settings.general.language")}</span>
+        <Select
+          value={languageSetting() as string}
+          labelledby="language-label"
+          options={[
+            { value: "system", label: t("settings.general.languageSystem") },
+            ...LANGUAGES.map((l) => ({ value: l.code as string, label: l.name })),
+          ]}
+          onchange={pickLanguage}
+        />
         <small class="help">{t("settings.general.languageHelp")}</small>
-      </label>
+      </div>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.startWithOs} />
         <span class="switch" aria-hidden="true"></span>

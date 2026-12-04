@@ -11,7 +11,7 @@ use crate::library::SubtitleRange;
 const FONT: &[u8] = include_bytes!("../../src/assets/fonts/NotoSans-Bold.ttf");
 const FONT_FILE: &str = "NotoSans-Bold.ttf";
 /// The font's family name, as the ASS style names it.
-const FONT_NAME: &str = "Noto Sans";
+pub(crate) const FONT_NAME: &str = "Noto Sans";
 /// Emoji, in one colour: libass can't draw colour emoji fonts, and its fallback would pick one.
 const EMOJI_FONT: &[u8] = include_bytes!("../../src/assets/fonts/NotoEmoji.ttf");
 const EMOJI_FONT_FILE: &str = "NotoEmoji.ttf";
@@ -82,14 +82,19 @@ pub fn ass_text(text: &str) -> String {
 }
 
 /// An ASS time: `H:MM:SS.cc`.
-fn ass_time(ms: u64) -> String {
+pub(crate) fn ass_time(ms: u64) -> String {
     let cs = ms / 10;
     format!("{}:{:02}:{:02}.{:02}", cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100)
 }
 
 /// The ASS file for `events` on a `size` picture: one fixed style (white bold text with a black
 /// outline, bottom centre, wrapped), sized from the picture's height.
-pub fn ass_document(events: &[(u64, u64, String)], (w, h): (u32, u32)) -> String {
+pub fn ass_document(events: &[(u64, u64, String)], size: (u32, u32)) -> String {
+    ass_document_with(events, size, &[])
+}
+
+/// `ass_document` with `extra` dialogue lines after the subtitles (the input display's).
+pub fn ass_document_with(events: &[(u64, u64, String)], (w, h): (u32, u32), extra: &[String]) -> String {
     let px = |f: f64| (f * h as f64).round() as u32;
     let size = px(0.055);
     let outline = px(0.0035).max(2);
@@ -107,6 +112,10 @@ pub fn ass_document(events: &[(u64, u64, String)], (w, h): (u32, u32)) -> String
     );
     for (start, end, text) in events {
         doc.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{}\n", ass_time(*start), ass_time(*end), ass_text(text)));
+    }
+    for line in extra {
+        doc.push_str(line);
+        doc.push('\n');
     }
     doc
 }

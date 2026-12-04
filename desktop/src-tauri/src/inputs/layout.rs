@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::inputs::keys::Arrow;
 use crate::inputs::{Key, Press};
 use crate::library::{DisplaySize, InputDisplay};
 
@@ -19,7 +20,9 @@ const MOUSE_GAP: f32 = 0.4;
 #[serde(rename_all = "camelCase")]
 pub struct KeyBox {
     pub key: Key,
+    /// Empty for arrows, which are drawn.
     pub label: &'static str,
+    pub arrow: Option<Arrow>,
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -57,19 +60,27 @@ pub fn layout(presses: &[Press]) -> Layout {
     keyboard.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     keyboard.truncate(MAX_KEYS);
     let spots: Vec<(Key, (f32, f32, f32))> = keyboard.iter().filter_map(|(k, _)| k.grid().map(|g| (*k, g))).collect();
-    let min_x = spots.iter().map(|(_, g)| g.0).fold(f32::INFINITY, f32::min);
+    // The arrow keys sit in a block of their own just right of the other keys (on a keyboard
+    // they're far off, which would make the display wide); rows stay as on the keyboard.
+    let (arrows, main): (Vec<_>, Vec<_>) = spots.iter().partition(|(k, _)| k.arrow().is_some());
     let min_y = spots.iter().map(|(_, g)| g.1).fold(f32::INFINITY, f32::min);
-    let mut keys: Vec<KeyBox> = spots
-        .iter()
-        .map(|&(key, (x, y, w))| KeyBox { key, label: key.label(), x: x - min_x, y: y - min_y, w: w - GAP, h: 1.0 - GAP })
-        .collect();
+    let min_x = |list: &[&(Key, (f32, f32, f32))]| list.iter().map(|(_, g)| g.0).fold(f32::INFINITY, f32::min);
+    let place = |list: &[&(Key, (f32, f32, f32))], left: f32| {
+        let from = min_x(list);
+        list.iter()
+            .map(|&&(key, (x, y, w))| KeyBox { key, label: label(key), arrow: key.arrow(), x: left + x - from, y: y - min_y, w: w - GAP, h: 1.0 - GAP })
+            .collect::<Vec<_>>()
+    };
+    let mut keys = place(&main, 0.0);
+    let main_width = keys.iter().map(|b| b.x + b.w).fold(0.0, f32::max);
+    keys.extend(place(&arrows, if keys.is_empty() { 0.0 } else { main_width + MOUSE_GAP }));
     let keys_width = keys.iter().map(|b| b.x + b.w).fold(0.0, f32::max);
     if counts.keys().any(|k| k.is_mouse()) {
         let mx = if keys.is_empty() { 0.0 } else { keys_width + MOUSE_GAP };
         for (key, x, y, w, h) in MOUSE {
             let side = matches!(key, Key::Mouse4 | Key::Mouse5);
             if !side || counts.contains_key(&key) {
-                keys.push(KeyBox { key, label: key.label(), x: mx + x, y, w, h });
+                keys.push(KeyBox { key, label: label(key), arrow: key.arrow(), x: mx + x, y, w, h });
             }
         }
     }
@@ -78,12 +89,16 @@ pub fn layout(presses: &[Press]) -> Layout {
     Layout { keys, width, height }
 }
 
+fn label(key: Key) -> &'static str {
+    if key.arrow().is_some() { "" } else { key.label() }
+}
+
 /// One key unit in pixels on a frame `frame_h` tall.
 pub fn display_px(size: DisplaySize, frame_h: u32) -> f32 {
     let f = match size {
-        DisplaySize::S => 0.035,
-        DisplaySize::M => 0.05,
-        DisplaySize::L => 0.07,
+        DisplaySize::S => 0.025,
+        DisplaySize::M => 0.035,
+        DisplaySize::L => 0.05,
     };
     f * frame_h as f32
 }
@@ -144,6 +159,18 @@ mod tests {
     }
 
     #[test]
+    fn arrows_sit_next_to_the_main_keys() {
+        let l = layout(&[p(Key::W, 0), p(Key::Up, 0), p(Key::Left, 0)]);
+        let (w, up, left) = (find(&l, Key::W), find(&l, Key::Up), find(&l, Key::Left));
+        assert!((left.x - (w.x + w.w + 0.4)).abs() < 1e-4, "left arrow {} after W", left.x);
+        assert!((up.x - (left.x + 1.0)).abs() < 1e-4 && up.y < left.y);
+        assert_eq!(w.y, 0.0, "W's row (2) is the top row; the arrows' rows 4–5 below it");
+        assert!((left.y - 3.0).abs() < 1e-4);
+        let only = layout(&[p(Key::Down, 0)]);
+        assert_eq!((find(&only, Key::Down).x, find(&only, Key::Down).y), (0.0, 0.0));
+    }
+
+    #[test]
     fn layout_caps_at_16_most_pressed() {
         let mut presses = Vec::new();
         for (i, k) in Key::ALL.iter().filter(|k| !k.is_mouse()).take(20).enumerate() {
@@ -167,6 +194,6 @@ mod tests {
         assert!(y * 1080.0 - l.height as f64 * unit as f64 / 2.0 >= -1e-6);
         let d = InputDisplay { x: 0.5, y: 0.5, ..d };
         assert_eq!(clamp_centre(&d, &l, (1920, 1080)), (0.5, 0.5));
-        assert!((display_px(DisplaySize::M, 1000) - 50.0).abs() < 1e-4);
+        assert!((display_px(DisplaySize::M, 1000) - 35.0).abs() < 1e-4);
     }
 }

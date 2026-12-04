@@ -91,6 +91,27 @@ pub enum Key {
     WheelDown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl Arrow {
+    /// The triangle's corners in a 1 × 1 box.
+    pub fn points(self) -> [(f32, f32); 3] {
+        match self {
+            Arrow::Up => [(0.5, 0.3), (0.72, 0.68), (0.28, 0.68)],
+            Arrow::Down => [(0.5, 0.7), (0.28, 0.32), (0.72, 0.32)],
+            Arrow::Left => [(0.3, 0.5), (0.68, 0.28), (0.68, 0.72)],
+            Arrow::Right => [(0.7, 0.5), (0.32, 0.28), (0.32, 0.72)],
+        }
+    }
+}
+
 impl Key {
     pub const ALL: [Key; 83] = [Key::Esc, Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10, Key::F11, Key::F12, Key::Backquote, Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5, Key::Digit6, Key::Digit7, Key::Digit8, Key::Digit9, Key::Digit0, Key::Minus, Key::Equal, Key::Backspace, Key::Tab, Key::Q, Key::W, Key::E, Key::R, Key::T, Key::Y, Key::U, Key::I, Key::O, Key::P, Key::BracketLeft, Key::BracketRight, Key::Backslash, Key::CapsLock, Key::A, Key::S, Key::D, Key::F, Key::G, Key::H, Key::J, Key::K, Key::L, Key::Semicolon, Key::Quote, Key::Enter, Key::LShift, Key::Z, Key::X, Key::C, Key::V, Key::B, Key::N, Key::M, Key::Comma, Key::Period, Key::Slash, Key::RShift, Key::LCtrl, Key::LMeta, Key::LAlt, Key::Space, Key::RAlt, Key::RCtrl, Key::Up, Key::Left, Key::Down, Key::Right, Key::Mouse1, Key::Mouse2, Key::Mouse3, Key::Mouse4, Key::Mouse5, Key::WheelUp, Key::WheelDown];
 
@@ -345,7 +366,7 @@ impl Key {
             Key::Right => "→",
             Key::Mouse1 => "LMB",
             Key::Mouse2 => "RMB",
-            Key::Mouse3 => "MMB",
+            Key::Mouse3 => "M",
             Key::Mouse4 => "M4",
             Key::Mouse5 => "M5",
             Key::WheelUp => "▲",
@@ -440,6 +461,17 @@ impl Key {
     /// The wheel: one event per notch, shown as a short flash rather than held.
     pub fn is_tap(self) -> bool {
         matches!(self, Key::WheelUp | Key::WheelDown)
+    }
+
+    /// Arrow keys and the wheel: drawn as a triangle (the bundled font has no arrows).
+    pub fn arrow(self) -> Option<Arrow> {
+        match self {
+            Key::Up | Key::WheelUp => Some(Arrow::Up),
+            Key::Down | Key::WheelDown => Some(Arrow::Down),
+            Key::Left => Some(Arrow::Left),
+            Key::Right => Some(Arrow::Right),
+            _ => None,
+        }
     }
 
     pub fn is_mouse(self) -> bool {

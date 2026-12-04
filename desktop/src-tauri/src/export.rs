@@ -40,6 +40,19 @@ pub struct Edit {
     pub audio: Vec<crate::library::AudioRange>,
     /// The input display: keys pressed in the clip, drawn onto the picture when on.
     pub input_display: Option<crate::library::InputDisplay>,
+    /// The clip's presses (file time), for the input display. Not stored with the edit: loaded
+    /// from the clip's inputs file just before exporting (`with_inputs`).
+    pub inputs: Vec<crate::inputs::Press>,
+}
+
+impl Edit {
+    /// This edit with the presses saved at `inputs_path`, when the input display is on.
+    pub fn with_inputs(mut self, inputs_path: &Path) -> Edit {
+        if self.input_display.is_some_and(|d| d.on) {
+            self.inputs = crate::inputs::file::read(inputs_path).unwrap_or_default();
+        }
+        self
+    }
 }
 
 /// How strong "Blur video" is: a Gaussian sigma at 720p. Shapes and colours stay, details don't.
@@ -190,6 +203,24 @@ pub(crate) fn reencodes(edit: &Edit) -> bool {
         || !visible_zooms(edit).is_empty()
         || !visible_blurs(edit).is_empty()
         || !subtitle_events(edit).is_empty()
+        || draws_inputs(edit)
+}
+
+fn draws_inputs(edit: &Edit) -> bool {
+    edit.input_display.is_some_and(|d| d.on) && !edit.inputs.is_empty()
+}
+
+/// The input display's ASS lines for an export of `edit` on a `size` picture of a file
+/// `duration_ms` long (the always-shown boxes need a real end: libass drops lines that end
+/// absurdly late).
+fn input_lines(edit: &Edit, size: (u32, u32), duration_ms: u64) -> Vec<String> {
+    match edit.input_display {
+        Some(d) if draws_inputs(edit) => {
+            let layout = crate::inputs::layout::layout(&edit.inputs);
+            crate::inputs::ass::ass_lines(&layout, &edit.inputs, &d, &kept_ranges(edit, duration_ms), size)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The subtitles as they show in the export, in the export's time.
@@ -447,12 +478,13 @@ pub fn export(
     let encoder: Vec<&str> = encoder.iter().map(String::as_str).collect();
     let size = (info.width, info.height);
     let events = subtitle_events(edit);
+    let keys = input_lines(edit, size, duration);
     let ass = dir.join(format!("{clip_id}.ass"));
-    let subtitles = if events.is_empty() {
+    let subtitles = if events.is_empty() && keys.is_empty() {
         None
     } else {
         crate::subtitles::write_font(cache_dir)?;
-        fs::write(&ass, crate::subtitles::ass_document(&events, size))?;
+        fs::write(&ass, crate::subtitles::ass_document_with(&events, size, &keys))?;
         // Relative to `cache_dir` (ffmpeg runs there): libass may open `fontsdir` with the system
         // code page on Windows, which can't spell a profile like C:\Users\Šromovský.
         Some(crate::subtitles::filter(Path::new("exports").join(format!("{clip_id}.ass")).as_path(), Path::new("fonts")))
@@ -618,7 +650,7 @@ mod tests {
     }
 
     fn edit(start: Option<u64>, end: Option<u64>) -> Edit {
-        Edit { trim_start_ms: start, trim_end_ms: end, game_volume: 1.0, mic_volume: 0.5, voice_volume: 0.25, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None }
+        Edit { trim_start_ms: start, trim_end_ms: end, game_volume: 1.0, mic_volume: 0.5, voice_volume: 0.25, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() }
     }
 
     #[test]
@@ -645,7 +677,7 @@ mod tests {
 
     #[test]
     fn volumes_are_clamped_and_bad_ranges_rejected() {
-        let e = Edit { trim_start_ms: None, trim_end_ms: Some(1500), game_volume: 5.0, mic_volume: -1.0, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None };
+        let e = Edit { trim_start_ms: None, trim_end_ms: Some(1500), game_volume: 5.0, mic_volume: -1.0, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() };
         let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("volume=2[a0]") && joined.contains("volume=0[a1]") && joined.contains("-to 1.500"));
         for (s, e) in [(Some(4000), Some(2000)), (Some(2000), Some(2000)), (None, Some(0))] {
@@ -978,12 +1010,40 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let e = Edit { subtitles: vec![sub(2000, 3000, "{\\b0}čo to bolo ľudia 💀 a\\Nb")], ..edit(Some(1000), None) };
+        // The input display shares the ASS file (and this encode: parallel GPU encodes in the
+        // suite run out of encoder sessions). W is held at 2.0–3.0 s of the file, like the text.
+        let keys = crate::library::InputDisplay { on: true, x: 0.5, y: 0.3, size: crate::library::DisplaySize::L, offset_ms: 0 };
+        let presses = vec![crate::inputs::Press { key: crate::inputs::Key::W, start_ms: 2000, end_ms: 3000 }];
+        let e = Edit {
+            subtitles: vec![sub(2000, 3000, "{\\b0}čo to bolo ľudia 💀 a\\Nb")],
+            input_display: Some(keys),
+            inputs: presses,
+            ..edit(Some(1000), None)
+        };
         let out = export(&tools(), &src, &cache, "subs", &e, Tracks::default(), Quality::Standard, None, |_| {}).unwrap();
         let bright = |f: &[u8]| f[60 * 160..].iter().filter(|p| **p > 128).count();
-        assert!(bright(&frame(&out, 1.5, "")) > 20, "the subtitle shows at 2.5 s of the file");
-        assert_eq!(bright(&frame(&out, 0.3, "")), 0, "nothing before it");
+        let (at_text, before) = (frame(&out, 1.5, ""), frame(&out, 0.3, ""));
+        assert!(bright(&at_text) > 20, "the subtitle shows at 2.5 s of the file");
+        assert_eq!(bright(&before), 0, "nothing before it");
+        // The keys are in the top 60 rows (of 90); count pixels that changed there.
+        let changed = |a: &[u8], b: &[u8]| a[..60 * 160].iter().zip(&b[..60 * 160]).filter(|(x, y)| x.abs_diff(**y) > 20).count();
+        let drawn = changed(&before, &frame(&src, 1.3, ""));
+        assert!(drawn > 10, "the keys are drawn before W is pressed ({drawn} px)");
+        let lit = changed(&at_text, &before);
+        assert!(lit > 10, "W lights up at 2.5 s of the file ({lit} px)");
         assert!(!cache.join("exports/subs.ass").exists(), "the ASS file is removed");
+    }
+
+    #[test]
+    fn exporting_inputs_reencodes() {
+        use crate::inputs::{Key, Press};
+        use crate::library::{DisplaySize, InputDisplay};
+        let d = InputDisplay { on: true, x: 0.5, y: 0.5, size: DisplaySize::L, offset_ms: 0 };
+        let w = Press { key: Key::W, start_ms: 2000, end_ms: 3000 };
+        let on = Edit { input_display: Some(d), inputs: vec![w], ..edit(None, None) };
+        assert!(reencodes(&on));
+        assert!(!reencodes(&Edit { input_display: Some(InputDisplay { on: false, ..d }), ..on.clone() }));
+        assert!(!reencodes(&Edit { inputs: Vec::new(), ..on.clone() }), "no presses, nothing to draw");
     }
 
     // Review Focus 2: a zoom across a removed part plays right on both sides of the cut.

@@ -1,6 +1,7 @@
 //! Keyboard and mouse presses recorded while a game is focused (opt-in), kept with saved clips
 //! and drawn onto them by the editor's input display.
 
+pub mod ass;
 pub mod file;
 pub mod keys;
 pub mod layout;

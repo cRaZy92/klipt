@@ -1223,7 +1223,8 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
     // The server's limit, so a clip too big for it is turned down before (or while) it's prepared.
     let limit = if exported_now { tus::max_size(&client).await } else { None };
     if exported_now {
-        let edit = editor::current_edit(clip);
+        let inputs_path = lock(&app.state::<AppState>().library).inputs_path(id);
+        let edit = editor::current_edit(clip).with_inputs(&inputs_path);
         // A stream copy comes out about as big as the part of the file it keeps.
         if let (Some(limit), false) = (limit, export::reencodes(&edit)) {
             let kept_ms = export::kept_ranges(&edit, clip.duration_ms).iter().map(|(s, e)| e.saturating_sub(*s)).sum();
@@ -1594,6 +1595,7 @@ fn edit_from(
         subtitles: subtitles.unwrap_or_default(),
         audio: audio_ranges.unwrap_or_default(),
         input_display,
+        inputs: Vec::new(),
     }
 }
 
@@ -1788,6 +1790,7 @@ pub async fn export_copy(
     crate::library::validate_blurs(&edit.blurs, clip.duration_ms)?;
     crate::library::validate_subtitles(&edit.subtitles, clip.duration_ms)?;
     crate::library::validate_audio_ranges(&edit.audio, clip.duration_ms)?;
+    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id));
     let worker_app = app.clone();
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Export, &clip.title, Some(&id));
     job.step(&crate::i18n::t("job.exporting"), 0.0, 1.0, true);

@@ -182,12 +182,13 @@ pub fn combine(
             let base = EXPORT_SHARE * done as f32 / total as f32;
             let share = EXPORT_SHARE * lengths[i] as f32 / total as f32;
             let id = format!("combine-{run}-{i}");
+            let inputs_path = library.lock().unwrap_or_else(std::sync::PoisonError::into_inner).inputs_path(&clip.id);
             let out = export::export(
                 tools,
                 &clip.path,
                 cache_dir,
                 &id,
-                &crate::editor::current_edit(clip),
+                &crate::editor::current_edit(clip).with_inputs(&inputs_path),
                 Tracks::of(clip),
                 export::Quality::Standard,
                 None,

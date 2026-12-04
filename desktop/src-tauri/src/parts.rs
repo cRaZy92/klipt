@@ -260,6 +260,7 @@ mod tests {
             subtitles: Vec::new(),
             audio: Vec::new(),
             input_display: None,
+            inputs: Vec::new(),
         }
     }
 

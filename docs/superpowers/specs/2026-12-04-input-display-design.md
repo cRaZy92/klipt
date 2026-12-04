@@ -88,8 +88,9 @@ because a stalled hook thread delays the game's input.
 - `offset` is a per-backend constant (gsr, libobs) found by measuring. The first plan task is a
   calibration spike: a key press shown on screen, then compare the key's time in the saved inputs
   with the frame it appears in.
-- Full recordings: the events are streamed to a `.part` file while the recording runs and renamed
-  next to the clip when it's saved, so long recordings don't need a large buffer.
+- Full recordings: the ring keeps every event while a full recording runs (no `.part` file) and
+  saves the recording's span with the clip. Changed while building: a press is a few bytes, so even
+  hours of play fit in memory, and it avoids writing inputs to disk before a clip exists.
 - A clip saved with no inputs (setting off, no game focused, no access) gets no file. The editor
   then simply has no Inputs button.
 - The file is deleted with the clip, by cleanup and by Delete. "New clip from part" copies the

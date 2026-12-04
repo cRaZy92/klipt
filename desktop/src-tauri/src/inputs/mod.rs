@@ -3,6 +3,7 @@
 
 pub mod file;
 pub mod keys;
+pub mod rawinput;
 pub mod ring;
 
 pub use file::{presses_in, Press};
@@ -13,3 +14,7 @@ pub use ring::{InputRing, Inputs, Status};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{start, CaptureHandle};
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::{start, CaptureHandle};

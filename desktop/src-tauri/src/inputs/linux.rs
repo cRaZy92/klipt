@@ -37,7 +37,8 @@ impl Drop for CaptureHandle {
     }
 }
 
-pub fn start(inputs: Arc<Inputs>) -> CaptureHandle {
+/// `_data_dir` is for Windows' game check; Linux identifies the focused process itself.
+pub fn start(inputs: Arc<Inputs>, _data_dir: PathBuf) -> CaptureHandle {
     let stop = Arc::new(AtomicBool::new(false));
     let devices = {
         let (inputs, stop) = (inputs.clone(), stop.clone());
@@ -199,7 +200,7 @@ mod live {
     fn live_capture_smoke() {
         let inputs = std::sync::Arc::new(crate::inputs::Inputs::new(std::time::Duration::from_secs(60)));
         inputs.set_running(true);
-        let h = super::start(inputs.clone());
+        let h = super::start(inputs.clone(), std::env::temp_dir());
         std::thread::sleep(std::time::Duration::from_secs(4));
         eprintln!("LIVE status={:?}", inputs.status());
         drop(h);

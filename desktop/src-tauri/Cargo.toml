@@ -57,6 +57,9 @@ tauri-plugin-updater = "2.14.1"
 windows = { version = "0.62", features = [
     # The finished-upload toast with a Copy link button that opens klipt:// (copy_link.rs).
     "Data_Xml_Dom",
+    # Input display: Raw Input on a message-only window, and the foreground-window hook.
+    "Win32_UI_Input",
+    "Win32_UI_Accessibility",
     "UI_Notifications",
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",

@@ -584,6 +584,13 @@ pub async fn logout(app: AppHandle) -> Result<()> {
     auth::clear(&data_dir)
 }
 
+/// The presses saved with clip `id` and how the input display lays them out; None if it has none.
+#[tauri::command]
+pub fn clip_inputs(state: State<'_, AppState>, id: String) -> Option<crate::inputs::ClipInputs> {
+    let path = lock(&state.library).inputs_path(&id);
+    crate::inputs::clip_inputs(&path)
+}
+
 #[tauri::command]
 pub fn input_capture_status() -> crate::inputs::Status {
     crate::inputs::shared().status()
@@ -1570,6 +1577,7 @@ fn edit_from(
     blur_ranges: Option<Vec<crate::library::BlurRange>>,
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    input_display: Option<crate::library::InputDisplay>,
 ) -> Edit {
     Edit {
         trim_start_ms,
@@ -1585,6 +1593,7 @@ fn edit_from(
         blurs: blur_ranges.unwrap_or_default(),
         subtitles: subtitles.unwrap_or_default(),
         audio: audio_ranges.unwrap_or_default(),
+        input_display,
     }
 }
 
@@ -1610,10 +1619,11 @@ pub fn save_edit(
     blur_ranges: Option<Vec<crate::library::BlurRange>>,
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    input_display: Option<crate::library::InputDisplay>,
     thumbnail_ms: Option<u64>,
 ) -> Result<()> {
     let cache_dir = cache_dir(&app)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
     let clip = {
         let library = lock(&state.library);
         editor::save_edit(&library, &uploads, &cache_dir, &id, edit)?;
@@ -1745,6 +1755,7 @@ pub async fn export_copy(
     blur_ranges: Option<Vec<crate::library::BlurRange>>,
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    input_display: Option<crate::library::InputDisplay>,
     quality: Option<ExportQuality>,
 ) -> Result<()> {
     let quality = match quality.unwrap_or(ExportQuality::Original) {
@@ -1770,7 +1781,7 @@ pub async fn export_copy(
     let cache_dir = cache_dir(&app)?;
     let dest_name = dest_path.file_name().map_or_else(|| dest_path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
     let guard = app.state::<Uploads>().try_begin(&id).map_err(|_| AppError::ClipBusy)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
     let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
     crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
     crate::library::validate_zooms(&edit.zooms, clip.duration_ms)?;
@@ -1825,6 +1836,7 @@ pub async fn make_part_clip(
     blur_ranges: Option<Vec<crate::library::BlurRange>>,
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    input_display: Option<crate::library::InputDisplay>,
     thumbnail_ms: Option<u64>,
 ) -> Result<ClipView> {
     let title = clean_title(&title)?;
@@ -1839,7 +1851,7 @@ pub async fn make_part_clip(
         return Err(AppError::FileMissing);
     }
     let tools = tools.ok_or(AppError::ToolsMissing)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
     let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
     crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
     let worker_app = app.clone();
@@ -2042,6 +2054,7 @@ mod tests {
             removed_ranges: Vec::new(),
             zoom_ranges: Vec::new(),
             blur_ranges: Vec::new(),
+            input_display: None,
             subtitles: Vec::new(),
             audio_ranges: Vec::new(),
         }

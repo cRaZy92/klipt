@@ -3,6 +3,7 @@
 
 pub mod file;
 pub mod keys;
+pub mod layout;
 pub mod rawinput;
 pub mod ring;
 
@@ -94,6 +95,20 @@ pub fn presses_for(ring: &InputRing, window: InputWindow, duration_ms: u64) -> V
     ring.window(from, to)
 }
 
+/// A clip's presses and the display's layout, for the editor.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipInputs {
+    pub layout: layout::Layout,
+    pub presses: Vec<Press>,
+}
+
+/// The presses saved at `path` (a clip's inputs file), or None when it has none.
+pub fn clip_inputs(path: &Path) -> Option<ClipInputs> {
+    let presses = file::read(path).ok().filter(|p| !p.is_empty())?;
+    Some(ClipInputs { layout: layout::layout(&presses), presses })
+}
+
 /// Writes a saved clip's presses to `path`, if it has any. Returns whether a file was written.
 pub fn save_for_clip(path: &PathBuf, window: InputWindow, duration_ms: u64) -> bool {
     if duration_ms == 0 {
@@ -115,6 +130,17 @@ pub fn save_for_clip(path: &PathBuf, window: InputWindow, duration_ms: u64) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clip_inputs_reads_presses_and_lays_them_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.json.gz");
+        assert_eq!(clip_inputs(&path), None);
+        file::write(&path, &[Press { key: Key::W, start_ms: 0, end_ms: 100 }]).unwrap();
+        let got = clip_inputs(&path).unwrap();
+        assert_eq!(got.presses.len(), 1);
+        assert_eq!(got.layout.keys.len(), 1);
+    }
 
     #[test]
     fn replay_window_ends_at_the_request() {

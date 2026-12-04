@@ -1182,6 +1182,7 @@ mod tests {
                 removed_ranges: Vec::new(),
                 zoom_ranges: Vec::new(),
                 blur_ranges: Vec::new(),
+                input_display: None,
                 subtitles: Vec::new(),
                 audio_ranges: Vec::new(),
             },

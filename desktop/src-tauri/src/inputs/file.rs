@@ -52,6 +52,15 @@ pub fn presses_in(events: &[(u64, Key, bool)], from_ms: u64, to_ms: u64) -> Vec<
     out
 }
 
+/// The parts of `presses` between `from_ms` and `to_ms`, moved so `from_ms` is 0.
+pub fn presses_between(presses: &[Press], from_ms: u64, to_ms: u64) -> Vec<Press> {
+    presses
+        .iter()
+        .filter(|p| p.end_ms > from_ms && p.start_ms < to_ms)
+        .map(|p| Press { key: p.key, start_ms: p.start_ms.max(from_ms) - from_ms, end_ms: p.end_ms.min(to_ms) - from_ms })
+        .collect()
+}
+
 #[derive(Serialize, Deserialize)]
 struct Stored {
     v: u32,
@@ -109,6 +118,13 @@ mod tests {
     fn wheel_is_a_150ms_tap() {
         let ev = [(1000, Key::WheelDown, true), (1950, Key::WheelUp, true)];
         assert_eq!(presses_in(&ev, 0, 2000), vec![p(Key::WheelDown, 1000, 1150), p(Key::WheelUp, 1950, 2000)]);
+    }
+
+    #[test]
+    fn presses_between_clips_and_rebases() {
+        let presses = [p(Key::W, 500, 1500), p(Key::A, 2000, 2100), p(Key::D, 3900, 4500)];
+        assert_eq!(presses_between(&presses, 1000, 4000), vec![p(Key::W, 0, 500), p(Key::A, 1000, 1100), p(Key::D, 2900, 3000)]);
+        assert!(presses_between(&presses, 5000, 6000).is_empty());
     }
 
     #[test]

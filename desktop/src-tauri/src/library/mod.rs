@@ -1,7 +1,7 @@
 //! The local clip library: one SQLite row per saved clip, plus generated thumbnails.
 
 mod db;
-pub use db::{validate_audio_ranges, validate_blurs, validate_cuts, validate_edit, validate_subtitles, validate_zooms};
+pub use db::{validate_audio_ranges, validate_blurs, validate_cuts, validate_edit, validate_input_display, validate_subtitles, validate_zooms};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -115,6 +115,29 @@ pub struct Clip {
     /// Parts of audio tracks muted or turned down in the editor (ms into the video file), sorted
     /// by track, then time; never overlapping on one track.
     pub audio_ranges: Vec<AudioRange>,
+    /// The editor's input display; None until it's first turned on.
+    pub input_display: Option<InputDisplay>,
+}
+
+/// The editor's input display (keys pressed in the clip, drawn onto the video).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputDisplay {
+    pub on: bool,
+    /// The display's centre, as fractions of the frame's width and height.
+    pub x: f64,
+    pub y: f64,
+    pub size: DisplaySize,
+    /// Moves the presses later (positive) or earlier, when a clip's timing is off.
+    pub offset_ms: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DisplaySize {
+    S,
+    M,
+    L,
 }
 
 /// A part of a clip removed in the editor, `start_ms..end_ms` into the video file.

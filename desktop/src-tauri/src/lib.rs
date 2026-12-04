@@ -179,6 +179,7 @@ pub fn run() {
             commands::logout,
             commands::get_hotkey_status,
             commands::input_capture_status,
+            commands::clip_inputs,
             commands::list_displays,
             commands::list_audio_devices,
             commands::open_clips_folder,

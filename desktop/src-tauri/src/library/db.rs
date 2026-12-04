@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use super::{AudioRange, BlurRange, LocalActivity, PendingUpload, Clip, ClipKind, ClipView, GameCount, ListFilter, NewClip, Sort, Trim, Volumes, CutRange, SubtitleRange, ZoomRange};
+use super::{AudioRange, BlurRange, InputDisplay, LocalActivity, PendingUpload, Clip, ClipKind, ClipView, GameCount, ListFilter, NewClip, Sort, Trim, Volumes, CutRange, SubtitleRange, ZoomRange};
 use super::{MAX_SUBTITLE_CHARS, MIN_AUDIO_RANGE_MS, MAX_ZOOM, MIN_BLUR_MS, MIN_SUBTITLE_MS, MIN_ZOOM, MIN_ZOOM_MS};
 use crate::errors::{AppError, Result};
 
@@ -122,13 +122,18 @@ const MIGRATIONS: &[&str] = &["
     WHERE server_clip_id IS NOT NULL
       AND origin IS NULL
       AND id = (SELECT c2.id FROM clips c2 WHERE c2.server_clip_id = clips.server_clip_id ORDER BY c2.created_at LIMIT 1);
+", "
+    -- The editor's input display: JSON {\"on\", \"x\", \"y\", \"size\", \"offsetMs\"}, or NULL.
+    ALTER TABLE clips ADD COLUMN input_display TEXT NULL;
 "];
 
 /// Queries that select more after these read them from index 34 on.
+/// Columns of `COLUMNS`: a query selecting more after them reads the first at this index.
+const COLUMN_COUNT: usize = 35;
 const COLUMNS: &str = "id, path, created_at, duration_ms, width, height, has_mic, game_name, steam_app_id, exe, \
                        title, trim_start_ms, trim_end_ms, game_volume, mic_volume, server_clip_id, share_url, \
                        visibility, upload_id, upload_offset, favorite, thumbnail_ms, has_voice, voice_volume, master_volume, kind, \
-                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges";
+                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges, input_display";
 
 fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
     Ok(Clip {
@@ -167,6 +172,7 @@ fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
         is_recording: row.get(31)?,
         audio_ranges: serde_json::from_str(&row.get::<_, String>(32)?).unwrap_or_default(),
         blur_ranges: serde_json::from_str(&row.get::<_, String>(33)?).unwrap_or_default(),
+        input_display: row.get::<_, Option<String>>(34)?.and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -350,6 +356,12 @@ impl Library {
     }
 
     /// Stores the blurred parts set in the editor (checked with `validate_blurs` by the caller).
+    /// Stores the input display (checked with `validate_input_display` by the caller).
+    pub fn set_input_display(&self, id: &str, display: Option<&InputDisplay>) -> Result<()> {
+        let json = display.map(serde_json::to_string).transpose()?;
+        self.update(id, "UPDATE clips SET input_display = ?2 WHERE id = ?1", params![id, json])
+    }
+
     pub fn set_blur_ranges(&self, id: &str, blurs: &[BlurRange]) -> Result<()> {
         let json = serde_json::to_string(blurs).map_err(|e| AppError::Internal(e.to_string()))?;
         self.update(id, "UPDATE clips SET blur_ranges = ?2 WHERE id = ?1", params![id, json])
@@ -543,7 +555,7 @@ impl Library {
             "SELECT {COLUMNS}, sync_pending FROM clips WHERE sync_pending != '' AND server_clip_id IS NOT NULL"
         ))?;
         let rows = stmt
-            .query_map([], |row| Ok((row_to_clip(row)?, split_fields(&row.get::<_, String>(34)?))))?
+            .query_map([], |row| Ok((row_to_clip(row)?, split_fields(&row.get::<_, String>(COLUMN_COUNT)?))))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
@@ -820,6 +832,18 @@ pub fn validate_blurs(blurs: &[BlurRange], duration_ms: u64) -> Result<()> {
     Ok(())
 }
 
+/// Checks the input display: the centre inside the frame, the nudge in 10 ms steps up to ±500 ms.
+pub fn validate_input_display(d: &InputDisplay) -> Result<()> {
+    let bad = |why: &str| Err(AppError::InvalidInput(format!("input display: {why}")));
+    if !(0.0..=1.0).contains(&d.x) || !(0.0..=1.0).contains(&d.y) {
+        return bad("position outside the frame");
+    }
+    if d.offset_ms.abs() > 500 || d.offset_ms % 10 != 0 {
+        return bad("offset must be a multiple of 10 ms up to 500 ms");
+    }
+    Ok(())
+}
+
 /// Checks the subtitles of a clip `duration_ms` long: each at least `MIN_SUBTITLE_MS` long,
 /// sorted, not overlapping (touching is fine), inside the file, with one line of trimmed,
 /// non-empty text of at most `MAX_SUBTITLE_CHARS` characters.
@@ -881,7 +905,7 @@ mod tests {
     use std::collections::BTreeMap;
     use super::*;
     use crate::errors::AppError;
-    use crate::library::Sort;
+    use crate::library::{DisplaySize, Sort};
     use std::fs;
 
     fn new_clip(path: &Path, created_at: i64, game: Option<(&str, u32)>) -> NewClip {
@@ -1024,6 +1048,33 @@ mod tests {
         assert!(!del.path.exists());
         assert!(!thumb.exists());
         assert!(matches!(f.lib.get(&del.id), Err(AppError::ClipNotFound(_))));
+    }
+
+    #[test]
+    fn column_count_matches_columns() {
+        assert_eq!(COLUMNS.split(',').count(), COLUMN_COUNT);
+    }
+
+    #[test]
+    fn input_display_round_trip_and_validation() {
+        let f = Fixture::new();
+        let c = f.add("a.mp4", 1, None);
+        assert_eq!(f.lib.get(&c.id).unwrap().input_display, None);
+        let d = InputDisplay { on: true, x: 0.2, y: 0.8, size: DisplaySize::M, offset_ms: -40 };
+        f.lib.set_input_display(&c.id, Some(&d)).unwrap();
+        assert_eq!(f.lib.get(&c.id).unwrap().input_display, Some(d));
+        f.lib.set_input_display(&c.id, None).unwrap();
+        assert_eq!(f.lib.get(&c.id).unwrap().input_display, None);
+        assert!(validate_input_display(&d).is_ok());
+        for bad in [
+            InputDisplay { x: 1.2, ..d },
+            InputDisplay { y: -0.1, ..d },
+            InputDisplay { offset_ms: 510, ..d },
+            InputDisplay { offset_ms: 15, ..d },
+            InputDisplay { x: f64::NAN, ..d },
+        ] {
+            assert!(matches!(validate_input_display(&bad), Err(AppError::InvalidInput(_))), "{bad:?}");
+        }
     }
 
     #[test]

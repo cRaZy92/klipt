@@ -88,6 +88,19 @@ pub fn part_edit(edit: &Edit, start: u64, end: u64, offset_ms: u64, duration_ms:
     }
 }
 
+/// Gives clip `to` the presses of clip `from` inside `offset_ms..offset_ms + duration_ms` (the
+/// part's place in the source file), if there are any.
+pub fn copy_part_inputs(library: &Library, from: &str, to: &str, offset_ms: u64, duration_ms: u64) {
+    let Ok(presses) = crate::inputs::file::read(&library.inputs_path(from)) else { return };
+    let part = crate::inputs::file::presses_between(&presses, offset_ms, offset_ms + duration_ms);
+    if part.is_empty() {
+        return;
+    }
+    if let Err(e) = crate::inputs::file::write(&library.inputs_path(to), &part) {
+        crate::elog!("klipt: can't copy the inputs to the new part: {e}");
+    }
+}
+
 /// The new clip's thumbnail frame (ms into its file): the source's when it is inside the kept
 /// part, otherwise a third into the part, but no more than 1 s.
 pub fn part_thumbnail(source_thumb: Option<u64>, edit: &Edit, start: u64, end: u64, offset_ms: u64) -> u64 {
@@ -187,8 +200,12 @@ pub fn make_part(
                 library.set_blur_ranges(&clip.id, &new_edit.blurs)?;
                 library.set_subtitles(&clip.id, &new_edit.subtitles)?;
                 library.set_audio_ranges(&clip.id, &new_edit.audio)?;
+                library.set_input_display(&clip.id, new_edit.input_display.as_ref())?;
                 library.set_thumbnail(&clip.id, Some(thumb_ms))
             })();
+            if saved.is_ok() {
+                copy_part_inputs(&library, &source.id, &clip.id, offset, duration_ms);
+            }
             if let Err(e) = saved {
                 let _ = library.remove(&clip.id, false);
                 return Err(e);
@@ -208,6 +225,21 @@ pub fn make_part(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn part_gets_rebased_inputs() {
+        use crate::inputs::{file, Key, Press};
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(&dir.path().join("data").join("library.db")).unwrap();
+        let press = |key, start_ms, end_ms| Press { key, start_ms, end_ms };
+        file::write(&lib.inputs_path("src"), &[press(Key::W, 500, 1500), press(Key::A, 5000, 5100)]).unwrap();
+        copy_part_inputs(&lib, "src", "part", 1000, 2000);
+        assert_eq!(file::read(&lib.inputs_path("part")).unwrap(), vec![press(Key::W, 0, 500)]);
+        copy_part_inputs(&lib, "src", "empty", 8000, 1000);
+        assert!(!lib.inputs_path("empty").exists());
+        copy_part_inputs(&lib, "none", "x", 0, 1000);
+        assert!(!lib.inputs_path("x").exists());
+    }
+
     use super::*;
     use crate::ffmpeg::tests::{fixture, tools};
     use std::collections::BTreeMap;
@@ -227,6 +259,7 @@ mod tests {
             blurs: Vec::new(),
             subtitles: Vec::new(),
             audio: Vec::new(),
+            input_display: None,
         }
     }
 

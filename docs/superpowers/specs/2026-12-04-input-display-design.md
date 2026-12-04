@@ -1,6 +1,6 @@
 # Input display — design
 
-Date: 2026-12-04. Status: waiting for the owner's approval.
+Date: 2026-12-04. Status: approved by the owner 2026-12-04.
 
 ## Why
 
@@ -150,7 +150,9 @@ because a stalled hook thread delays the game's input.
 
 ## Risks
 
-- **Anti-cheat:** Raw Input is used by many overlays and is passive, but untested with Vanguard/FACEIT.
+- **Anti-cheat:** low. Reading is passive, the same thing Discord push-to-talk and Steam's overlay
+  do; anti-cheats flag sending input, not reading it. Kernel anti-cheats (Vanguard, FACEIT) don't
+  publish their rules, so it's untested there.
 - **Linux security:** the `input` group lets any program the user runs read input devices. The
   Settings text says this plainly.
 - **Sync:** gsr and libobs may report save timing differently. That's why the calibration spike

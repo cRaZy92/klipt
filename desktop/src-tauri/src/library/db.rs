@@ -207,6 +207,11 @@ impl Library {
         Ok(Library { conn, thumbs_dir: dir.join("thumbs") })
     }
 
+    /// Where clip `id`'s input presses are kept (the input display), if it has any.
+    pub fn inputs_path(&self, id: &str) -> PathBuf {
+        self.thumbs_dir.with_file_name("inputs").join(format!("{id}.json.gz"))
+    }
+
     /// Where the thumbnail for clip `id` is (or will be) stored.
     pub fn thumb_path(&self, id: &str) -> PathBuf {
         self.thumbs_dir.join(format!("{id}.jpg"))
@@ -631,6 +636,9 @@ impl Library {
                 crate::elog!("klipt: can't delete the thumbnail of clip {id}: {e}");
             }
         }
+        if let Err(e) = remove_if_present(&self.inputs_path(id)) {
+            crate::elog!("klipt: can't delete the inputs of clip {id}: {e}");
+        }
         Ok(())
     }
 
@@ -1016,6 +1024,18 @@ mod tests {
         assert!(!del.path.exists());
         assert!(!thumb.exists());
         assert!(matches!(f.lib.get(&del.id), Err(AppError::ClipNotFound(_))));
+    }
+
+    #[test]
+    fn remove_deletes_inputs_file() {
+        let f = Fixture::new();
+        let c = f.add("a.mp4", 1, None);
+        let inputs = f.lib.inputs_path(&c.id);
+        assert_eq!(inputs.file_name().unwrap().to_str().unwrap(), format!("{}.json.gz", c.id));
+        fs::create_dir_all(inputs.parent().unwrap()).unwrap();
+        fs::write(&inputs, b"gz").unwrap();
+        f.lib.remove(&c.id, false).unwrap();
+        assert!(!inputs.exists());
     }
 
     #[test]

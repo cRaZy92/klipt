@@ -102,6 +102,19 @@ pub struct SavedClip {
     pub has_voice: bool,
     /// A full recording rather than a replay save.
     pub is_recording: bool,
+    /// Which presses belong to the clip (the input display), once its length is known.
+    pub inputs: InputWindow,
+}
+
+/// Where a saved clip sits in time, for taking its presses from the input ring.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum InputWindow {
+    #[default]
+    None,
+    /// A replay: it ends when the save was asked for.
+    EndsAt(Instant),
+    /// A full recording: it starts when the recorder said it started.
+    StartsAt(Instant),
 }
 
 /// What the supervisor tells the app (the Tauri sink turns these into events for the UI).
@@ -133,6 +146,8 @@ pub struct Deps {
     /// The size of the recording in the clips folder (changed since the given Unix ms) and the
     /// free space on its drive.
     pub disk: Box<dyn FnMut(&Path, i64) -> DiskReading + Send>,
+    /// Keep every input press (true) while a full recording runs, else only the last seconds.
+    pub hold_inputs: Box<dyn FnMut(bool) + Send>,
 }
 
 pub enum Input {
@@ -184,6 +199,8 @@ struct FullRecording {
     /// The game when the recording was asked for.
     game: Detected,
     started_at_ms: Option<i64>,
+    /// When the recorder said it started, for the recording's input presses.
+    inputs_from: Option<Instant>,
     /// When the size and free space are next checked (while running).
     next_disk_check: Option<Duration>,
     /// The low-disk warning was given.
@@ -192,6 +209,7 @@ struct FullRecording {
 
 struct PendingSave {
     game: Detected,
+    requested_at: Instant,
     deadline: Duration,
 }
 
@@ -221,6 +239,8 @@ pub struct Supervisor {
     shutting_down: bool,
     /// The supervisor has shut down.
     done: bool,
+    /// `deps.hold_inputs` was last told true.
+    inputs_held: bool,
 }
 
 pub fn friendly_message(code: &str) -> String {
@@ -260,6 +280,7 @@ impl Supervisor {
             pause_after_full: false,
             shutting_down: false,
             done: false,
+            inputs_held: false,
         }
     }
 
@@ -360,6 +381,12 @@ impl Supervisor {
                 }
             }
         }
+        // Every input press is kept while a full recording runs (its presses go with its file).
+        let hold = self.full.is_some();
+        if hold != self.inputs_held {
+            self.inputs_held = hold;
+            (self.deps.hold_inputs)(hold);
+        }
         !self.done
     }
 
@@ -420,12 +447,12 @@ impl Supervisor {
             State::Running { since } if self.now() >= since + FULL_RECORDING_READY_AFTER => self.start_full(game),
             State::Running { since } => {
                 let start_at = Some(since + FULL_RECORDING_READY_AFTER);
-                self.full = Some(FullRecording { phase: FullPhase::WaitingForBackend { start_at }, game, started_at_ms: None, next_disk_check: None, warned_low: false });
+                self.full = Some(FullRecording { phase: FullPhase::WaitingForBackend { start_at }, game, started_at_ms: None, inputs_from: None, next_disk_check: None, warned_low: false });
             }
             State::Idle => {
                 // "While a game runs" with no game: start the recorder for this recording.
                 let phase = FullPhase::WaitingForBackend { start_at: None };
-                self.full = Some(FullRecording { phase, game, started_at_ms: None, next_disk_check: None, warned_low: false });
+                self.full = Some(FullRecording { phase, game, started_at_ms: None, inputs_from: None, next_disk_check: None, warned_low: false });
                 self.restarts = 0;
                 self.start_backend();
                 if !self.is_recording() {
@@ -441,7 +468,7 @@ impl Supervisor {
         match self.backend.start_full_recording() {
             Ok(()) => {
                 let phase = FullPhase::Starting { deadline: self.now() + FULL_RECORDING_START_TIMEOUT };
-                self.full = Some(FullRecording { phase, game, started_at_ms: None, next_disk_check: None, warned_low: false });
+                self.full = Some(FullRecording { phase, game, started_at_ms: None, inputs_from: None, next_disk_check: None, warned_low: false });
             }
             Err(e) => {
                 crate::elog!("klipt: can't start a full recording: {e}");
@@ -724,7 +751,10 @@ impl Supervisor {
         // The game is captured now: it may close before the file is written.
         let game = (self.deps.detect_game)();
         match self.backend.save() {
-            Ok(()) => self.pending_save = Some(PendingSave { game, deadline: self.now() + SAVE_TIMEOUT }),
+            Ok(()) => {
+                let requested_at = Instant::now();
+                self.pending_save = Some(PendingSave { game, requested_at, deadline: self.now() + SAVE_TIMEOUT })
+            }
             Err(AppError::RecorderStarting) => {
                 let e = AppError::RecorderStarting;
                 self.emit(SupervisorEvent::Error { code: e.code().into(), message: e.user_message() });
@@ -749,9 +779,9 @@ impl Supervisor {
                 }
             }
             RecorderEvent::Saved { path, duration_ms } => {
-                let game = match self.pending_save.take() {
-                    Some(pending) => pending.game,
-                    None => (self.deps.detect_game)(),
+                let (game, inputs) = match self.pending_save.take() {
+                    Some(pending) => (pending.game, InputWindow::EndsAt(pending.requested_at)),
+                    None => ((self.deps.detect_game)(), InputWindow::None),
                 };
                 let saved = SavedClip {
                     path,
@@ -760,6 +790,7 @@ impl Supervisor {
                     has_mic: self.cfg.mic,
                     has_voice: self.cfg.voice_track(),
                     is_recording: false,
+                    inputs,
                 };
                 match (self.deps.process_clip)(saved) {
                     Ok(view) => self.emit(SupervisorEvent::ClipSaved(view)),
@@ -775,15 +806,16 @@ impl Supervisor {
                     let started_at_ms = (self.deps.wall_clock_ms)();
                     full.phase = FullPhase::Running;
                     full.started_at_ms = Some(started_at_ms);
+                    full.inputs_from = Some(Instant::now());
                     full.next_disk_check = Some(self.deps.clock.now() + DISK_CHECK_INTERVAL);
                     self.emit(SupervisorEvent::FullRecordingStarted { started_at_ms });
                 }
                 _ => crate::elog!("klipt: a full recording started that wasn't asked for"),
             },
             RecorderEvent::FullRecordingSaved { path, duration_ms } => {
-                let game = match self.full.take() {
-                    Some(full) => full.game,
-                    None => (self.deps.detect_game)(),
+                let (game, inputs) = match self.full.take() {
+                    Some(full) => (full.game, full.inputs_from.map_or(InputWindow::None, InputWindow::StartsAt)),
+                    None => ((self.deps.detect_game)(), InputWindow::None),
                 };
                 self.emit(SupervisorEvent::FullRecordingStopped);
                 let saved = SavedClip {
@@ -793,6 +825,7 @@ impl Supervisor {
                     has_mic: self.cfg.mic,
                     has_voice: self.cfg.voice_track(),
                     is_recording: true,
+                    inputs,
                 };
                 match (self.deps.process_clip)(saved) {
                     Ok(view) => self.emit(SupervisorEvent::ClipSaved(view)),
@@ -1026,6 +1059,7 @@ mod tests {
         processed: Arc<Mutex<Vec<SavedClip>>>,
         events: Arc<Mutex<Vec<SupervisorEvent>>>,
         disk: Arc<Mutex<DiskReading>>,
+        holds: Arc<Mutex<Vec<bool>>>,
     }
 
     impl World {
@@ -1038,6 +1072,7 @@ mod tests {
                 processed: Default::default(),
                 events: Default::default(),
                 disk: Arc::new(Mutex::new(DiskReading { recording_bytes: None, free_bytes: Some(100 * GB) })),
+                holds: Default::default(),
             }
         }
 
@@ -1057,6 +1092,10 @@ mod tests {
                 disk: {
                     let disk = self.disk.clone();
                     Box::new(move |_dir: &Path, _since_ms: i64| *disk.lock().unwrap())
+                },
+                hold_inputs: {
+                    let holds = self.holds.clone();
+                    Box::new(move |on| holds.lock().unwrap().push(on))
                 },
             }
         }
@@ -1616,6 +1655,32 @@ mod tests {
         assert_eq!(processed[0].game.game_name.as_deref(), Some("Active Matter"));
         assert!(processed[0].has_mic);
         assert_eq!(processed[0].duration_ms, Some(30_000));
+    }
+
+    #[test]
+    fn save_passes_the_request_time() {
+        let w = World::new();
+        let mut s = w.supervisor(RecordingMode::Always);
+        s.begin();
+        let before = Instant::now();
+        s.handle(Input::Save);
+        let after = Instant::now();
+        backend(&mut s, saved("/clips/a.mp4"));
+        let inputs = w.processed.lock().unwrap()[0].inputs;
+        assert!(matches!(inputs, InputWindow::EndsAt(t) if t >= before && t <= after), "{inputs:?}");
+    }
+
+    #[test]
+    fn full_recording_holds_inputs() {
+        let w = World::new();
+        let before = Instant::now();
+        let mut s = recording(&w);
+        assert_eq!(*w.holds.lock().unwrap(), vec![true]);
+        s.handle(Input::ToggleFullRecording);
+        backend(&mut s, recording_saved("/clips/Recordings/Video_1.mp4"));
+        let inputs = w.processed.lock().unwrap()[0].inputs;
+        assert!(matches!(inputs, InputWindow::StartsAt(t) if t >= before), "{inputs:?}");
+        assert_eq!(*w.holds.lock().unwrap(), vec![true, false]);
     }
 
     #[test]

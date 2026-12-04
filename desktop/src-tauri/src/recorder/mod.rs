@@ -212,12 +212,14 @@ pub fn process_saved_clip(library: &Mutex<Library>, tools: Option<&Tools>, saved
         exe: saved.game.exe,
         title,
     };
-    let (clip, thumb) = {
+    let (clip, thumb, inputs) = {
         let library = library.lock().unwrap_or_else(PoisonError::into_inner);
         let clip = library.insert(new)?;
         let thumb = library.thumb_path(&clip.id);
-        (clip, thumb)
+        let inputs = library.inputs_path(&clip.id);
+        (clip, thumb, inputs)
     };
+    crate::inputs::save_for_clip(&inputs, saved.inputs, duration_ms);
     if let Some(tools) = tools {
         if let Err(e) = ffmpeg::thumbnail(tools, &clip.path, &thumb, thumbnail_at_ms(duration_ms)) {
             crate::elog!("klipt: can't make a thumbnail for {}: {e}", clip.path.display());
@@ -268,6 +270,7 @@ pub fn spawn_for_app(app: &AppHandle, data_dir: PathBuf, settings: &Settings) ->
             SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
         }),
         disk: Box::new(|dir, since_ms| crate::disk::reading(dir, since_ms)),
+        hold_inputs: Box::new(crate::inputs::hold),
         sink: Box::new(move |event| {
             // Sound, notifications and the tray icon: the window is usually hidden while gaming.
             crate::feedback::on_supervisor_event(&sink_app, &event);
@@ -346,6 +349,20 @@ mod tests {
     }
 
     #[test]
+    fn no_events_writes_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Mutex::new(Library::open(&dir.path().join("library.db")).unwrap());
+        let path = dir.path().join("a.mp4");
+        std::fs::write(&path, b"x").unwrap();
+        let window = crate::recorder::supervisor::InputWindow::EndsAt(std::time::Instant::now());
+        let saved = SavedClip { path, duration_ms: Some(30_000), game: Detected::default(), has_mic: false, has_voice: false, is_recording: false, inputs: window };
+        let view = process_saved_clip(&library, None, saved).unwrap();
+        let inputs = library.lock().unwrap().inputs_path(&view.clip.id);
+        assert!(!inputs.exists());
+        assert!(!inputs.parent().unwrap().exists(), "not even the folder");
+    }
+
+    #[test]
     fn saved_clip_without_ffmpeg_is_still_inserted() {
         let dir = tempfile::tempdir().unwrap();
         let library = Mutex::new(Library::open(&dir.path().join("library.db")).unwrap());
@@ -355,7 +372,7 @@ mod tests {
         let view = process_saved_clip(
             &library,
             None,
-            SavedClip { path: path.clone(), duration_ms: Some(30_000), game, has_mic: true, has_voice: false, is_recording: false },
+            SavedClip { path: path.clone(), duration_ms: Some(30_000), game, has_mic: true, has_voice: false, is_recording: false, inputs: Default::default() },
         )
         .unwrap();
         assert_eq!(view.clip.path, path);
@@ -369,7 +386,7 @@ mod tests {
         let untagged = process_saved_clip(
             &library,
             None,
-            SavedClip { path: dir.path().join("b.mp4"), duration_ms: None, game: Detected::default(), has_mic: false, has_voice: false, is_recording: true },
+            SavedClip { path: dir.path().join("b.mp4"), duration_ms: None, game: Detected::default(), has_mic: false, has_voice: false, is_recording: true, inputs: Default::default() },
         )
         .unwrap();
         assert_eq!(untagged.clip.title, "b");

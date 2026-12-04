@@ -123,6 +123,8 @@ pub fn run() {
             tray::create(app.handle())?;
             // Discord's game list for detection: loaded and kept fresh in the background.
             games::discord::start(data_dir.clone());
+            // The input display's key capture, if the user turned it on.
+            inputs::apply(settings.input_capture, settings.buffer_seconds, &data_dir);
             app.manage(recorder::spawn_for_app(app.handle(), data_dir, &settings));
             smoke::start(app.handle());
             apply_autostart(app.handle(), settings.start_with_os);
@@ -176,6 +178,7 @@ pub fn run() {
             commands::login,
             commands::logout,
             commands::get_hotkey_status,
+            commands::input_capture_status,
             commands::list_displays,
             commands::list_audio_devices,
             commands::open_clips_folder,

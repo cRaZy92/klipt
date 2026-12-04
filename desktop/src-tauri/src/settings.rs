@@ -95,6 +95,9 @@ pub struct Settings {
     /// Voice chat apps (as PipeWire names them) recorded on their own track, so a clip can be
     /// shared without friends' voices. Linux only; empty = no separate track.
     pub voice_apps: Vec<String>,
+    /// Record keyboard and mouse presses for the input display: only while a game is focused,
+    /// kept on this PC. Off unless the user turns it on.
+    pub input_capture: bool,
     /// The first-start setup (shortcut, clip length, folder) was finished or skipped. A settings
     /// file from before the setup existed counts as done: those users already set Klipt up.
     #[serde(default = "onboarded_when_missing")]
@@ -181,6 +184,7 @@ impl Default for Settings {
             friend_notifications: true,
             copy_link_on_upload: false,
             voice_apps: vec!["discord".into(), "vesktop".into()],
+            input_capture: false,
             onboarded: false,
             language: "system".into(),
         }
@@ -405,6 +409,15 @@ mod tests {
         assert!(s.start_with_os && s.save_sound && s.save_notification);
         assert_eq!(s.server_url, None);
         assert!(s.validate().is_empty(), "{:?}", s.validate());
+    }
+
+    #[test]
+    fn input_capture_defaults_off_and_missing_is_off() {
+        assert!(!Settings::default().input_capture);
+        let old: Settings = parse(br#"{"fps":60}"#).unwrap();
+        assert!(!old.input_capture);
+        let on: Settings = parse(br#"{"inputCapture":true}"#).unwrap();
+        assert!(on.input_capture);
     }
 
     #[test]

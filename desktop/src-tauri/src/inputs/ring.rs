@@ -72,6 +72,11 @@ impl InputRing {
         self.focused = game_focused;
     }
 
+    /// How long presses are kept (the replay buffer's length and a margin).
+    pub fn set_keep(&mut self, keep: Duration) {
+        self.keep = keep;
+    }
+
     /// Keeps everything until `end_hold` (a full recording is running).
     pub fn start_hold(&mut self) {
         self.holding = true;

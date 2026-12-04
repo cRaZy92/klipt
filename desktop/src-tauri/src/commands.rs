@@ -331,6 +331,7 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
     }
 
     allow_clip_folder(&app, &new.output_dir);
+    crate::inputs::apply(new.input_capture, new.buffer_seconds, &state.data_dir);
     if effects.restart_recorder {
         app.state::<SupervisorHandle>().configure(RecordConfig::from_settings(&new), new.recording_mode);
     }
@@ -581,6 +582,11 @@ pub async fn logout(app: AppHandle) -> Result<()> {
         crate::elog!("klipt: can't forget unfinished uploads at logout: {e}");
     }
     auth::clear(&data_dir)
+}
+
+#[tauri::command]
+pub fn input_capture_status() -> crate::inputs::Status {
+    crate::inputs::shared().status()
 }
 
 #[tauri::command]

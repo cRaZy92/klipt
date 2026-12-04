@@ -15,7 +15,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   card with their banner, clips and views, their usual game and when they last shared a clip,
   marked when they posted this week. Search and sort your friends (recently active, name, most
   clips). Requests waiting for you stand out at the top, adding friends and invite links sit in
-  a panel beside the list, and Unfriend moved into the ⋯ menu with a question first.
+  a panel beside the list, and Unfriend moved into the ⋯ menu with a question first. Your
+  invite links show how many days each has left, with Copy and a bin to revoke it.
 
 ### Fixed
 

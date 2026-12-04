@@ -5,7 +5,7 @@
   import { toast } from "../lib/toasts.svelte";
   import { menu } from "../lib/a11y";
   import { formatCount, relativeDate } from "../lib/format";
-  import { friendActivity, sortFriends, type FriendSort } from "../lib/friendStats";
+  import { daysLeft, friendActivity, sortFriends, type FriendSort } from "../lib/friendStats";
   import Avatar from "../components/Avatar.svelte";
   import GameIcon from "../components/GameIcon.svelte";
   import Icon from "../components/Icon.svelte";
@@ -405,20 +405,44 @@
         </form>
       </section>
 
-      <section class="panel">
-        <h2>{t("friends.bring")}</h2>
-        <p class="muted">{t("friends.bringIntro")}</p>
-        <button class="btn make-link" disabled={making} onclick={makeLink}><Icon name="link" size={16} /> {t("friends.makeLink")}</button>
+      <section class="panel bring">
+        <div class="bring-head">
+          <span class="bring-icon"><Icon name="link" size={18} /></span>
+          <div>
+            <h2>{t("friends.bring")}</h2>
+            <p class="muted">{t("friends.bringShort")}</p>
+          </div>
+        </div>
+        <div class="facts">
+          <span><Icon name="check" size={13} /> {t("friends.factOnce")}</span>
+          <span><Icon name="clock" size={13} /> {t("friends.factDays")}</span>
+        </div>
+        <button class="btn create-link" disabled={making} onclick={makeLink}>
+          {#if making}<span class="spinner"></span>{:else}<Icon name="plus" size={16} />{/if}
+          {t("friends.createLink")}
+        </button>
         {#if referrals.length > 0}
+          <div class="links-head">{t("friends.yourLinks")} <span class="count">{referrals.length}</span></div>
           <ul class="links">
             {#each referrals as r (r.code)}
+              {@const left = daysLeft(r.expiresAt, now)}
               <li>
-                <code title={r.url}>{r.url.replace(/^https?:\/\//, "")}</code>
-                <small class="muted">{t("friends.until", { date: until(r.expiresAt) })}</small>
-                <span class="link-actions">
-                  <button class="btn btn-sm" onclick={() => copyLink(r)}>{t("common.copy")}</button>
-                  <button class="btn btn-ghost btn-sm" disabled={busy.has(r.code)} onclick={() => revoke(r)}>{t("friends.revoke")}</button>
+                <span class="link-text">
+                  <code title={r.url}>{r.url.replace(/^https?:\/\/[^/]+\//, "")}</code>
+                  <small class:soon={left <= 2} title={until(r.expiresAt)}>
+                    {left === 0 ? t("friends.expiresSoon") : t("friends.expiresIn", { count: left })}
+                  </small>
                 </span>
+                <button class="btn btn-sm" onclick={() => copyLink(r)}><Icon name="link" size={14} /> {t("common.copy")}</button>
+                <button
+                  class="btn btn-ghost btn-sm btn-icon revoke"
+                  disabled={busy.has(r.code)}
+                  onclick={() => revoke(r)}
+                  aria-label={t("friends.revoke")}
+                  title={t("friends.revoke")}
+                >
+                  <Icon name="trash" size={14} />
+                </button>
               </li>
             {/each}
           </ul>
@@ -824,36 +848,92 @@
     width: 0;
     min-width: 0;
   }
-  .make-link {
-    justify-self: start;
+  /* Bring a friend */
+  .bring-head {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+  }
+  .bring-head h2 {
+    margin-bottom: 0.2rem;
+  }
+  .bring-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 11px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .facts span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+  .create-link {
+    width: 100%;
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .create-link:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .links-head {
+    margin-top: 0.2rem;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
   .links {
     display: grid;
-    gap: 0.6rem;
+    gap: 0.4rem;
   }
   .links li {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.15rem 0.5rem;
-    padding: 0.55rem 0.7rem;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.45rem 0.45rem 0.7rem;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--bg);
   }
+  .link-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
   .links code {
     overflow: hidden;
-    font-size: 0.82rem;
+    font-size: 0.85rem;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .links small {
-    grid-column: 1;
+    color: var(--text-muted);
+    font-size: 0.75rem;
   }
-  .link-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
+  .links small.soon {
+    color: var(--warning);
+  }
+  .revoke:hover:not(:disabled) {
+    color: var(--danger-text, var(--danger));
   }
   .rows {
     display: grid;

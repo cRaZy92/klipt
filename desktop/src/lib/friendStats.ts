@@ -85,3 +85,9 @@ export function sortFriends<P extends { username: string; displayName?: string }
     return byName(a, b);
   });
 }
+
+/** Whole days an invite link has left, counting a started day; 0 when under a day is left. */
+export function daysLeft(expiresAt: string, now: number): number {
+  const left = Date.parse(expiresAt) - now;
+  return left < 86_400_000 ? 0 : Math.ceil(left / 86_400_000);
+}

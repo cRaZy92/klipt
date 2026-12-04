@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendActivity, sortFriends } from "./friendStats";
+import { daysLeft, friendActivity, sortFriends } from "./friendStats";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -66,5 +66,17 @@ describe("sortFriends", () => {
       ["zuzi", 2],
     ]);
     expect(sortFriends(people, "clips", activity, clips).map((p) => p.username)).toEqual(["marek", "zuzi", "tomas"]);
+  });
+});
+
+describe("daysLeft", () => {
+  it("counts started days, so a link made now has 14", () => {
+    expect(daysLeft(new Date(NOW + 14 * DAY).toISOString(), NOW)).toBe(14);
+    expect(daysLeft(new Date(NOW + 1.2 * DAY).toISOString(), NOW)).toBe(2);
+  });
+
+  it("is 0 on its last day and after it ran out", () => {
+    expect(daysLeft(new Date(NOW + 3_600_000).toISOString(), NOW)).toBe(0);
+    expect(daysLeft(new Date(NOW - DAY).toISOString(), NOW)).toBe(0);
   });
 });

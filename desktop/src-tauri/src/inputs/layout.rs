@@ -19,6 +19,8 @@ pub struct KeyBox {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    /// Corner radii in key units: top left, top right, bottom right, bottom left (CSS order).
+    pub radii: [f32; 4],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -29,15 +31,17 @@ pub struct Layout {
     pub height: f32,
 }
 
-/// The display: W above A S D, then the left and right mouse buttons, as tall as both rows.
+/// The display: W above A S D, then the left and right mouse buttons, as tall as both rows and
+/// shaped like a mouse's top (round outer top corner, softer outer bottom).
 /// Key units: a key is 0.9 square with a 0.1 gap; the mouse sits 0.4 right of D.
-const CLUSTER: [(Key, f32, f32, f32, f32); 6] = [
-    (Key::W, 1.0, 0.0, 0.9, 0.9),
-    (Key::A, 0.0, 1.0, 0.9, 0.9),
-    (Key::S, 1.0, 1.0, 0.9, 0.9),
-    (Key::D, 2.0, 1.0, 0.9, 0.9),
-    (Key::Mouse1, 3.3, 0.0, 1.0, 1.9),
-    (Key::Mouse2, 4.4, 0.0, 1.0, 1.9),
+const SQUARE: [f32; 4] = [0.0; 4];
+const CLUSTER: [(Key, f32, f32, f32, f32, [f32; 4]); 6] = [
+    (Key::W, 1.0, 0.0, 0.9, 0.9, SQUARE),
+    (Key::A, 0.0, 1.0, 0.9, 0.9, SQUARE),
+    (Key::S, 1.0, 1.0, 0.9, 0.9, SQUARE),
+    (Key::D, 2.0, 1.0, 0.9, 0.9, SQUARE),
+    (Key::Mouse1, 3.3, 0.0, 1.0, 1.9, [0.6, 0.08, 0.08, 0.25]),
+    (Key::Mouse2, 4.4, 0.0, 1.0, 1.9, [0.08, 0.6, 0.25, 0.08]),
 ];
 
 /// The display for a clip with `presses`: always the whole cluster, or nothing when none of its
@@ -46,7 +50,7 @@ pub fn layout(presses: &[Press]) -> Layout {
     if !presses.iter().any(|p| CLUSTER.iter().any(|c| c.0 == p.key)) {
         return Layout { keys: Vec::new(), width: 0.0, height: 0.0 };
     }
-    let keys: Vec<KeyBox> = CLUSTER.iter().map(|&(key, x, y, w, h)| KeyBox { key, label: label(key), arrow: key.arrow(), x, y, w, h }).collect();
+    let keys: Vec<KeyBox> = CLUSTER.iter().map(|&(key, x, y, w, h, radii)| KeyBox { key, label: label(key), arrow: key.arrow(), x, y, w, h, radii }).collect();
     let width = keys.iter().map(|b| b.x + b.w).fold(0.0, f32::max);
     let height = keys.iter().map(|b| b.y + b.h).fold(0.0, f32::max);
     Layout { keys, width, height }
@@ -109,6 +113,16 @@ mod tests {
         assert!((left.h - 1.9).abs() < 1e-4 && right.y == 0.0 && right.x > left.x + left.w, "both rows tall, side by side");
         assert!((l.width - (right.x + right.w)).abs() < 1e-4 && (l.height - 1.9).abs() < 1e-4);
         assert_eq!((left.label, right.label), ("LMB", "RMB"));
+    }
+
+    #[test]
+    fn mouse_buttons_are_shaped_like_a_mouse() {
+        let l = layout(&[p(Key::W, 0)]);
+        let [tl, tr, br, bl] = find(&l, Key::Mouse1).radii;
+        assert!(tl > 0.3 && tl > tr && tl > br && bl > br, "left button: round outer top, softer outer bottom");
+        let [tl2, tr2, br2, bl2] = find(&l, Key::Mouse2).radii;
+        assert_eq!([tr2, tl2, bl2, br2], [tl, tr, br, bl], "the right button mirrors it");
+        assert_eq!(find(&l, Key::W).radii, [0.0; 4], "keys stay square");
     }
 
     #[test]

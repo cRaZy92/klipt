@@ -74,12 +74,35 @@ fn shift(ms: u64, offset_ms: i32) -> u64 {
 }
 
 /// A key's box. libass grows `\bord` outwards, so the shape is inset by the border: with it the
-/// box covers exactly `p`, like the preview's border-box.
+/// box covers exactly `p`, like the preview's border-box. Rounded corners are quarter circles
+/// (cubic Béziers) of the box's radius less the border, so the outline's outer edge has the radius.
 fn rect(p: &Placed, colours: &str, border: u32) -> String {
     let b = border as i64;
     let (x, y) = (p.x.round() as i64, p.y.round() as i64);
     let (w, h) = (((p.x + p.w).round() as i64 - x - 2 * b).max(1), ((p.y + p.h).round() as i64 - y - 2 * b).max(1));
-    format!(r"{{\an7\pos({},{})\bord{border}\shad0{colours}\p1}}m 0 0 l {w} 0 {w} {h} 0 {h}{{\p0}}", x + b, y + b)
+    let head = format!(r"{{\an7\pos({},{})\bord{border}\shad0{colours}\p1}}", x + b, y + b);
+    if p.b.radii.iter().all(|r| *r <= 0.0) {
+        return format!("{head}m 0 0 l {w} 0 {w} {h} 0 {h}{{\\p0}}");
+    }
+    let scale = if p.b.w > 0.0 { p.w / p.b.w as f64 } else { 0.0 };
+    let max = w.min(h) as f64 / 2.0;
+    let [tl, tr, br, bl] = p.b.radii.map(|r| (r as f64 * scale - b as f64).clamp(0.0, max));
+    // How far a control point sits from its corner's end, for a circle-like quarter.
+    const K: f64 = 1.0 - 0.5523;
+    let (wf, hf) = (w as f64, h as f64);
+    let n = |v: f64| v.round() as i64;
+    let path = format!(
+        "m {} 0 l {} 0 b {} 0 {} {} {} {} l {} {} b {} {} {} {} {} {} l {} {} b {} {} 0 {} 0 {} l 0 {} b 0 {} {} 0 {} 0",
+        n(tl), n(wf - tr),
+        n(wf - tr * K), w, n(tr * K), w, n(tr),
+        w, n(hf - br),
+        w, n(hf - br * K), n(wf - br * K), h, n(wf - br), h,
+        n(bl), h,
+        n(bl * K), h, n(hf - bl * K), n(hf - bl),
+        n(tl),
+        n(tl * K), n(tl * K), n(tl),
+    );
+    format!("{head}{path}{{\\p0}}")
 }
 
 /// The key's name centred in its box, smaller for long names so it fits; or its arrow.
@@ -142,7 +165,7 @@ mod tests {
     fn a_box_with_its_outline_covers_the_same_area_as_the_preview() {
         // CSS draws the border inside the box (border-box); libass grows \bord outwards, so the
         // shape is drawn inset by the border and its outer edge lands on the box's edge.
-        let b = KeyBox { key: Key::W, label: "W", arrow: None, x: 0.0, y: 0.0, w: 0.9, h: 0.9 };
+        let b = KeyBox { key: Key::W, label: "W", arrow: None, x: 0.0, y: 0.0, w: 0.9, h: 0.9, radii: [0.0; 4] };
         let p = Placed { b: &b, x: 100.0, y: 200.0, w: 34.0, h: 34.0 };
         let line = rect(&p, DARK, 2);
         let pos = line.split(r"\pos(").nth(1).unwrap().split(')').next().unwrap();
@@ -152,6 +175,19 @@ mod tests {
         let w: i64 = shape.split(' ').next().unwrap().parse().unwrap();
         assert_eq!((x - 2, y - 2), (100, 200));
         assert_eq!(x + w + 2, 134);
+    }
+
+    #[test]
+    fn a_rounded_box_is_drawn_with_curves_inside_its_area() {
+        let b = KeyBox { key: Key::Mouse1, label: "LMB", arrow: None, x: 0.0, y: 0.0, w: 1.0, h: 1.9, radii: [0.45, 0.06, 0.06, 0.2] };
+        let p = Placed { b: &b, x: 100.0, y: 200.0, w: 40.0, h: 76.0 };
+        let line = rect(&p, DARK, 2);
+        assert!(line.contains(" b "), "corners are curves: {line}");
+        let shape = line.split(r"\p1}").nth(1).unwrap().split('{').next().unwrap();
+        let nums: Vec<i64> = shape.split(' ').filter_map(|t| t.parse().ok()).collect();
+        let (xs, ys): (Vec<i64>, Vec<i64>) = (nums.iter().step_by(2).copied().collect(), nums.iter().skip(1).step_by(2).copied().collect());
+        assert_eq!((*xs.iter().min().unwrap(), *xs.iter().max().unwrap()), (0, 36), "inset by the border on both sides");
+        assert_eq!((*ys.iter().min().unwrap(), *ys.iter().max().unwrap()), (0, 72));
     }
 
     #[test]

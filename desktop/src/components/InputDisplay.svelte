@@ -4,7 +4,7 @@
   // zoomed or blurred. Drag it to move it.
   import type { InputDisplay, InputLayout, Press } from "../lib/api";
   import { t } from "../lib/i18n.svelte";
-  import { arrowPoints, clampDisplay, DARK_EDGE, DARK_FILL, keyPx, labelPx, LIT_COLOUR, litAt } from "../lib/inputDisplay";
+  import { arrowPoints, clampDisplay, cornerRadius, DARK_EDGE, DARK_FILL, keyPx, labelPx, LIT_COLOUR, litAt } from "../lib/inputDisplay";
 
   let {
     layout,
@@ -87,6 +87,7 @@
         style:height="{k.h * unit}px"
         style:background={on ? LIT_COLOUR : DARK_FILL}
         style:border="{border}px solid {on ? LIT_COLOUR : DARK_EDGE}"
+        style:border-radius={cornerRadius(k.radii, unit)}
         style:font-size="{labelPx(k.label, unit, k.w * unit)}px"
       >
         {#if k.arrow}

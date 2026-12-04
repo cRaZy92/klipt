@@ -241,6 +241,8 @@ export interface KeyBox {
   y: number;
   w: number;
   h: number;
+  /** Corner radii in key units: top left, top right, bottom right, bottom left. */
+  radii: [number, number, number, number];
 }
 
 export interface InputLayout {

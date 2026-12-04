@@ -56,8 +56,17 @@ export function arrowPoints(arrow: NonNullable<KeyBox["arrow"]>): string {
   return pts.map(([x, y]) => `${x},${y}`).join(" ");
 }
 
-/** A label's font size in px, smaller for long names so it fits (the export's rule). */
+/** Noto Sans Bold's Windows line height (usWinAscent + usWinDescent) in em: libass sizes \fs by it
+ * (like VSFilter), CSS's font-size is the em. Measured: preview and export letters match. */
+const LINE_HEIGHT_EM = 1.519;
+
+/** A label's CSS font size in px, smaller for long names so it fits: the export's size (ass.rs). */
 export function labelPx(label: string, unit: number, boxWidthPx: number): number {
   const chars = Math.max(1, [...label].length);
-  return Math.max(1, Math.min(unit * 0.45, (boxWidthPx * 0.85) / (chars * 0.62)));
+  return Math.max(1, Math.min(unit * 0.45, (boxWidthPx * 0.85) / (chars * 0.62))) / LINE_HEIGHT_EM;
+}
+
+/** A box's corners as CSS `border-radius` for a key `unit` px wide (the export draws the same). */
+export function cornerRadius(radii: KeyBox["radii"], unit: number): string {
+  return radii.map((r) => `${Math.round(r * unit * 100) / 100}px`).join(" ");
 }

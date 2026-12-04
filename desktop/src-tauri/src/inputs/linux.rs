@@ -156,10 +156,24 @@ impl Focus {
     }
 }
 
+/// The D-Bus name and KWin script name of one start of focus tracking. Each start gets new ones,
+/// so a stopping task's late unload can't remove a newer start's script or keep its name taken.
+struct FocusNames {
+    bus: String,
+    plugin: String,
+}
+
+impl FocusNames {
+    fn next() -> FocusNames {
+        static GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        FocusNames { bus: format!("app.klipt.Klipt.Focus.p{pid}g{generation}"), plugin: format!("klipt-focus-{pid}-{generation}") }
+    }
+}
+
 async fn watch_focus(inputs: Arc<Inputs>, stopped: tokio::sync::oneshot::Receiver<()>) -> zbus::Result<()> {
-    let pid = std::process::id();
-    let bus = format!("app.klipt.Klipt.Focus.p{pid}");
-    let plugin = format!("klipt-focus-{pid}");
+    let FocusNames { bus, plugin } = FocusNames::next();
     let conn = zbus::connection::Builder::session()?
         .name(bus.as_str())?
         .serve_at("/app/klipt/Focus", Focus { inputs })?
@@ -182,6 +196,19 @@ async fn watch_focus(inputs: Arc<Inputs>, stopped: tokio::sync::oneshot::Receive
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_start_gets_its_own_focus_names() {
+        // Off then on again quickly: the old focus task may still be unloading its script and
+        // holding its bus name, so the new one must not reuse either.
+        let a = FocusNames::next();
+        let b = FocusNames::next();
+        assert_ne!(a.bus, b.bus);
+        assert_ne!(a.plugin, b.plugin);
+        let pid = std::process::id();
+        assert!(a.bus.starts_with(&format!("app.klipt.Klipt.Focus.p{pid}g")), "{}", a.bus);
+        assert!(a.plugin.starts_with(&format!("klipt-focus-{pid}-")), "{}", a.plugin);
+    }
 
     #[test]
     fn decode_keys_repeats_and_wheel() {

@@ -15,6 +15,10 @@ export const DEFAULT_AUDIO_PART_MS = 2000;
 export const PART_LEVELS = [0, 0.25, 0.5] as const;
 /** How long the sound fades into and out of a part (at most half of it), as in the export. */
 export const AUDIO_RAMP_MS = 30;
+/** The loudest a part can be turned up to: twice its track's volume (`MAX_AUDIO_LEVEL` in the core). */
+export const MAX_PART_LEVEL = 2;
+/** The top of an audio lane's volume line: 200%. 100% sits in the middle, as the waveform's centre. */
+export const LANE_TOP_GAIN = 2;
 
 const byTrackThenTime = (a: AudioRange, b: AudioRange) => a.track - b.track || a.startMs - b.startMs;
 
@@ -116,7 +120,7 @@ export function setPartLevel(parts: AudioRange[], i: number, level: number): Aud
   return parts.map((p, j) => (j === i ? { ...p, level } : p));
 }
 
-/** How a part's level reads on its block. */
+/** How a part's level reads on its block: Muted, or its percent (over 100% when turned up). */
 export function levelLabel(level: number): string {
   return level <= 0 ? t("lanes.muted") : `${Math.round(level * 100)}%`;
 }
@@ -158,4 +162,60 @@ export function gainPoints(parts: AudioRange[], from: number, to: number): { ms:
     }
   }
   return [...knots].sort((a, b) => a - b).map((ms) => ({ ms, gain: gainAt(parts, ms) }));
+}
+
+/** Where `gain` sits on a lane's volume line, as a share of its height from the top (0–1). */
+export function gainToY(gain: number): number {
+  return 1 - Math.min(1, Math.max(0, gain / LANE_TOP_GAIN));
+}
+
+/** The gain at `y` (a share of the lane's height from the top), 0–LANE_TOP_GAIN. */
+export function yToGain(y: number): number {
+  return Math.min(LANE_TOP_GAIN, Math.max(0, (1 - y) * LANE_TOP_GAIN));
+}
+
+/** How close (as a gain) a dragged level snaps to 100%, so "back to normal" is easy to hit. */
+const SNAP = 0.04;
+
+/**
+ * A part's level for the volume line dragged to `gain` on a track at `trackGain` (0–1): the share
+ * of the track's volume, in whole percent, snapped to 100% nearby, 0–MAX_PART_LEVEL.
+ */
+export function levelForGain(gain: number, trackGain: number): number {
+  const level = trackGain > 0 ? gain / trackGain : gain;
+  const rounded = Math.round(Math.min(MAX_PART_LEVEL, Math.max(0, level)) * 100) / 100;
+  return Math.abs(rounded - 1) <= SNAP ? 1 : rounded;
+}
+
+/** A track's slider (0–100) for the volume line dragged to `gain` outside any part. */
+export function volumeForGain(gain: number): number {
+  const v = Math.round(Math.min(1, Math.max(0, gain)) * 100);
+  return v >= 100 - SNAP * 100 ? 100 : v;
+}
+
+/** The index (in `parts`) of the part on `track` that `ms` is inside, or -1. */
+export function partIndexAt(parts: AudioRange[], track: number, ms: number): number {
+  return parts.findIndex((p) => p.track === track && ms >= p.startMs && ms < p.endMs);
+}
+
+/**
+ * A track's volume line from `from` to `to` ms: its own parts' gain times `trackGain`, as points
+ * to join with straight lines (what plays, before the master volume).
+ */
+export function volumeLine(parts: AudioRange[], trackGain: number, from: number, to: number): { ms: number; gain: number }[] {
+  return gainPoints(parts, from, to).map((p) => ({ ms: p.ms, gain: p.gain * trackGain }));
+}
+
+/** The gain on a line of `points` (sorted by time) at `ms`: straight between them, flat past the ends. */
+export function lineGainAt(points: { ms: number; gain: number }[], ms: number): number {
+  if (!points.length) return 1;
+  if (ms <= points[0].ms) return points[0].gain;
+  for (let i = 1; i < points.length; i++) {
+    const b = points[i];
+    if (ms <= b.ms) {
+      const a = points[i - 1];
+      return b.ms === a.ms ? b.gain : a.gain + ((b.gain - a.gain) * (ms - a.ms)) / (b.ms - a.ms);
+    }
+  }
+  return points[points.length - 1].gain;
 }

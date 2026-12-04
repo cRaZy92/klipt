@@ -875,8 +875,8 @@ pub fn validate_subtitles(subs: &[SubtitleRange], duration_ms: u64) -> Result<()
 }
 
 /// Checks the muted and turned-down parts of a clip `duration_ms` long: sorted by track, then
-/// time; each at least `MIN_AUDIO_RANGE_MS` long, inside the file, at a level from 0 up to (not
-/// including) 1; never overlapping on one track (touching is fine).
+/// time; each at least `MIN_AUDIO_RANGE_MS` long, inside the file, at a level from 0 (muted) to
+/// `MAX_AUDIO_LEVEL` (turned up); never overlapping on one track (touching is fine).
 pub fn validate_audio_ranges(ranges: &[AudioRange], duration_ms: u64) -> Result<()> {
     let bad = |why: &str| Err(AppError::InvalidInput(format!("audio parts: {why}")));
     let mut prev: Option<&AudioRange> = None;
@@ -887,8 +887,8 @@ pub fn validate_audio_ranges(ranges: &[AudioRange], duration_ms: u64) -> Result<
         if r.end_ms > duration_ms {
             return bad("a part ends after the clip");
         }
-        if !(r.level.is_finite() && (0.0..1.0).contains(&r.level)) {
-            return bad("a part's level must be from 0 to below 1");
+        if !(r.level.is_finite() && (0.0..=super::MAX_AUDIO_LEVEL).contains(&r.level)) {
+            return bad("a part's level must be from 0 to 2");
         }
         if let Some(p) = prev {
             if r.track < p.track || (r.track == p.track && r.start_ms < p.end_ms) {
@@ -1361,7 +1361,7 @@ mod tests {
         assert!(bad(&[a(0, 1000, 1199, 0.0)]), "199 ms");
         assert!(bad(&[a(0, 3000, 2000, 0.0)]), "backwards");
         assert!(bad(&[a(0, 9000, 10_001, 0.0)]), "past the end");
-        assert!(bad(&[a(0, 1000, 2000, 1.0)]), "level 1 changes nothing");
+        assert!(bad(&[a(0, 1000, 2000, 2.01)]), "louder than twice");
         assert!(bad(&[a(0, 1000, 2000, -0.1)]), "negative level");
         assert!(bad(&[a(0, 1000, 2000, f32::NAN)]), "NaN level");
         assert!(bad(&[a(0, 1000, 3000, 0.0), a(0, 2500, 4000, 0.5)]), "overlap on one track");
@@ -1370,6 +1370,7 @@ mod tests {
         assert!(validate_audio_ranges(&[], 10_000).is_ok());
         assert!(validate_audio_ranges(&[a(0, 0, 200, 0.0), a(0, 200, 10_000, 0.5)], 10_000).is_ok(), "touching");
         assert!(validate_audio_ranges(&[a(0, 1000, 3000, 0.0), a(1, 1000, 3000, 0.25)], 10_000).is_ok(), "same time, other track");
+        assert!(validate_audio_ranges(&[a(0, 1000, 2000, 1.0), a(0, 2000, 3000, 2.0)], 10_000).is_ok(), "as it is, turned up");
     }
 
     #[test]

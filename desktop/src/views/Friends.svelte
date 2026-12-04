@@ -146,10 +146,12 @@
   </li>
 {/snippet}
 
-<div class="friends">
-  <header>
-    <h1>{t("nav.friends")}</h1>
-    <p class="muted">{t("friends.intro")}</p>
+<section class="page friends">
+  <header class="page-head">
+    <div>
+      <h1>{t("nav.friends")}</h1>
+      <p class="subtitle">{t("friends.intro")}</p>
+    </div>
   </header>
 
   {#if loadError}
@@ -174,7 +176,7 @@
   <section class="card">
     <h2>{t("friends.bring")}</h2>
     <p class="muted">{t("friends.bringIntro")}</p>
-    <button class="btn btn-primary" disabled={making} onclick={makeLink}><Icon name="link" size={16} /> {t("friends.makeLink")}</button>
+    <button class="btn btn-primary make-link" disabled={making} onclick={makeLink}><Icon name="link" size={16} /> {t("friends.makeLink")}</button>
     {#if referrals.length > 0}
       <ul class="links">
         {#each referrals as r (r.code)}
@@ -198,7 +200,7 @@
   </section>
 
   <section class="card">
-    <h2>{t("friends.yours")}{#if list && list.friends.length > 0}<span class="muted"> · {list.friends.length}</span>{/if}</h2>
+    <h2>{t("friends.yours")}{#if list && list.friends.length > 0}<span class="muted count">· {list.friends.length}</span>{/if}</h2>
     {#if list && list.friends.length === 0}
       <p class="muted">{t("friends.none")}</p>
     {:else if list}
@@ -228,18 +230,19 @@
       </ul>
     </section>
   {/if}
-</div>
+</section>
 
 <style>
-  .friends {
+  .friends > :not(.page-head) {
+    width: 100%;
     max-width: 760px;
-    margin: 0 auto;
-    padding: 28px 32px 48px;
-    display: grid;
-    gap: 16px;
   }
-  header h1 {
-    margin: 0 0 4px;
+  .count {
+    margin-left: 0.35em;
+    font-weight: 500;
+  }
+  .make-link {
+    margin-top: 12px;
   }
   .card {
     padding: 1.2rem 1.4rem;

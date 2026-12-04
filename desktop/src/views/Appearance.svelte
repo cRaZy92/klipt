@@ -99,9 +99,11 @@
 {/snippet}
 
 <section class="page appearance">
-  <header>
-    <h1>{t("nav.appearance")}</h1>
-    <p class="muted">{t("appearance.intro")}</p>
+  <header class="page-head">
+    <div>
+      <h1>{t("nav.appearance")}</h1>
+      <p class="subtitle">{t("appearance.intro")}</p>
+    </div>
   </header>
 
   <div class="hero banner-{looks.banner ?? 'none'}" class:has-banner={!!looks.banner}>
@@ -230,9 +232,6 @@
 {/if}
 
 <style>
-  header h1 {
-    margin: 0 0 4px;
-  }
   .muted {
     color: var(--text-muted);
     margin: 0;

@@ -749,24 +749,6 @@
       </div>
     </section>
 
-    <section>
-      <h2>{t("settings.location.title")}</h2>
-      <fieldset class="row">
-        <legend class="sr-only">{t("settings.location.title")}</legend>
-        <div class="choices">
-          <label class="choice">
-            <input type="radio" name="location" value="ram" bind:group={draft.bufferLocation} />
-            <span><strong>{t("settings.location.ram")}</strong><small>{t("settings.location.ramHelp")}</small></span>
-          </label>
-          <label class="choice disabled" title={t("settings.location.notYet")}>
-            <input type="radio" name="location" value="disk" disabled />
-            <span><strong>{t("settings.location.disk")}</strong><small>{t("settings.location.notYetDot")}</small></span>
-          </label>
-        </div>
-        {#if fieldErrors.bufferLocation}<small class="error">{fieldErrors.bufferLocation}</small>{/if}
-      </fieldset>
-    </section>
-
     {:else if tab === "audio"}
     <section>
       <h2>{t("settings.audio.title")}</h2>
@@ -989,6 +971,7 @@
           <small>{t("settings.cleanup.enableHelp")}</small>
         </span>
       </label>
+      <div class="cleanup-options" class:off={!draft.cleanupEnabled}>
       <div class="row">
         <label class="label" for="cleanup-days">{t("settings.cleanup.olderThan")}</label>
         <div class="days">
@@ -1023,6 +1006,7 @@
         </div>
         {#if fieldErrors.cleanupKinds}<small class="error">{fieldErrors.cleanupKinds}</small>{/if}
       </fieldset>
+      </div>
     </section>
 
     <section>
@@ -1524,6 +1508,18 @@
     animation: rise 0.3s var(--ease-out) backwards;
   }
 
+  .cleanup-options {
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    transition: opacity 0.15s;
+  }
+
+  /* Cleanup is off: its options stay editable but read as not in effect. */
+  .cleanup-options.off {
+    opacity: 0.5;
+  }
+
   .about {
     color: var(--text-muted);
   }
@@ -1681,11 +1677,6 @@
     border-color: color-mix(in srgb, var(--accent) 70%, transparent);
     background: var(--accent-softer);
     box-shadow: 0 0 0 3px var(--accent-softer);
-  }
-
-  .choice.disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .choice input {

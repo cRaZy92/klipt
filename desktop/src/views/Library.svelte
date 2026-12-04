@@ -583,7 +583,7 @@
       <div>
         <h1>{t("library.title")}</h1>
         {#if hotkey}
-          <p class="subtitle">{t("library.subtitleBefore")} <Keys shortcut={hotkey} /> {t("library.subtitleAfter", { length: bufferLabel(bufferSeconds) })}</p>
+          <p class="subtitle flow">{t("library.subtitleBefore")} <Keys shortcut={hotkey} /> {t("library.subtitleAfter", { length: bufferLabel(bufferSeconds) })}</p>
         {/if}
       </div>
       <div class="page-tools">

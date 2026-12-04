@@ -57,14 +57,16 @@
 </script>
 
 <section class="page achievements">
-  <header>
-    <h1>{t("nav.achievements")}</h1>
-    <p class="muted">{t("achievements.intro")}</p>
-    <div class="tally" aria-label={mine ? t("achievements.tallyAria", { n: mine.earned.length, of: ACHIEVEMENTS.length }) : undefined}>
-      <div class="progress" style:--value={progress}><div></div></div>
-      <span class="count">{mine ? t("progress.of", { sent: mine.earned.length, total: ACHIEVEMENTS.length }) : "…"}</span>
+  <header class="page-head">
+    <div>
+      <h1>{t("nav.achievements")}</h1>
+      <p class="subtitle">{t("achievements.intro")}</p>
     </div>
   </header>
+  <div class="tally" aria-label={mine ? t("achievements.tallyAria", { n: mine.earned.length, of: ACHIEVEMENTS.length }) : undefined}>
+    <div class="progress" style:--value={progress}><div></div></div>
+    <span class="count">{mine ? t("progress.of", { sent: mine.earned.length, total: ACHIEVEMENTS.length }) : "…"}</span>
+  </div>
 
   {#if loadError}
     <p class="error" role="alert">{loadError} <button class="btn btn-sm" onclick={load}>{t("common.tryAgain")}</button></p>
@@ -106,9 +108,6 @@
 <AchievementCard tip={tips.current} {name} {avatarUrl} onclose={tips.hide} />
 
 <style>
-  header h1 {
-    margin: 0 0 4px;
-  }
   .muted {
     color: var(--text-muted);
     margin: 0;
@@ -121,7 +120,7 @@
     align-items: center;
     gap: 0.75rem;
     max-width: 26rem;
-    margin-top: 0.9rem;
+    margin-top: -0.25rem;
   }
   .tally .progress {
     flex: 1;

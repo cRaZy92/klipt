@@ -11,7 +11,7 @@
   {#each keys as key, i (i)}
     {#if i > 0}<span class="plus">+</span>{/if}
     <!-- Punctuation (` ; ') is drawn bigger: at text size it's a speck on the keycap. -->
-    <kbd><span class:glyph={/^[^\p{L}\p{N}]$/u.test(key)}>{key}</span></kbd>
+    <kbd><span class:glyph={/^[^\p{L}\p{N}]$/u.test(key)} class:high={/^[`'"]$/.test(key)}>{key}</span></kbd>
   {/each}
 </span>
 
@@ -44,6 +44,11 @@
     font-size: 1.35em;
     font-weight: 800;
     line-height: 0.8;
+  }
+
+  /* ` ' " sit at the top of their line: lowered so they look centred on the keycap. */
+  .high {
+    transform: translateY(0.25em);
   }
 
   .plus {

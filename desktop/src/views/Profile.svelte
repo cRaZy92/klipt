@@ -5,7 +5,7 @@
   import { achievementById, PROFILE_BADGES, rarityTier } from "@klipt/shared";
   import { api, errorCode, errorMessage, type FeedClip, type GameCount, type UserProfile } from "../lib/api";
   import { neighbors } from "../lib/clipNav";
-  import { groupByDay, joinedText, viewsLabel } from "../lib/format";
+  import { formatCount, groupByDay, joinedText, viewsLabel } from "../lib/format";
   import { forgetProfiles, loadProfile } from "../lib/profiles.svelte";
   import { toast } from "../lib/toasts.svelte";
   import Avatar from "../components/Avatar.svelte";
@@ -344,8 +344,8 @@
           <div class="hero-stats">
             <div class="numbers">
               {#if profile?.stats && profile.stats.clips > 0}
-                <div class="num"><b>{profile.stats.clips}</b><span>{t("profile.clipsWord", { count: profile.stats.clips })}</span></div>
-                <div class="num"><b>{profile.stats.views}</b><span>{t("profile.viewsWord", { count: profile.stats.views })}</span></div>
+                <div class="num"><b>{formatCount(profile.stats.clips)}</b><span>{t("profile.clipsWord", { count: profile.stats.clips })}</span></div>
+                <div class="num"><b>{formatCount(profile.stats.views)}</b><span>{t("profile.viewsWord", { count: profile.stats.views })}</span></div>
               {/if}
               {#if hasFavorites}
                 <button class="num fav" class:on={tab === "favorites"} onclick={() => showTab(tab === "favorites" ? "clips" : "favorites")}>
@@ -555,8 +555,9 @@
 
   .tabs {
     display: inline-flex;
+    align-self: flex-start;
+    justify-self: start;
     gap: 0.25rem;
-    margin-bottom: 1rem;
     padding: 0.25rem;
     border: 1px solid var(--border);
     border-radius: 999px;
@@ -846,7 +847,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin: 1.25rem 0 0.75rem;
   }
   .filters .search {
     display: flex;

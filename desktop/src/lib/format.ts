@@ -1,7 +1,7 @@
 // Display formatting for the library and upload dialog. Months come from the catalogs, not the
 // system's ICU, so the output is the same everywhere (some ICU versions write "Sept").
 
-import { t, type Key } from "./i18n.svelte";
+import { locale, t, type Key } from "./i18n.svelte";
 
 const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 /** "Nov" / "nov." */
@@ -31,10 +31,15 @@ export function formatDuration(ms: number): string {
 /** 0.4 MB, 9.5 MB, 340 MB, 1.5 GB, 12 GB: one decimal below 10, a trailing ".0" dropped. */
 export function formatSize(bytes: number): string {
   const gb = bytes / 1024 ** 3;
-  const [value, unit] = gb >= 1 ? [gb, "GB"] : [bytes / 1024 ** 2, "MB"];
+  const [value, unit] = gb >= 1024 ? [gb / 1024, "TB"] : gb >= 1 ? [gb, "GB"] : [bytes / 1024 ** 2, "MB"];
   const shown =
     value >= 10 ? String(Math.round(value)) : (bytes > 0 ? Math.max(value, 0.1) : 0).toFixed(1).replace(/\.0$/, "");
   return `${shown} ${unit}`;
+}
+
+/** A count with the language's digit grouping: "1,203" / "1 203". */
+export function formatCount(n: number): string {
+  return new Intl.NumberFormat(locale()).format(n);
 }
 
 /** "1 view", "12 views". */

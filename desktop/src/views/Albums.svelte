@@ -230,8 +230,8 @@
               <Icon name="album" size={16} /> {t("albums.new")}
             </button>
           </form>
-          <button class="btn" onclick={load} disabled={loading} aria-label={t("common.refresh")} title={t("common.refresh")}>
-            <span class:spinning={loading}><Icon name="retry" size={16} /></span>
+          <button class="btn" onclick={load} disabled={loading}>
+            <span class:spinning={loading}><Icon name="retry" size={16} /></span> {t("common.refresh")}
           </button>
         </div>
       </header>

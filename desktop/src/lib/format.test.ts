@@ -250,6 +250,9 @@ describe("formatSize", () => {
     expect(formatSize(1.5 * 1024 ** 3)).toBe("1.5 GB");
     expect(formatSize(1024 ** 3)).toBe("1 GB");
     expect(formatSize(12 * 1024 ** 3)).toBe("12 GB");
+    expect(formatSize(1023 * 1024 ** 3)).toBe("1023 GB");
+    expect(formatSize(1024 ** 4)).toBe("1 TB");
+    expect(formatSize(1.25 * 1024 ** 4)).toBe("1.3 TB");
   });
 });
 

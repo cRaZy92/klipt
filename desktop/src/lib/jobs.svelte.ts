@@ -11,10 +11,14 @@ import type { IconName } from "../components/Icon.svelte";
 export const jobs = $state<{ list: Job[] }>({ list: [] });
 
 export function watchJobs(): () => void {
-  const stop = on("jobs-changed", (list) => (jobs.list = list));
+  const stop = on("jobs-changed", (list) => {
+    jobs.list = list;
+  });
   api
     .listJobs()
-    .then((list) => (jobs.list = list))
+    .then((list) => {
+      jobs.list = list;
+    })
     .catch(() => {});
   return stop;
 }

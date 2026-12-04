@@ -14,7 +14,7 @@
     type ReportReason,
     type TranscodeJob,
   } from "../lib/api";
-  import { formatDuration, formatSize, relativeDate } from "../lib/format";
+  import { formatCount, formatDuration, formatSize, relativeDate } from "../lib/format";
   import { openProfile } from "../lib/profiles.svelte";
   import { stickyTop } from "../lib/stickyTop";
   import { toast } from "../lib/toasts.svelte";
@@ -206,7 +206,7 @@
         <p class="subtitle">{t("admin.subtitle")}</p>
       </div>
       <div class="page-tools">
-        <button class="btn" onclick={load} aria-label={t("common.refresh")} title={t("common.refresh")}><Icon name="retry" size={16} /></button>
+        <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.refresh")}</button>
       </div>
     </header>
     <div class="tabs" role="tablist" aria-label={t("admin.sections")}>
@@ -231,8 +231,8 @@
     <p class="muted loading"><span class="spinner"></span> {t("common.loading")}</p>
   {:else}
     <div class="stats">
-      <div><b>{stats.users}</b><span>{t("admin.stat.users", { count: stats.users })}</span></div>
-      <div><b>{stats.clips}</b><span>{t("profile.clipsWord", { count: stats.clips })}</span></div>
+      <div><b>{formatCount(stats.users)}</b><span>{t("admin.stat.users", { count: stats.users })}</span></div>
+      <div><b>{formatCount(stats.clips)}</b><span>{t("profile.clipsWord", { count: stats.clips })}</span></div>
       <div><b>{formatSize(stats.storageBytes)}</b><span>{t("admin.stat.storage")}</span></div>
       {#if stats.freeBytes !== null}
         <div class:low={stats.diskLow}><b>{formatSize(stats.freeBytes)}</b><span>{stats.diskLow ? t("admin.stat.freeLow") : t("admin.stat.free")}</span></div>
@@ -541,9 +541,14 @@
   .meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 0.9rem;
+    gap: 0 0.45rem;
     color: var(--text-muted);
     font-size: 0.86rem;
+  }
+
+  .meta > span + span::before {
+    content: "·";
+    margin-right: 0.45rem;
   }
 
   .message {

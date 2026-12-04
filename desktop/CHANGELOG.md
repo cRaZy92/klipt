@@ -12,6 +12,15 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- A tidier look across the app: every screen's title sits in the same place, text boxes and
+  buttons in a row line up, and Albums and Admin say "Refresh" on their refresh button.
+- Settings → Hotkey is now Shortcuts, and its first card says what it does: Save a clip. The
+  ` key on keycaps is easier to see.
+- Settings → Clips folder dims the cleanup options while cleanup is off. The "Buffer location"
+  card, whose only other choice never worked, is gone.
+- Big numbers read better: 1,203 views on a profile, 1.1 TB on the admin page.
+- The Slovak "Stlač … v hre" line on My clips no longer breaks in the middle.
+
 ## 1.8.0 — 2026-12-03
 
 ### New

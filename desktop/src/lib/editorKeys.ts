@@ -25,6 +25,8 @@ export type EditorKeyAction =
   | { kind: "subtitle" }
   /** Blurs a part of the picture from the playhead. */
   | { kind: "blur" }
+  /** K: the input display on or off. */
+  | { kind: "inputs" }
   /** Starts (I) or ends (O) the trim at the playhead. */
   | { kind: "mark"; end: "in" | "out" }
   /** Removes what is picked (the picked zoom, blurred part, subtitle or muted part). */
@@ -56,6 +58,7 @@ export function editorKeyAction(e: EditorKey, target: KeyTarget, dialogOpen: boo
   if (key === "z" && !e.ctrlKey && !e.metaKey && !e.altKey) return { kind: "zoom" };
   if (key === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) return { kind: "subtitle" };
   if (key === "b" && !e.ctrlKey && !e.metaKey && !e.altKey) return { kind: "blur" };
+  if (key === "k" && !e.ctrlKey && !e.metaKey && !e.altKey) return { kind: "inputs" };
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
   if (plain && (key === "i" || key === "o")) return { kind: "mark", end: key === "i" ? "in" : "out" };
   if (plain && (e.key === "+" || e.key === "=")) return { kind: "timelineZoom", direction: 1 };

@@ -38,7 +38,7 @@
   import { formatTenths, stepMs } from "../lib/timecode";
   import { addZoomAt, removeZoom, sameZooms, setZoomBox, zoomAt, zoomIndexAt } from "../lib/zoom";
   import { addBlurAt, blurIndexAt, removeBlur, sameBlurs } from "../lib/blur";
-  import type { AudioRange, BlurRange, SubtitleRange, ZoomRange } from "../lib/api";
+  import type { AudioRange, BlurRange, ClipInputs, InputDisplay, SubtitleRange, ZoomRange } from "../lib/api";
   import { addPart, nextLevel, removePart, sameParts, setPartLevel } from "../lib/audioParts";
   import {
     MAX_SUBTITLE_CHARS,
@@ -66,6 +66,8 @@
   import TrimBar from "../components/TrimBar.svelte";
   import UploadDialog from "../components/UploadDialog.svelte";
   import ZoomBox from "../components/ZoomBox.svelte";
+  import InputDisplayView from "../components/InputDisplay.svelte";
+  import { DEFAULT_DISPLAY, nudge } from "../lib/inputDisplay";
 
   let {
     clip,
@@ -131,6 +133,10 @@
   let audioParts = $state<AudioRange[]>([]);
   /** The part picked on an audio lane (its index in `audioParts`). */
   let selectedPart = $state<number | null>(null);
+  /** The input display (keys pressed, drawn onto the video); null until first turned on. */
+  let inputDisplay = $state<InputDisplay | null>(null);
+  /** The presses saved with this clip and their layout; null when it has none (no Inputs button). */
+  let clipInputs = $state<ClipInputs | null>(null);
   /** The subtitle whose text is being typed (its text box is open on the video). */
   let editingSubtitle = $state<number | null>(null);
   /** The thumbnail's frame; null = automatic. */
@@ -306,6 +312,7 @@
       blurRanges: blurs.map((b) => ({ startMs: b.startMs, endMs: b.endMs })),
       subtitles: savedSubtitles(subtitles),
       audioRanges: audioParts.map((p) => ({ track: p.track, startMs: p.startMs, endMs: p.endMs, level: p.level })),
+      inputDisplay: inputDisplay ? { ...inputDisplay } : null,
     };
   });
 
@@ -332,6 +339,7 @@
         !sameBlurs(edit.blurRanges, stored.blurRanges) ||
         !sameSubtitles(edit.subtitles, stored.subtitles) ||
         !sameParts(edit.audioRanges, stored.audioRanges) ||
+        JSON.stringify(edit.inputDisplay) !== JSON.stringify(stored.inputDisplay) ||
         savedThumb !== storedThumb),
   );
 
@@ -349,6 +357,7 @@
     blurs: BlurRange[];
     subtitles: SubtitleRange[];
     audioParts: AudioRange[];
+    inputDisplay: InputDisplay | null;
     thumb: number | null;
   }
 
@@ -365,6 +374,7 @@
     blurs: blurs.map((b) => ({ ...b })),
     subtitles: subtitles.map((t) => ({ ...t })),
     audioParts: audioParts.map((p) => ({ ...p })),
+    inputDisplay: inputDisplay ? { ...inputDisplay } : null,
     thumb,
   });
 
@@ -374,7 +384,7 @@
    * A drag on the timeline or a volume slider in progress: its changes become one undo step,
    * recorded when it ends (so a drag that rests is still one step).
    */
-  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part">(() => history?.record(editState));
+  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part" | "inputs">(() => history?.record(editState));
 
   function applyState(s: EditState) {
     trim = s.trim;
@@ -394,6 +404,7 @@
     editingSubtitle = null;
     audioParts = s.audioParts;
     if (selectedPart !== null && selectedPart >= audioParts.length) selectedPart = null;
+    inputDisplay = s.inputDisplay;
     thumb = s.thumb;
   }
 
@@ -482,6 +493,7 @@
       blurs = d.clip.blurRanges ?? [];
       subtitles = d.clip.subtitles ?? [];
       audioParts = d.clip.audioRanges ?? [];
+      inputDisplay = d.clip.inputDisplay ?? null;
       thumb = d.clip.thumbnailMs;
       thumbImage = d.thumbImage;
       position = trim.start;
@@ -491,6 +503,10 @@
       storedThumb = savedThumb;
       history = new EditHistory(editState, 0);
       void loadAudio(d);
+      api
+        .clipInputs(clip.id)
+        .then((c) => (clipInputs = c))
+        .catch(() => (clipInputs = null));
     } catch (e) {
       loadError = errorMessage(e);
     }
@@ -1080,6 +1096,24 @@
   }
 
   /** Blurs a part of the picture from the playhead, picked. */
+  /** The input display on or off (a new one starts bottom left, medium). */
+  function toggleInputs() {
+    if (editLocked || !clipInputs) return;
+    inputDisplay = inputDisplay ? { ...inputDisplay, on: !inputDisplay.on } : { ...DEFAULT_DISPLAY };
+  }
+
+  function moveInputs(x: number, y: number) {
+    if (inputDisplay && !editLocked) inputDisplay = { ...inputDisplay, x, y };
+  }
+
+  function sizeInputs(size: InputDisplay["size"]) {
+    if (inputDisplay && !editLocked) inputDisplay = { ...inputDisplay, size };
+  }
+
+  function nudgeInputs(steps: number) {
+    if (inputDisplay && !editLocked) inputDisplay = nudge(inputDisplay, steps);
+  }
+
   function blurHere() {
     if (editLocked) return;
     const next = addBlurAt(blurs, position, trim);
@@ -1263,6 +1297,7 @@
     else if (action.kind === "zoom") zoomHere();
     else if (action.kind === "subtitle") subtitleHere();
     else if (action.kind === "blur") blurHere();
+    else if (action.kind === "inputs") toggleInputs();
     else if (action.kind === "mark") markHere(action.end);
     else if (action.kind === "timelineZoom") zoomTimeline(action.direction);
     else if (action.kind === "delete") {
@@ -1307,6 +1342,7 @@
         zoomRanges: next.zoomRanges,
         blurRanges: next.blurRanges,
         subtitles: next.subtitles,
+        inputDisplay: next.inputDisplay,
         uploadId: null,
         uploadOffset: null,
       };
@@ -1707,6 +1743,18 @@
           />
         {/if}
       </div>
+      {#if clipInputs && inputDisplay?.on && !mediaError}
+        <InputDisplayView
+          layout={clipInputs.layout}
+          presses={clipInputs.presses}
+          display={inputDisplay}
+          rect={videoRect}
+          positionMs={position}
+          editable={!editLocked}
+          onmove={moveInputs}
+          ongesture={(active) => (active ? gestures.start("inputs") : gestures.end("inputs"))}
+        />
+      {/if}
       {#if placingZoom && selectedZoom !== null && zooms[selectedZoom] && !editLocked && !mediaError}
         <ZoomBox zoom={zooms[selectedZoom]} rect={videoRect} onchange={onzoombox} ongesture={onzoomgesture} />
       {/if}
@@ -1781,6 +1829,18 @@
         >
           <Icon name="eye" size={15} /> {t("editor.blur")}
         </button>
+        {#if clipInputs}
+          <button
+            class="btn btn-sm"
+            class:on={inputDisplay?.on}
+            onclick={toggleInputs}
+            disabled={mediaError || editLocked}
+            aria-pressed={!!inputDisplay?.on}
+            title={t("editor.inputsTitle")}
+          >
+            <Icon name="keyboard" size={15} /> {t("editor.inputs")}
+          </button>
+        {/if}
         </div>
         <label class="master" title={t("editor.masterTitle")}>
           <Icon name="volume" size={17} />
@@ -1801,6 +1861,31 @@
           <output>{masterVolume === 0 ? t("common.off") : `${masterVolume}%`}</output>
         </label>
       </div>
+      {#if clipInputs && inputDisplay?.on}
+        <div class="inputs-bar">
+          <span class="muted">{t("editor.inputsSize")}</span>
+          <div class="segmented" role="group" aria-label={t("editor.inputsSize")}>
+            {#each ["s", "m", "l"] as const as size (size)}
+              <button
+                type="button"
+                class:active={inputDisplay.size === size}
+                aria-pressed={inputDisplay.size === size}
+                disabled={editLocked}
+                onclick={() => sizeInputs(size)}>{size.toUpperCase()}</button
+              >
+            {/each}
+          </div>
+          <span class="muted">{t("editor.inputsTiming")}</span>
+          <button type="button" class="btn btn-sm btn-ghost" disabled={editLocked} onclick={() => nudgeInputs(-1)}>
+            {t("editor.inputsEarlier")}
+          </button>
+          <output class="offset">{t("editor.inputsOffset", { ms: inputDisplay.offsetMs > 0 ? `+${inputDisplay.offsetMs}` : `${inputDisplay.offsetMs}` })}</output>
+          <button type="button" class="btn btn-sm btn-ghost" disabled={editLocked} onclick={() => nudgeInputs(1)}>
+            {t("editor.inputsLater")}
+          </button>
+          <small class="muted">{t("editor.inputsDrag")}</small>
+        </div>
+      {/if}
       <TrackLanes
         {duration}
         {trim}
@@ -2478,5 +2563,26 @@
     font: inherit;
     font-size: 0.74rem;
     text-align: center;
+  }
+
+  .transport .btn.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  /* The input display's size and timing, while it's on. */
+  .inputs-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem 0.5rem;
+    font-size: 0.85rem;
+  }
+  .inputs-bar .offset {
+    min-width: 4.5rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
 </style>

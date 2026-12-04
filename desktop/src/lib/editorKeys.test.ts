@@ -124,3 +124,12 @@ describe("editorKeyAction", () => {
     expect(editorKeyAction(key("a"), "none", false)).toBeNull();
   });
 });
+
+describe("input display key", () => {
+  it("K toggles the input display", () => {
+    expect(editorKeyAction(key("k"), "none", false)).toEqual({ kind: "inputs" });
+    expect(editorKeyAction(key("K"), "control", false)).toEqual({ kind: "inputs" });
+    expect(editorKeyAction(key("k", { ctrlKey: true }), "none", false)).toBeNull();
+    expect(editorKeyAction(key("k"), "text", false)).toBeNull();
+  });
+});

@@ -94,6 +94,8 @@ export interface ClipView {
   subtitles?: SubtitleRange[];
   /** Muted and turned-down parts of the audio tracks, sorted by track, then time. Missing = none. */
   audioRanges?: AudioRange[];
+  /** The editor's input display; null or missing = never turned on. */
+  inputDisplay?: InputDisplay | null;
   gameVolume: number;
   micVolume: number;
   serverClipId: string | null;
@@ -210,6 +212,47 @@ export interface Settings {
   onboarded: boolean;
   /** "system" (the PC's language) or a language code; changed only by `setLanguage`. */
   language: string;
+}
+
+/** The editor's input display: where it sits (its centre, as fractions of the frame), its size,
+ * and how far its presses are moved (ms, a multiple of 10 up to ±500). */
+export interface InputDisplay {
+  on: boolean;
+  x: number;
+  y: number;
+  size: "s" | "m" | "l";
+  offsetMs: number;
+}
+
+/** A key held from `startMs` to `endMs` (ms into the file). */
+export interface Press {
+  key: string;
+  startMs: number;
+  endMs: number;
+}
+
+/** One box of the display, in key units (src-tauri/src/inputs/layout.rs). */
+export interface KeyBox {
+  key: string;
+  /** Empty for arrows, which are drawn. */
+  label: string;
+  arrow: "up" | "down" | "left" | "right" | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface InputLayout {
+  keys: KeyBox[];
+  width: number;
+  height: number;
+}
+
+/** A clip's presses and the display's layout. */
+export interface ClipInputs {
+  layout: InputLayout;
+  presses: Press[];
 }
 
 /** What the input display's key capture is doing (Settings shows it under the switch). */
@@ -438,6 +481,8 @@ export interface EditInput {
   subtitles: SubtitleRange[];
   /** Muted and turned-down parts of the audio tracks: uploads and exports turn them down too. */
   audioRanges: AudioRange[];
+  /** The input display (keys pressed, drawn onto uploads and exports when on); null = never used. */
+  inputDisplay: InputDisplay | null;
 }
 
 export interface ExportProgress {
@@ -717,6 +762,8 @@ export const api = {
   shortcutApps: () => invoke<ShortcutApp[]>("shortcut_apps"),
   getHotkeyStatus: () => invoke<HotkeyStatus>("get_hotkey_status"),
   inputCaptureStatus: () => invoke<InputCaptureStatus>("input_capture_status"),
+  /** The presses saved with a clip and how the input display lays them out; null = none. */
+  clipInputs: (id: string) => invoke<ClipInputs | null>("clip_inputs", { id }),
   saveClipNow: () => invoke<void>("save_clip_now"),
   /** Starts a full recording, or stops the running one (results arrive as events). */
   toggleFullRecording: () => invoke<void>("toggle_full_recording"),

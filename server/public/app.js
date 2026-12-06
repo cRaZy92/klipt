@@ -971,4 +971,47 @@
     if (ev.key !== 'Escape') return;
     document.querySelectorAll('details.badge-more[open]').forEach(function (d) { d.removeAttribute('open'); });
   });
+
+  // Account page: the left menu shows one section at a time. The address keeps the section (#privacy),
+  // so reloads and links like /account#recovery land in the right place. Without this, all sections show.
+  (function () {
+    var layout = document.querySelector('.account-layout');
+    if (!layout) return;
+    var sections = layout.querySelectorAll('[data-tab]');
+    var links = layout.querySelectorAll('[data-tab-link]');
+    layout.classList.add('account-tabs');
+    function sectionFor(hash) {
+      var id = (hash || '').replace(/^#/, '');
+      if (!id) return null;
+      var el = document.getElementById(id);
+      return el ? el.closest('[data-tab]') : null;
+    }
+    function show(hash, scroll) {
+      var section = sectionFor(hash) || sections[0];
+      var tab = section.dataset.tab;
+      sections.forEach(function (s) { s.classList.toggle('active', s === section); });
+      links.forEach(function (a) {
+        if (a.dataset.tabLink === tab) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
+      var target = hash && document.getElementById(hash.slice(1));
+      if (scroll && target && target !== section) target.scrollIntoView({ block: 'start' });
+      else if (scroll) layout.scrollIntoView({ block: 'start' });
+    }
+    links.forEach(function (a) {
+      a.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        history.replaceState(null, '', '#' + a.dataset.tabLink);
+        show('#' + a.dataset.tabLink, false);
+        if (layout.getBoundingClientRect().top < 0) window.scrollTo({ top: window.scrollY + layout.getBoundingClientRect().top - 90 });
+      });
+    });
+    window.addEventListener('hashchange', function () { show(location.hash, true); });
+    var start = location.hash;
+    show(start, false);
+    // A link to something inside a section (#recovery, #notices) scrolls to it; a section name stays at the top.
+    var isTab = start && layout.querySelector('[data-tab-link="' + start.slice(1) + '"]');
+    if (isTab) requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    else if (start && document.getElementById(start.slice(1))) document.getElementById(start.slice(1)).scrollIntoView({ block: 'start' });
+  })();
 })();

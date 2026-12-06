@@ -316,11 +316,6 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .form .choice label { display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 500; }
 .form .choice input { height: auto; }
 
-.account-page { max-width: 40rem; }
-.account-page .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin: 0 0 20px; }
-.account-page .panel h2 { margin-top: 0; }
-.account-page .panel > .muted { margin: -4px 0 14px; }
-.account-page .form .btn.primary { justify-self: start; padding: 0 1.2rem; }
 .profile-head .handle { margin: 2px 0 0; }
 .user-row .device { color: var(--text-faint); }
 .feedback-row.resolved { opacity: .6; }
@@ -1047,4 +1042,111 @@ a.ph-stat:hover span { color: var(--gold); }
 
 .account-page .danger-zone { border-color: var(--danger-soft); }
 .account-page .notices .row.new { color: var(--text); }
-.legal a, .check-line a, .account-page .notices a, .account-page .panel > .muted a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.legal a, .check-line a, .account-page .notices a, .account-page .panel .muted a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ── Account: a header, a section menu on the left, one section at a time ── */
+.account-page { max-width: 64rem; margin: 0 auto; }
+.account-head {
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 22px 24px; margin-bottom: 24px; border-radius: var(--radius-lg);
+  background: var(--surface); border: 1px solid var(--border);
+}
+.account-head.has-banner { background: var(--banner); border-color: transparent; }
+.account-head.has-banner .muted { color: var(--text); opacity: .8; }
+.account-head .account-who { flex: 1 1 12rem; min-width: 0; }
+.account-head h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-head p { margin: 2px 0 0; }
+.account-page > .notices { margin-bottom: 24px; }
+.account-page > .notices h2 { margin-top: 0; }
+
+.account-page [id], .account-layout { scroll-margin-top: 90px; }
+.account-layout { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 32px; align-items: start; }
+.account-nav { position: sticky; top: 88px; display: grid; gap: 2px; }
+.account-nav a {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 12px; border-radius: var(--radius-sm); color: var(--text-muted); font-weight: 550;
+  transition: color .15s, background .15s;
+}
+.account-nav a:hover { color: var(--text); background: var(--surface); }
+.account-nav a[aria-current="true"] { color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border), inset 3px 0 0 var(--accent); }
+.account-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--gold, #ffc94d); }
+
+.account-sections { min-width: 0; }
+/* Without JavaScript every section shows, one under another. */
+.account-section + .account-section { margin-top: 48px; }
+.account-tabs .account-section { margin-top: 0; }
+.account-tabs .account-section:not(.active) { display: none; }
+.account-section > h2 { margin: 0 0 16px; font-size: 1.6rem; }
+.account-section > .section-note { margin: -6px 0 16px; }
+.account-section .panel { margin: 0 0 14px; padding: 20px 22px; }
+.account-section .panel h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.account-section .panel > .muted, .account-section .panel .setting-text .muted { margin: 0 0 14px; font-size: .92rem; }
+.account-section .panel > .muted:last-child { margin-bottom: 0; }
+.account-section .panel .rows { margin-top: 0; }
+.account-section .panel .row { background: var(--bg-2, var(--bg)); }
+.account-page .form .btn.primary, .account-page .form .btn.danger { justify-self: start; padding: 0 1.2rem; }
+.account-page .form.narrow { max-width: 24rem; }
+.account-page .form.inline-form { display: flex; margin-top: 0; align-items: flex-start; }
+.account-page .form.inline-form label { flex: 1 1 14rem; max-width: 24rem; }
+.account-page .form.inline-form .btn.primary { margin-top: 0; }
+.account-page .form.inline-form .error { flex-basis: 100%; }
+.account-section .panel.warn { border-color: rgba(255, 201, 77, .35); }
+
+/* Picture: the avatar beside its text and buttons. */
+.account-page .avatar-form { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-top: 12px; }
+.account-page .avatar-form .muted { margin: 0 0 10px; font-size: .92rem; }
+.account-page .avatar-form .error { flex-basis: 100%; }
+
+/* One line of text with its action on the right. */
+.account-section .panel.setting { display: flex; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
+.account-section .panel.setting > div { flex: 1 1 18rem; }
+.account-section .panel.setting .muted { margin: 0; }
+
+/* Radio and switch options as big clickable rows. */
+.form.option-list { gap: 8px; }
+.form.option-list .option {
+  display: flex; flex-direction: row; align-items: flex-start; gap: 12px; margin: 0;
+  padding: 12px 14px; border-radius: var(--radius-sm); cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-2, var(--bg)); color: var(--text); font-size: .95rem;
+  transition: border-color .15s, background .15s;
+}
+.form.option-list .option:hover { border-color: var(--border-strong); }
+.form.option-list .option:has(input[type=radio]:checked) { border-color: var(--accent); background: var(--accent-softer); }
+.form.option-list .option > span { display: grid; gap: 2px; flex: 1; }
+.form.option-list .option .muted { font-weight: 450; font-size: .88rem; }
+.form.option-list input[type=radio] { width: auto; height: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.form.option-list .switch-row { border: 0; background: none; padding: 0; align-items: center; }
+.switch {
+  appearance: none; flex: none; position: relative; width: 42px !important; height: 24px !important; padding: 0 !important;
+  border-radius: 999px !important; background: var(--surface-3) !important; border: 1px solid var(--border-strong) !important;
+  cursor: pointer; transition: background .15s;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--text-muted); transition: transform .15s, background .15s;
+}
+.switch:checked { background: var(--accent) !important; border-color: transparent !important; }
+.switch:checked::after { transform: translateX(18px); background: #fff; }
+.switch:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+/* Looks: each kind of look in its own panel. */
+.account-page .looks-form { gap: 0; }
+.account-page .looks-form fieldset.panel { margin: 0 0 14px; padding: 16px 22px 20px; }
+.account-page .looks-form legend { float: left; width: 100%; margin: 0 0 12px; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; }
+.account-page .looks-form .look-row { clear: both; }
+.banner-chip.banner-none { background: repeating-linear-gradient(135deg, var(--surface-3) 0 6px, transparent 6px 12px); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+@media (max-width: 760px) {
+  .account-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .account-nav {
+    position: static; display: flex; overflow-x: auto; gap: 6px;
+    margin: 0 -16px; padding: 2px 16px 6px; scrollbar-width: none;
+  }
+  .account-nav a { white-space: nowrap; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; }
+  .account-nav a[aria-current="true"] { box-shadow: none; border-color: var(--accent); background: var(--accent-soft); }
+  .account-head { padding: 18px; }
+  .account-section .panel { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after, .account-nav a { transition: none; }
+}

@@ -176,6 +176,12 @@ pub fn thumbnail_at_ms(duration_ms: u64) -> u64 {
     (duration_ms / 3).min(1000)
 }
 
+/// A new clip's or screenshot's title: the game and when it was saved ("Minecraft 2026-12-05 21:34"),
+/// so clips of the same game can be told apart.
+pub fn title_with_time(game: &str, now: chrono::DateTime<chrono::Local>) -> String {
+    format!("{game} {}", now.format("%Y-%m-%d %H:%M"))
+}
+
 /// The save pipeline: probe, insert into the library, thumbnail. A probe or thumbnail failure
 /// doesn't lose the clip; it's inserted with what's known and the problem is logged.
 pub fn process_saved_clip(library: &Mutex<Library>, tools: Option<&Tools>, saved: SavedClip) -> Result<ClipView> {
@@ -190,9 +196,10 @@ pub fn process_saved_clip(library: &Mutex<Library>, tools: Option<&Tools>, saved
         None => None,
     };
     let duration_ms = probe.as_ref().map(|p| p.duration_ms).filter(|d| *d > 0).or(saved.duration_ms).unwrap_or(0);
-    let title = saved.game.game_name.clone().unwrap_or_else(|| {
-        saved.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Clip".into())
-    });
+    let title = match &saved.game.game_name {
+        Some(game) => title_with_time(game, chrono::Local::now()),
+        None => saved.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Clip".into()),
+    };
     // The tracks asked for, checked against what the file really has (game, mic, voice).
     let tracks = probe.as_ref().map(|p| p.audio_tracks);
     let has_mic = saved.has_mic && tracks.is_none_or(|n| n >= 2);
@@ -325,6 +332,13 @@ mod tests {
     use crate::settings::{Quality, Resolution};
 
     #[test]
+    fn titles_have_the_game_and_the_time() {
+        use chrono::TimeZone;
+        let at = chrono::Local.with_ymd_and_hms(2026, 12, 5, 9, 4, 33).unwrap();
+        assert_eq!(title_with_time("Minecraft", at), "Minecraft 2026-12-05 09:04");
+    }
+
+    #[test]
     fn record_config_follows_settings() {
         let s = Settings {
             resolution: Resolution::Native,
@@ -379,7 +393,7 @@ mod tests {
         assert_eq!(view.clip.path, path);
         assert_eq!(view.clip.duration_ms, 30_000);
         assert_eq!(view.clip.game_name.as_deref(), Some("Active Matter"));
-        assert_eq!(view.clip.title, "Active Matter");
+        assert!(view.clip.title.starts_with("Active Matter 20"), "{}", view.clip.title);
         assert!(view.clip.has_mic);
         assert!(!view.file_missing);
         assert_eq!(view.thumb_path, None);

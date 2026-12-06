@@ -86,7 +86,7 @@ pub fn take(app: &AppHandle) -> Result<ClipView> {
         width: probe.as_ref().map_or(0, |p| p.width),
         height: probe.as_ref().map_or(0, |p| p.height),
         has_mic: false,
-        title: game.game_name.clone().unwrap_or_else(|| "Screenshot".into()),
+        title: game.game_name.as_deref().map_or_else(|| "Screenshot".into(), |g| crate::recorder::title_with_time(g, chrono::Local::now())),
         game_name: game.game_name,
         steam_app_id: game.steam_app_id,
         exe: game.exe,

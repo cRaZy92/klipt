@@ -10,6 +10,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- New clips and screenshots are named after the game and when you saved them, like
+  "Minecraft 2026-12-05 21:34", so clips of the same game are easy to tell apart.
 - Download your data. Settings → Account → Your data saves a file with everything the server
   keeps about your account. The privacy policy and terms are a click away there too.
 

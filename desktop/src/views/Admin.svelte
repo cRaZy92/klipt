@@ -260,7 +260,7 @@
                   {:else if q.resolution === "deleted"}<span>{t("admin.clipDeleted")}</span>
                   {:else if q.kind === "report"}<span>{t("admin.profile")}</span>{/if}
                   <span>{t("admin.by")} <button class="link" onclick={() => openProfile(q.subject.username)}>{q.subject.displayName}</button>{q.subject.disabled ? ` (${t("admin.disabled")})` : ""}</span>
-                  {#if q.reporter}<span>{t("admin.reportedBy", { name: q.reporter.displayName })}</span>{/if}
+                  {#if q.reporter}<span>{t("admin.reportedBy", { name: q.reporter.displayName })}</span>{:else if q.kind === "report"}<span>{q.reporterContact ? t("admin.reportedByVisitorContact", { contact: q.reporterContact }) : t("admin.reportedByVisitor")}</span>{/if}
                   <span>{ago(q.createdAt)}</span>
                   {#if q.resolution}<span>{RESOLUTION(q.resolution)}</span>{/if}
                 </div>

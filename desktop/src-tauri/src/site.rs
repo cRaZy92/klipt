@@ -34,6 +34,8 @@ fn refusal(code: &str) -> Option<String> {
         "cannot_disable_self" => t("refusal.cannotDisableSelf"),
         "not_found" => t("refusal.notFound"),
         "forbidden" => t("refusal.forbidden"),
+        "last_admin" => t("refusal.lastAdmin"),
+        "terms_required" => t("refusal.termsRequired"),
         _ => return None,
     })
 }
@@ -130,6 +132,48 @@ pub async fn make_recovery_codes(app: AppHandle, password: String) -> Result<Val
     post(&app, "/api/me/recovery-codes", json!({ "password": password })).await
 }
 
+/// Opens the privacy policy or the terms (`page`) of `server` in the browser.
+#[tauri::command]
+pub async fn open_legal(app: AppHandle, server: String, page: String) -> Result<()> {
+    if page != "privacy" && page != "terms" {
+        return Err(AppError::InvalidInput("unknown page".into()));
+    }
+    let base = normalize_server_url(&server)?;
+    app.opener()
+        .open_url(format!("{base}/{page}"), None::<&str>)
+        .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
+}
+
+/// What admins did about your clips or account, and why (`UserNotice`s, newest first). Marks them seen.
+#[tauri::command]
+pub async fn list_notices(app: AppHandle) -> Result<Value> {
+    get(&app, "/api/me/notices").await
+}
+
+/// Saves a copy of everything the server stores about you to `path`, a .json file the user picked.
+#[tauri::command]
+pub async fn export_account(app: AppHandle, path: String) -> Result<()> {
+    let path = std::path::PathBuf::from(path);
+    if path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() != Some("json") {
+        return Err(AppError::InvalidInput("Save it as a .json file.".into()));
+    }
+    let data = get(&app, "/api/me/export").await?;
+    std::fs::write(path, serde_json::to_vec_pretty(&data)?)?;
+    Ok(())
+}
+
+/// Deletes your account on the server for good, then forgets the login here (the clips on this
+/// PC stay). The window goes back to the login screen.
+#[tauri::command]
+pub async fn delete_account(app: AppHandle, password: String) -> Result<()> {
+    let (saved, client, data_dir) = login(&app, TIMEOUT)?;
+    client
+        .delete_with_body(&saved.token, "/api/me", &json!({ "password": password }))
+        .await
+        .map_err(|e| site_error(&data_dir, &saved, e))?;
+    crate::commands::forget_login(&app)
+}
+
 /// Where you're signed in (`SessionInfo`s; `current` is this app).
 #[tauri::command]
 pub async fn list_sessions(app: AppHandle) -> Result<Value> {
@@ -191,7 +235,14 @@ pub struct NewAccount {
 
 /// Makes an account on `server_url` and logs this app in. `invite`: an invite link or code.
 #[tauri::command]
-pub async fn sign_up(app: AppHandle, server_url: String, username: String, password: String, invite: Option<String>) -> Result<NewAccount> {
+pub async fn sign_up(
+    app: AppHandle,
+    server_url: String,
+    username: String,
+    password: String,
+    invite: Option<String>,
+    accept_terms: Option<bool>,
+) -> Result<NewAccount> {
     let base = normalize_server_url(&server_url)?;
     let client = ApiClient::with_timeout(&base, TIMEOUT).map_err(|_| AppError::InvalidServerAddress)?;
     let invite = invite.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(invite_code).transpose()?;
@@ -201,6 +252,7 @@ pub async fn sign_up(app: AppHandle, server_url: String, username: String, passw
         "inviteCode": invite,
         "client": "desktop",
         "deviceName": device_name(),
+        "acceptTerms": accept_terms.unwrap_or(false),
     });
     let answer = client.post_public("/api/register", &body).await.map_err(public_error)?;
     let (token, me) = login_of(&answer)?;

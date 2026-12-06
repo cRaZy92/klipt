@@ -356,6 +356,19 @@ async fn login_401_is_unauthorized() {
 }
 
 #[tokio::test]
+async fn login_to_a_disabled_account_says_why() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/api/auth/login"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"error": "account_disabled", "message": "An admin disabled your account for spam or scams."})))
+        .mount(&server).await;
+    let client = ApiClient::new(&server.uri()).unwrap();
+    let err = client.login("a", "b", "c").await.unwrap_err();
+    assert_eq!(err, ApiError::Disabled("An admin disabled your account for spam or scams.".into()));
+    let shown = crate::commands::login_error(err);
+    assert!(matches!(&shown, crate::errors::AppError::Refused(m) if m.starts_with("An admin disabled your account for spam or scams.")), "{shown:?}");
+}
+
+#[tokio::test]
 async fn unreachable_server_is_a_network_error() {
     let client = ApiClient::new("http://127.0.0.1:1").unwrap();
     assert!(matches!(client.login("a", "b", "c").await, Err(ApiError::Network(_))));

@@ -86,6 +86,7 @@ impl From<ApiError> for AppError {
             ApiError::Server { status: 413, .. } => AppError::TooBig { size: None, limit: None },
             ApiError::Server { status, code } => AppError::ServerError(format!("{status} {code}")),
             ApiError::InvalidVideo(d) => AppError::InvalidVideo(d),
+            ApiError::Disabled(why) => AppError::Refused(crate::i18n::tf("refusal.accountDisabled", &[("why", &why)])),
         }
     }
 }

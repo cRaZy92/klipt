@@ -58,6 +58,9 @@
   import { pickProfilePicture } from "../lib/thumbnailImage";
   import WhatsNew from "../components/WhatsNew.svelte";
   import RecoveryCodesDialog from "../components/RecoveryCodesDialog.svelte";
+  import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+  import { noticeText } from "../lib/notices";
+  import type { UserNotice } from "../lib/api";
   import { CHANGELOG } from "../lib/changelog";
 
   let {
@@ -269,7 +272,48 @@
   let sessions = $state<SessionInfo[] | null>(null);
   let blocked = $state<Person[] | null>(null);
 
+  /** What admins did about your clips or account; null while loading (and on older servers). */
+  let notices = $state<UserNotice[] | null>(null);
+  let exporting = $state(false);
+  let deletePassword = $state("");
+  let deleteSure = $state(false);
+  let deleting = $state(false);
+  let deleteError = $state<string | null>(null);
+
+  async function exportData() {
+    exporting = true;
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const path = await saveDialog({ defaultPath: `klipt-${account.username}-${day}.json`, filters: [{ name: t("settings.data.jsonFile"), extensions: ["json"] }] });
+      if (!path) return;
+      await api.exportAccount(path);
+      toast(t("settings.data.saved"), "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      exporting = false;
+    }
+  }
+
+  async function deleteAccount(e: SubmitEvent) {
+    e.preventDefault();
+    if (!deletePassword || !deleteSure) return;
+    deleting = true;
+    deleteError = null;
+    try {
+      await api.deleteAccount(deletePassword);
+      deletePassword = "";
+      toast(t("settings.delete.done"), "success");
+      onlogout();
+    } catch (err) {
+      deleteError = errorMessage(err);
+    } finally {
+      deleting = false;
+    }
+  }
+
   function loadAccountLists() {
+    api.listNotices().then((n) => (notices = n)).catch(() => (notices = []));
     api.recoveryCodesLeft().then((r) => (codesLeft = r.left)).catch(() => {});
     api.listSessions().then((s) => (sessions = s)).catch(() => (sessions = []));
     api.listBlocks().then((b) => (blocked = b)).catch(() => (blocked = []));
@@ -1296,6 +1340,55 @@
       {/if}
     </section>
 
+    {#if notices && notices.length > 0}
+    <section>
+      <h2>{t("notices.title")}</h2>
+      <ul class="notice-list">
+        {#each notices as n (n.id)}
+          <li>
+            {noticeText(n)}
+            <small class="muted">{relativeDate(new Date(n.createdAt), Date.now())}</small>
+          </li>
+        {/each}
+      </ul>
+      <p class="intro muted">{t("notices.appeal")}</p>
+    </section>
+    {/if}
+
+    <section>
+      <h2>{t("settings.data.title")}</h2>
+      <p class="intro muted">{t("settings.data.intro")}</p>
+      <div class="help-actions">
+        <button class="btn" onclick={exportData} disabled={exporting}>
+          {#if exporting}<span class="spinner"></span>{:else}<Icon name="download" size={16} />{/if} {t("settings.data.download")}
+        </button>
+        <button class="btn btn-ghost" onclick={() => api.openLegal(account.serverUrl, "privacy").catch((e) => toast(errorMessage(e), "error"))}>{t("settings.data.privacy")}</button>
+        <button class="btn btn-ghost" onclick={() => api.openLegal(account.serverUrl, "terms").catch((e) => toast(errorMessage(e), "error"))}>{t("settings.data.terms")}</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>{t("settings.delete.title")}</h2>
+      <p class="intro muted">{t("settings.delete.intro")}</p>
+      <form class="password-form" onsubmit={deleteAccount}>
+        <input type="text" class="sr-only" autocomplete="username" value={account.username} tabindex="-1" aria-hidden="true" readonly />
+        <label class="row">
+          <span class="label">{t("settings.codes.password")}</span>
+          <input class="input" type="password" autocomplete="current-password" bind:value={deletePassword} />
+        </label>
+        <label class="pick danger">
+          <input type="checkbox" bind:checked={deleteSure} />
+          <span><strong>{t("settings.delete.sure")}</strong></span>
+        </label>
+        {#if deleteError}<small class="error">{deleteError}</small>{/if}
+        <div>
+          <button class="btn btn-danger" type="submit" disabled={deleting || !deletePassword || !deleteSure}>
+            {#if deleting}<span class="spinner"></span>{/if} {t("settings.delete.button")}
+          </button>
+        </div>
+      </form>
+    </section>
+
     {:else if tab === "about"}
     <section>
       <h2>{t("settings.help.title")}</h2>
@@ -1395,6 +1488,17 @@
 {/if}
 
 <style>
+  .notice-list {
+    margin: 0 0 0.6rem;
+    padding-left: 1.2rem;
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .notice-list small {
+    display: block;
+  }
+
   .plain-rows {
     display: flex;
     flex-direction: column;

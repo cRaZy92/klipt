@@ -28,6 +28,8 @@
   import Login from "./views/Login.svelte";
   import Onboarding from "./views/Onboarding.svelte";
   import WhatsNew from "./components/WhatsNew.svelte";
+  import NoticesDialog from "./components/NoticesDialog.svelte";
+  import type { UserNotice } from "./lib/api";
   import { CHANGELOG, markSeen, notesToShow, seenVersion, type ChangelogEntry } from "./lib/changelog";
   import SettingsView from "./views/Settings.svelte";
   import Achievements from "./views/Achievements.svelte";
@@ -228,9 +230,20 @@
     }
   }
 
+  /** What an admin did about your clips or account since you last looked: shown once. */
+  let adminNotices = $state<UserNotice[]>([]);
+  function checkNotices() {
+    api
+      .listNotices()
+      .then((list) => (adminNotices = list.filter((n) => n.isNew)))
+      // Older servers have no notices.
+      .catch(() => {});
+  }
+
   /** A name changed on the website shows up here; the server also learns which version runs here. */
   function syncAccount() {
     countRequests();
+    checkNotices();
     api
       .refreshAccount()
       .then((fresh) => {
@@ -242,6 +255,7 @@
   function loggedIn(a: Account) {
     account = a;
     loginNotice = null;
+    checkNotices();
     if (settings) settings = { ...settings, serverUrl: a.serverUrl };
     // `view` is kept, so the user is back where they were (e.g. the editor) after re-login.
     resumeAfterLogin();
@@ -704,6 +718,8 @@
 
 {#if whatsNew.length > 0 && account && settings?.onboarded}
   <WhatsNew entries={whatsNew} onclose={() => (whatsNew = [])} />
+{:else if adminNotices.length > 0 && account}
+  <NoticesDialog notices={adminNotices} server={account.serverUrl} onclose={() => (adminNotices = [])} />
 {/if}
 
 {#if leaving}

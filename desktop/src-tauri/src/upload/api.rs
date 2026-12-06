@@ -15,6 +15,9 @@ pub enum ApiError {
     Server { status: u16, code: String },
     #[error("the server couldn't read the video: {0}")]
     InvalidVideo(String),
+    /// The right password on an account an admin disabled; the server's words say why.
+    #[error("account disabled: {0}")]
+    Disabled(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -194,6 +197,9 @@ pub(crate) async fn error_from(resp: Response) -> ApiError {
 
 fn error_from_parts(status: StatusCode, code: Option<String>, message: Option<String>) -> ApiError {
     match status {
+        StatusCode::UNAUTHORIZED if code.as_deref() == Some("account_disabled") => {
+            ApiError::Disabled(message.unwrap_or_default())
+        }
         StatusCode::UNAUTHORIZED => ApiError::Unauthorized,
         StatusCode::UNPROCESSABLE_ENTITY => {
             ApiError::InvalidVideo(message.or(code).unwrap_or_else(|| "invalid video".into()))
@@ -373,6 +379,16 @@ impl ApiClient {
     }
 
     /// An authenticated DELETE of an API path.
+    /// A DELETE with a JSON body (deleting the account takes the password).
+    pub async fn delete_with_body(&self, token: &str, path: &str, body: &serde_json::Value) -> Result<(), ApiError> {
+        let resp = self.http.delete(self.url(path)).bearer_auth(token).json(body).send().await.map_err(network)?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(error_from(resp).await)
+        }
+    }
+
     pub async fn delete(&self, token: &str, path: &str) -> Result<(), ApiError> {
         let resp = self.http.delete(self.url(path)).bearer_auth(token).send().await.map_err(network)?;
         if resp.status().is_success() {

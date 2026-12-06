@@ -3,7 +3,7 @@
 
 import { t } from "./i18n.svelte";
 import type { Looks, MyAchievements } from "@klipt/shared";
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob } from "@klipt/shared";
+import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -703,7 +703,7 @@ export interface ResourceUsage {
   totalVramBytes: number | null;
 }
 
-export type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob };
+export type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice };
 
 /** What `api.adminGet` returns for each part of the admin page. */
 export interface AdminParts {
@@ -889,13 +889,22 @@ export const api = {
   /** Replaces the friends tagged in your uploaded clip. */
   setUploadTags: (id: string, tagged: string[]) => invoke<FeedClip>("set_upload_tags", { id, tagged }),
   /** Makes an account and logs in; the recovery codes are shown once. */
-  signUp: (serverUrl: string, username: string, password: string, invite: string) =>
+  signUp: (serverUrl: string, username: string, password: string, invite: string, acceptTerms: boolean) =>
     invoke<{ account: Account; recoveryCodes: string[]; inviteFailed: boolean }>("sign_up", {
       serverUrl,
       username,
       password,
       invite: invite.trim() || null,
+      acceptTerms,
     }),
+  /** Opens the server's privacy policy or terms in the browser. */
+  openLegal: (server: string, page: "privacy" | "terms") => invoke<void>("open_legal", { server, page }),
+  /** What admins did about your clips or account, and why; listing marks them seen. Old servers: an error. */
+  listNotices: () => invoke<UserNotice[]>("list_notices"),
+  /** Saves everything the server stores about you to a .json file the user picked. */
+  exportAccount: (path: string) => invoke<void>("export_account", { path }),
+  /** Deletes your account on the server for good and forgets the login here. */
+  deleteAccount: (password: string) => invoke<void>("delete_account", { password }),
   /** Sets a new password with a recovery code and logs in. */
   recoverPassword: (serverUrl: string, username: string, code: string, newPassword: string) =>
     invoke<{ account: Account; codesLeft: number }>("recover_password", { serverUrl, username, code, newPassword }),

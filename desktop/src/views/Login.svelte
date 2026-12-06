@@ -27,6 +27,8 @@
   let mode = $state<"login" | "signup" | "forgot">("login");
   let again = $state("");
   let invite = $state("");
+  /** Agreed to the server's terms and privacy policy (and the minimum age). */
+  let agree = $state(false);
   let code = $state("");
   /** A new account's recovery codes, shown before the app opens. */
   let made = $state<{ account: Account; codes: string[] } | null>(null);
@@ -63,10 +65,14 @@
       error = t("login.passwordMismatch");
       return;
     }
+    if (!agree) {
+      error = t("login.mustAgree");
+      return;
+    }
     busy = true;
     error = null;
     try {
-      const result = await api.signUp(server, username, password, invite);
+      const result = await api.signUp(server, username, password, invite, agree);
       password = again = "";
       if (result.inviteFailed) toast(t("login.inviteFailed"), "info");
       made = { account: result.account, codes: result.recoveryCodes };
@@ -74,6 +80,14 @@
       error = errorMessage(err);
     } finally {
       busy = false;
+    }
+  }
+
+  async function openLegal(at: string, page: "privacy" | "terms") {
+    try {
+      await api.openLegal(at, page);
+    } catch (err) {
+      toast(errorMessage(err), "error");
     }
   }
 
@@ -203,6 +217,15 @@
           <span>{t("friends.inviteAria")} <span class="muted">({t("login.optional")})</span></span>
           <input class="input" bind:value={invite} spellcheck="false" placeholder="https://…/r/…" />
           <small class="muted">{t("login.inviteHelp")}</small>
+        </label>
+        <label class="agree">
+          <input type="checkbox" bind:checked={agree} />
+          <span>
+            {t("login.agreeBefore")}
+            <button class="link-button" type="button" onclick={() => server && openLegal(server, "terms")}>{t("login.terms")}</button>
+            {t("login.agreeAnd")}
+            <button class="link-button" type="button" onclick={() => server && openLegal(server, "privacy")}>{t("login.privacy")}</button>{t("login.agreeAfter")}
+          </span>
         </label>
         {#if error}<p class="form-error" role="alert">{error}</p>{/if}
         <button class="btn btn-primary btn-block btn-lg" type="submit" disabled={busy || !server}>
@@ -455,6 +478,19 @@
 
   .link-button:hover:not(:disabled) {
     text-decoration: underline;
+  }
+
+  .agree {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+
+  .agree input {
+    margin-top: 0.2rem;
+    flex: none;
   }
 
   @media (max-width: 760px) {

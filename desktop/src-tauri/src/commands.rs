@@ -578,11 +578,17 @@ pub async fn logout(app: AppHandle) -> Result<()> {
             }
         }
     }
-    // Logging out means "don't carry on": unfinished uploads aren't resumed at the next launch.
-    if let Err(e) = lock(&app.state::<AppState>().library).clear_pending_uploads() {
+    forget_login(&app)
+}
+
+/// Forgets the login on this PC (logging out, or after deleting the account). Logging out means
+/// "don't carry on": unfinished uploads aren't resumed at the next launch.
+pub fn forget_login(app: &AppHandle) -> Result<()> {
+    let state = app.state::<AppState>();
+    if let Err(e) = lock(&state.library).clear_pending_uploads() {
         crate::elog!("klipt: can't forget unfinished uploads at logout: {e}");
     }
-    auth::clear(&data_dir)
+    auth::clear(&state.data_dir)
 }
 
 /// The presses saved with clip `id` and how the input display lays them out; None if it has none.

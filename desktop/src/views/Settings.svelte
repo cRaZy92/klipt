@@ -60,6 +60,7 @@
   import RecoveryCodesDialog from "../components/RecoveryCodesDialog.svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { noticeText } from "../lib/notices";
+  import { openProfile } from "../lib/profiles.svelte";
   import type { UserNotice } from "../lib/api";
   import { CHANGELOG } from "../lib/changelog";
 
@@ -550,6 +551,15 @@
   ] as const;
   type Tab = (typeof TABS)[number]["id"];
   let tab = $state<Tab>("recording");
+
+  // Settings → Account is split in parts, one shown at a time.
+  const ACCOUNT_TABS = [
+    { id: "profile", label: "settings.accountTab.profile" },
+    { id: "privacy", label: "settings.accountTab.privacy" },
+    { id: "security", label: "settings.accountTab.security" },
+    { id: "data", label: "settings.data.title" },
+  ] as const;
+  let accountTab = $state<(typeof ACCOUNT_TABS)[number]["id"]>("profile");
 
   // The input display's capture: what it's doing, asked every few seconds while the Recording
   // tab shows and the (saved) setting is on.
@@ -1178,55 +1188,63 @@
     <ResourcesPanel />
 
     {:else if tab === "account"}
-    <section>
-      <h2>{t("settings.account.title")}</h2>
-      <dl class="account">
-        <dt>{t("settings.account.server")}</dt>
-        <dd><code>{account.serverUrl}</code></dd>
-        <dt>{t("settings.account.username")}</dt>
-        <dd>{account.username}</dd>
-        <dt>{t("settings.account.storage")}</dt>
-        <dd>
+    <header class="account-head {account.looks?.banner ? `has-banner banner-${account.looks.banner}` : ''}">
+      <Avatar name={account.displayName} url={account.avatarUrl} frame={account.looks?.frame} size={64} />
+      <div class="account-who">
+        <h2>{account.displayName}</h2>
+        <p class="muted">@{account.username} · <code>{account.serverUrl}</code></p>
+        <p class="muted account-storage">
+          {t("settings.account.storage")}:
           {#if storage}
             {t("common.clipCount", { count: storage.clips })} · {formatSize(storage.bytes)}
           {:else if storageFailed}
-            <span class="muted">{t("settings.account.unreachable")}</span>
+            {t("settings.account.unreachable")}
           {:else}
             …
           {/if}
-        </dd>
-      </dl>
-      <div>
-        <button class="btn" onclick={onlogout}><Icon name="logout" size={16} /> {t("common.logOut")}</button>
+        </p>
       </div>
-    </section>
-
-    <section>
-      <h2>{t("settings.profile.title")}</h2>
-      <p class="intro muted">{t("settings.profile.intro")}</p>
-      <div class="pick-list" role="radiogroup" aria-label={t("settings.profile.title")}>
-        <label class="pick">
-          <input type="radio" name="profile-visibility" checked={account.profileVisibility !== "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("friends")} />
-          <span><strong>{t("settings.profile.friends")}</strong><small>{t("settings.profile.friendsHelp")}</small></span>
-        </label>
-        <label class="pick">
-          <input type="radio" name="profile-visibility" checked={account.profileVisibility === "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("public")} />
-          <span><strong>{t("settings.profile.public")}</strong><small>{t("settings.profile.publicHelp")}</small></span>
-        </label>
+      <div class="account-head-actions">
+        <button class="btn" onclick={() => openProfile(account.username)}><Icon name="user" size={16} /> {t("nav.yourProfile")}</button>
+        <button class="btn btn-ghost" onclick={onlogout}><Icon name="logout" size={16} /> {t("common.logOut")}</button>
       </div>
-      <label class="pick favorites-pick">
-        <input type="checkbox" checked={account.showFavorites} disabled={savingShowFavorites} onchange={(e) => setShowFavorites(e.currentTarget.checked)} />
-        <span><strong>{t("settings.profile.showFavorites")}</strong><small>{t("settings.profile.showFavoritesHelp")}</small></span>
-      </label>
-    </section>
+    </header>
 
+    {#if notices && notices.length > 0}
+    <section class="notices">
+      <h2>{t("notices.title")}</h2>
+      <ul class="notice-list">
+        {#each notices as n (n.id)}
+          <li>
+            {noticeText(n)}
+            <small class="muted">{relativeDate(new Date(n.createdAt), Date.now())}</small>
+          </li>
+        {/each}
+      </ul>
+      <p class="intro muted">{t("notices.appeal")}</p>
+    </section>
+    {/if}
+
+    <div class="segmented account-tabs" role="tablist" aria-label={t("settings.account.sections")}>
+      {#each ACCOUNT_TABS as at (at.id)}
+        <button role="tab" class:active={accountTab === at.id} aria-selected={accountTab === at.id} onclick={() => (accountTab = at.id)}>
+          {t(at.label)}
+          {#if at.id === "security" && codesLeft === 0}<span class="account-dot" title={t("settings.account.noCodes")} aria-label={t("settings.account.noCodes")}></span>{/if}
+        </button>
+      {/each}
+    </div>
+
+    {#if accountTab === "profile"}
     <section>
       <h2>{t("settings.picture.title")}</h2>
-      <p class="intro muted">{t("settings.picture.intro")}</p>
       <div class="picture-row">
         <Avatar name={account.displayName} url={account.avatarUrl} frame={account.looks?.frame} size={56} />
-        <button class="btn btn-primary" onclick={choosePicture}>{t("settings.picture.change")}</button>
-        <button class="btn" onclick={onappearance}><Icon name="palette" size={16} /> {t("nav.appearance")}</button>
+        <div class="picture-text">
+          <p class="muted">{t("settings.picture.intro")}</p>
+          <div class="help-actions">
+            <button class="btn btn-primary" onclick={choosePicture}>{t("settings.picture.change")}</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1247,6 +1265,79 @@
         </button>
       </form>
       {#if nameError}<small class="error">{nameError}</small>{/if}
+    </section>
+
+    <section class="setting-line">
+      <div>
+        <h2>{t("nav.appearance")}</h2>
+        <p class="muted">{t("appearance.intro")}</p>
+      </div>
+      <button class="btn" onclick={onappearance}><Icon name="palette" size={16} /> {t("settings.looks.open")}</button>
+    </section>
+
+    {:else if accountTab === "privacy"}
+    <section>
+      <h2>{t("settings.profile.title")}</h2>
+      <p class="intro muted">{t("settings.profile.intro")}</p>
+      <div class="pick-list" role="radiogroup" aria-label={t("settings.profile.title")}>
+        <label class="pick">
+          <input type="radio" name="profile-visibility" checked={account.profileVisibility !== "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("friends")} />
+          <span><strong>{t("settings.profile.friends")}</strong><small>{t("settings.profile.friendsHelp")}</small></span>
+        </label>
+        <label class="pick">
+          <input type="radio" name="profile-visibility" checked={account.profileVisibility === "public"} disabled={savingProfileVisibility} onchange={() => setProfileVisibility("public")} />
+          <span><strong>{t("settings.profile.public")}</strong><small>{t("settings.profile.publicHelp")}</small></span>
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <label class="toggle">
+        <input type="checkbox" role="switch" checked={account.showFavorites} disabled={savingShowFavorites} onchange={(e) => setShowFavorites(e.currentTarget.checked)} />
+        <span class="switch" aria-hidden="true"></span>
+        <span><strong>{t("settings.profile.showFavorites")}</strong><small>{t("settings.profile.showFavoritesHelp")}</small></span>
+      </label>
+    </section>
+
+    <section>
+      <h2>{t("settings.blocked.title")}</h2>
+      {#if blocked === null}
+        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
+      {:else if blocked.length === 0}
+        <p class="intro muted">{t("settings.blocked.none")}</p>
+      {:else}
+        <ul class="plain-rows">
+          {#each blocked as b (b.username)}
+            <li>
+              <Avatar name={nameOf(b)} url={b.avatarUrl ?? null} size={28} />
+              <span class="row-text"><strong>{nameOf(b)}</strong><small class="muted">@{b.username}</small></span>
+              <button class="btn btn-sm" onclick={() => unblock(b.username)}>{t("settings.blocked.unblock")}</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    {:else if accountTab === "security"}
+    <section>
+      <h2>{t("settings.sessions.title")}</h2>
+      {#if sessions === null}
+        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
+      {:else}
+        <ul class="plain-rows">
+          {#each sessions as s (s.id)}
+            <li>
+              <span class="row-text">
+                <strong>{s.label ?? (s.kind === "web" ? t("settings.sessions.web") : t("settings.sessions.desktop"))}</strong>
+                <small class="muted">{s.kind === "web" ? t("settings.sessions.website") : t("settings.sessions.app")} · {t("settings.sessions.lastUsed", { when: relativeDate(new Date(s.lastUsedAt), Date.now()) })}{s.current ? ` · ${t("settings.sessions.thisApp")}` : ""}</small>
+              </span>
+              {#if !s.current}
+                <button class="btn btn-sm btn-ghost danger" onclick={() => signOutSession(s.id)}>{t("settings.sessions.signOut")}</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
 
     <section>
@@ -1278,7 +1369,7 @@
       <small class="help">{t("settings.password.forgot")}</small>
     </section>
 
-    <section>
+    <section class:warn={codesLeft === 0}>
       <h2>{t("settings.codes.title")}</h2>
       <p class="intro muted">
         {#if codesLeft === null}
@@ -1300,61 +1391,7 @@
       {#if codesError}<small class="error">{codesError}</small>{/if}
     </section>
 
-    <section>
-      <h2>{t("settings.sessions.title")}</h2>
-      {#if sessions === null}
-        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
-      {:else}
-        <ul class="plain-rows">
-          {#each sessions as s (s.id)}
-            <li>
-              <span class="row-text">
-                <strong>{s.label ?? (s.kind === "web" ? t("settings.sessions.web") : t("settings.sessions.desktop"))}</strong>
-                <small class="muted">{s.kind === "web" ? t("settings.sessions.website") : t("settings.sessions.app")} · {t("settings.sessions.lastUsed", { when: relativeDate(new Date(s.lastUsedAt), Date.now()) })}{s.current ? ` · ${t("settings.sessions.thisApp")}` : ""}</small>
-              </span>
-              {#if !s.current}
-                <button class="btn btn-sm btn-ghost danger" onclick={() => signOutSession(s.id)}>{t("settings.sessions.signOut")}</button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-
-    <section>
-      <h2>{t("settings.blocked.title")}</h2>
-      {#if blocked === null}
-        <p class="muted"><span class="spinner"></span> {t("common.loading")}</p>
-      {:else if blocked.length === 0}
-        <p class="intro muted">{t("settings.blocked.none")}</p>
-      {:else}
-        <ul class="plain-rows">
-          {#each blocked as b (b.username)}
-            <li>
-              <Avatar name={nameOf(b)} url={b.avatarUrl ?? null} size={28} />
-              <span class="row-text"><strong>{nameOf(b)}</strong><small class="muted">@{b.username}</small></span>
-              <button class="btn btn-sm" onclick={() => unblock(b.username)}>{t("settings.blocked.unblock")}</button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-
-    {#if notices && notices.length > 0}
-    <section>
-      <h2>{t("notices.title")}</h2>
-      <ul class="notice-list">
-        {#each notices as n (n.id)}
-          <li>
-            {noticeText(n)}
-            <small class="muted">{relativeDate(new Date(n.createdAt), Date.now())}</small>
-          </li>
-        {/each}
-      </ul>
-      <p class="intro muted">{t("notices.appeal")}</p>
-    </section>
-    {/if}
-
+    {:else}
     <section>
       <h2>{t("settings.data.title")}</h2>
       <p class="intro muted">{t("settings.data.intro")}</p>
@@ -1367,7 +1404,7 @@
       </div>
     </section>
 
-    <section>
+    <section class="danger-zone">
       <h2>{t("settings.delete.title")}</h2>
       <p class="intro muted">{t("settings.delete.intro")}</p>
       <form class="password-form" onsubmit={deleteAccount}>
@@ -1388,6 +1425,7 @@
         </div>
       </form>
     </section>
+    {/if}
 
     {:else if tab === "about"}
     <section>
@@ -1523,10 +1561,6 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
-  }
-
-  .favorites-pick {
-    margin-top: 0.6rem;
   }
 
   .settings {
@@ -2049,24 +2083,6 @@
     white-space: nowrap;
   }
 
-  .account {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.6rem 1.5rem;
-    margin: 0;
-  }
-
-  .account dt {
-    color: var(--text-muted);
-    font-size: 0.9rem;
-  }
-
-  .account dd {
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
   .clash {
     display: flex;
     gap: 0.55rem;
@@ -2119,10 +2135,112 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
   }
+  /* Settings → Account: who you are on top, then the parts of the account one at a time. */
+  .account-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.2rem;
+    padding: 1.3rem 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(180deg, var(--surface), rgba(21, 20, 29, 0.55));
+    animation: rise 0.3s var(--ease-out) backwards;
+  }
+
+  .account-head.has-banner {
+    border-color: transparent;
+    background: var(--banner);
+  }
+
+  .account-head.has-banner .muted {
+    color: var(--text);
+    opacity: 0.8;
+  }
+
+  .account-who {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+
+  .account-who h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-who p {
+    margin: 0.15rem 0 0;
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+  }
+
+  .account-who code {
+    font-size: 0.82rem;
+  }
+
+  .account-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .account-tabs {
+    align-self: flex-start;
+    margin-top: 0.5rem;
+  }
+
+  .account-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--gold, #ffc94d);
+  }
+
   .picture-row {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 1.1rem;
     flex-wrap: wrap;
+  }
+
+  .picture-text {
+    flex: 1 1 16rem;
+  }
+
+  .picture-text p {
+    margin: 0 0 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  /* A title and text with its one button on the right. */
+  section.setting-line {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+  }
+
+  section.setting-line > div {
+    flex: 1 1 18rem;
+  }
+
+  section.setting-line h2 {
+    margin: 0 0 0.3rem;
+  }
+
+  section.setting-line p {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  section.warn {
+    border-color: rgba(255, 201, 77, 0.35);
+  }
+
+  section.danger-zone {
+    border-color: rgba(255, 93, 108, 0.3);
   }
 </style>

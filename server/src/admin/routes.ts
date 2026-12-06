@@ -12,6 +12,7 @@ import { clips, feedback, invites, passwordResets, users } from '../db/schema.js
 import { getAdminStats, getTranscodes, listAdminUsers, listFeedback } from './queries.js';
 import { requireAdmin } from '../auth/plugin.js';
 import { revokeAllForUser } from '../auth/sessions.js';
+import { addNotice } from '../users/notices.js';
 
 const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 const resolveBody = z.object({ resolved: z.boolean() });
@@ -44,7 +45,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const parsed = patchBody.safeParse(req.body);
     if (!parsed.success || !z.uuid().safeParse(id).success) return reply.code(400).send({ error: 'invalid_request' });
     if (id === req.user!.id) return reply.code(400).send({ error: 'cannot_disable_self' });
+    const [before] = await db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, id));
     if (!(await setUserDisabled(db, id, parsed.data.disabled))) return reply.code(404).send({ error: 'not_found' });
+    if (parsed.data.disabled && !before?.disabledAt) await addNotice(db, { userId: id, kind: 'account_disabled' });
     return reply.code(204).send();
   });
 
@@ -117,20 +120,25 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
     if (action === 'disable') {
       if (item.subjectId === req.user!.id) return reply.code(400).send({ error: 'cannot_disable_self' });
+      const [before] = await db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, item.subjectId));
       await setUserDisabled(db, item.subjectId, true);
+      if (!before?.disabledAt) await addNotice(db, { userId: item.subjectId, kind: 'account_disabled', reason: item.reason });
       await resolveForUser(db, item.subjectId, 'disabled');
       return reply.code(204).send();
     }
     const found = item.clipId ? await getClip(db, item.clipId) : null;
     if (!found) return reply.code(404).send({ error: 'not_found', message: 'That clip is gone already.' });
+    const notice = { userId: found.clip.userId, clipId: found.clip.id, clipTitle: found.clip.title, reason: item.reason };
     if (action === 'hide') {
       await db.update(clips).set({ hiddenAt: new Date() }).where(eq(clips.id, found.clip.id));
       app.hiddenClips.set(found.clip.id, true);
       await resolveForClip(db, found.clip.id, 'hidden');
+      if (!found.clip.hiddenAt) await addNotice(db, { ...notice, kind: 'clip_hidden' });
     } else {
       // Resolved first: deleting the clip clears the items' link to it.
       await resolveForClip(db, found.clip.id, 'deleted');
       await removeClip(app, found.clip);
+      if (found.clip.userId !== req.user!.id) await addNotice(db, { ...notice, kind: 'clip_deleted' });
     }
     return reply.code(204).send();
   });
@@ -140,13 +148,18 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const parsed = hideBody.safeParse(req.body);
     if (!parsed.success || !CLIP_ID.test(id)) return reply.code(400).send({ error: 'invalid_request' });
+    const [before] = await db.select({ hiddenAt: clips.hiddenAt }).from(clips).where(eq(clips.id, id));
     const res = await db
       .update(clips)
       .set({ hiddenAt: parsed.data.hidden ? new Date() : null })
       .where(eq(clips.id, id))
-      .returning({ id: clips.id });
+      .returning({ id: clips.id, userId: clips.userId, title: clips.title });
     if (res.length === 0) return reply.code(404).send({ error: 'not_found' });
     app.hiddenClips.set(id, parsed.data.hidden);
+    const row = res[0]!;
+    if (parsed.data.hidden && !before?.hiddenAt && row.userId !== req.user!.id) {
+      await addNotice(db, { userId: row.userId, kind: 'clip_hidden', clipId: id, clipTitle: row.title });
+    }
     return reply.code(204).send();
   });
 

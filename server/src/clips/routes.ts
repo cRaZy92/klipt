@@ -1,3 +1,4 @@
+import { addNotice } from '../users/notices.js';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
@@ -352,6 +353,10 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     if (!found) return reply.code(404).send({ error: 'not_found' });
     if (found.clip.userId !== req.user!.id && !req.user!.isAdmin) return reply.code(403).send({ error: 'forbidden' });
     await removeClip(app, found.clip);
+    // An admin deleting someone else's clip tells them.
+    if (found.clip.userId !== req.user!.id) {
+      await addNotice(db, { userId: found.clip.userId, kind: 'clip_deleted', clipTitle: found.clip.title });
+    }
     return reply.code(204).send();
   });
 

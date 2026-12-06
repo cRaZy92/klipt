@@ -1,3 +1,4 @@
+import { unseenNoticesExpr } from './notices.js';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { isFrame, sanitizeLooks, type Me, type ProfileVisibility, type UserRef } from '@klipt/shared';
 import type { Db } from '../db/client.js';
@@ -50,6 +51,7 @@ export function toMe(
   u: { id: string; username: string; displayName: string | null; isAdmin: boolean; avatarVersion: number; looks: unknown; profileVisibility: ProfileVisibility; showFavorites: boolean },
   baseUrl: string,
   newAchievements: number,
+  notices = 0,
 ): Me {
   return {
     id: u.id,
@@ -62,14 +64,15 @@ export function toMe(
     newAchievements,
     profileVisibility: u.profileVisibility,
     showFavorites: u.showFavorites,
+    notices,
   };
 }
 
 /** A user as `GET /api/me` answers; null when gone or disabled. */
 export async function meOf(db: Db, userId: string, baseUrl: string): Promise<Me | null> {
   const [row] = await db
-    .select({ user: users, unseen: unseenCountExpr(users.id) })
+    .select({ user: users, unseen: unseenCountExpr(users.id), notices: unseenNoticesExpr() })
     .from(users)
     .where(and(eq(users.id, userId), isNull(users.disabledAt)));
-  return row ? toMe(row.user, baseUrl, Number(row.unseen)) : null;
+  return row ? toMe(row.user, baseUrl, Number(row.unseen), Number(row.notices)) : null;
 }

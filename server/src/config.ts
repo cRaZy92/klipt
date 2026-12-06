@@ -17,6 +17,11 @@ export interface Config {
   trustProxyHops: number;
   /** Server-side compression of uploaded clips (H.264, so they play everywhere). */
   transcode: { enabled: boolean; crf: number; preset: string; threads: number };
+  /**
+   * Who runs this server and how to reach them, for the privacy policy, the terms and reports of
+   * illegal content. Unset: the pages say to contact the admin.
+   */
+  operator: { name: string | null; email: string | null };
 }
 
 const X264_PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
@@ -38,6 +43,8 @@ const envSchema = z.object({
   TRANSCODE_CRF: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(51).default(23)),
   TRANSCODE_PRESET: z.preprocess(emptyToUndefined, z.enum(X264_PRESETS).default('medium')),
   TRANSCODE_THREADS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(64).default(2)),
+  OPERATOR_NAME: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  CONTACT_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().email().optional()),
 });
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -63,5 +70,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     trustProxyHops: e.TRUST_PROXY_HOPS,
     secureCookies: baseUrl.startsWith('https://'),
     transcode: { enabled: e.TRANSCODE === 'on', crf: e.TRANSCODE_CRF, preset: e.TRANSCODE_PRESET, threads: e.TRANSCODE_THREADS },
+    operator: { name: e.OPERATOR_NAME ?? null, email: e.CONTACT_EMAIL ?? null },
   };
 }

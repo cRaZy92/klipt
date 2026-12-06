@@ -20,6 +20,8 @@ const reportBody = z
     username: z.string().regex(USERNAME).optional(),
     reason: z.enum(['spam', 'sexual', 'violent', 'hateful', 'other']),
     message: z.string().trim().max(1000).optional(),
+    /** Logged out: how the admin can answer them (an email address, usually). */
+    contact: z.string().trim().max(200).optional(),
   })
   .refine((b) => !!b.clipId !== !!b.username);
 const passwordBody = z.object({ password: z.string().min(1).max(1024) });
@@ -46,13 +48,16 @@ export async function safetyRoutes(app: FastifyInstance): Promise<void> {
     return row ?? null;
   }
 
+  // Anyone may report a clip, logged out too (the Digital Services Act wants illegal content
+  // reportable by anybody); profiles need a login.
   app.post(
     '/api/reports',
-    { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } },
+    { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } },
     async (req, reply) => {
       const parsed = reportBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' });
       const { clipId, username, reason } = parsed.data;
+      if (!req.user && !clipId) return reply.code(401).send({ error: 'unauthorized' });
       let subjectId: string;
       if (clipId) {
         const found = await getClip(db, clipId);
@@ -63,8 +68,15 @@ export async function safetyRoutes(app: FastifyInstance): Promise<void> {
         if (!user) return reply.code(404).send({ error: 'unknown_user', message: `No user called ${username}.` });
         subjectId = user.id;
       }
-      if (subjectId === req.user!.id) return reply.code(400).send({ error: 'self', message: "You can't report yourself." });
-      await addReport(db, { reporterId: req.user!.id, subjectId, clipId: clipId ?? null, reason, message: parsed.data.message || null });
+      if (subjectId === req.user?.id) return reply.code(400).send({ error: 'self', message: "You can't report yourself." });
+      await addReport(db, {
+        reporterId: req.user?.id ?? null,
+        reporterContact: req.user ? null : parsed.data.contact || null,
+        subjectId,
+        clipId: clipId ?? null,
+        reason,
+        message: parsed.data.message || null,
+      });
       req.log.info({ reason }, 'report received');
       return reply.code(201).send({ ok: true });
     },

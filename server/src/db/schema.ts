@@ -25,6 +25,8 @@ export const users = pgTable('users', {
   profileVisibility: text('profile_visibility', { enum: ['friends', 'public'] }).notNull().default('friends'),
   /** The built-in Favorites album shows on the profile (to whoever sees the profile in full). */
   showFavorites: boolean('show_favorites').notNull().default(true),
+  /** When they agreed to the terms and privacy policy at sign-up; null for older accounts and old apps. */
+  termsAcceptedAt: ts('terms_accepted_at'),
 });
 
 /**
@@ -107,10 +109,10 @@ export const feedback = pgTable(
 
 export const invites = pgTable('invites', {
   code: text('code').primaryKey(),
-  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: ts('created_at').notNull().defaultNow(),
   expiresAt: ts('expires_at').notNull(),
-  usedBy: uuid('used_by').references(() => users.id),
+  usedBy: uuid('used_by').references(() => users.id, { onDelete: 'set null' }),
   usedAt: ts('used_at'),
   revokedAt: ts('revoked_at'),
 });
@@ -291,8 +293,10 @@ export const moderationItems = pgTable(
     subjectId: uuid('subject_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     /** The clip it's about; null for a profile report or once the clip was deleted. */
     clipId: text('clip_id').references(() => clips.id, { onDelete: 'set null' }),
-    /** Who sent a report; null for a big upload. */
+    /** Who sent a report; null for a big upload or a report from someone who wasn't logged in. */
     reporterId: uuid('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    /** A logged-out reporter's way to be answered (an email address, or whatever they wrote). */
+    reporterContact: text('reporter_contact'),
     reason: text('reason', { enum: ['spam', 'sexual', 'violent', 'hateful', 'other'] }),
     message: text('message'),
     /** A big upload's size. */
@@ -303,4 +307,25 @@ export const moderationItems = pgTable(
     resolution: text('resolution', { enum: ['dismissed', 'hidden', 'deleted', 'disabled'] }),
   },
   (t) => [index('moderation_items_open_idx').on(t.resolvedAt, t.createdAt.desc())],
+);
+
+/**
+ * What an admin did about a user's content or account, and why (the Digital Services Act's
+ * "statement of reasons"): shown to them on the website and in the app until they've seen it.
+ */
+export const userNotices = pgTable(
+  'user_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['clip_hidden', 'clip_deleted', 'account_disabled'] }).notNull(),
+    /** The clip it was about (null once it's deleted); its title is kept so the notice still reads. */
+    clipId: text('clip_id').references(() => clips.id, { onDelete: 'set null' }),
+    clipTitle: text('clip_title'),
+    /** The report's reason, when the action came from a report. */
+    reason: text('reason', { enum: ['spam', 'sexual', 'violent', 'hateful', 'other'] }),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    seenAt: ts('seen_at'),
+  },
+  (t) => [index('user_notices_user_idx').on(t.userId, t.createdAt.desc())],
 );

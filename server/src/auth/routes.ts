@@ -10,6 +10,7 @@ import { claimReferral, clearRefCookie, REF_COOKIE } from '../referrals/routes.j
 import { createSession, listSessions, revokeSession } from './sessions.js';
 import { meOf } from '../users/ref.js';
 import { makeRecoveryCodes } from '../safety/recovery.js';
+import { disabledReason, noticeText } from '../users/notices.js';
 
 const registerBody = z.object({
   /** A referral link's code (or the `klipt_ref` cookie): signing up makes you its sender's friend. */
@@ -21,6 +22,11 @@ const registerBody = z.object({
   /** `desktop`: the app signs up, and gets a token instead of a cookie. */
   client: z.enum(['web', 'desktop']).optional(),
   deviceName: z.string().trim().max(100).optional(),
+  /**
+   * Agreed to the terms and privacy policy. Sent by the website and newer apps; older apps don't
+   * know it, so a missing one still signs up (only `false` is refused).
+   */
+  acceptTerms: z.boolean().optional(),
 });
 const USERNAME_RE = /^[A-Za-z0-9_]{3,24}$/;
 
@@ -76,7 +82,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const [user] = await db.select().from(users).where(eq(users.usernameKey, username.toLowerCase())).limit(1);
     const ok = await verifyPassword(user?.passwordHash ?? (await dummyHash), password);
-    if (!user || !ok || user.disabledAt) return reply.code(401).send({ error: 'invalid_credentials' });
+    if (!user || !ok) return reply.code(401).send({ error: 'invalid_credentials' });
+    // The right password on a disabled account: say so, and why (still a 401 for older apps).
+    if (user.disabledAt) {
+      const why = await disabledReason(db, user.id);
+      return reply.code(401).send({ error: 'account_disabled', message: noticeText({ kind: 'account_disabled', clipTitle: null, reason: why?.reason ?? null }) });
+    }
 
     const { token } = await createSession(db, user.id, client, deviceName ?? (client === 'web' ? 'Web' : undefined));
     const me = (await meOf(db, user.id, config.baseUrl))!;
@@ -97,7 +108,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const code = parsed.data.inviteCode ?? req.cookies[REF_COOKIE];
     if (!USERNAME_RE.test(username)) return reply.code(400).send({ error: 'invalid_username' });
     if (password.length < MIN_PASSWORD) return reply.code(400).send({ error: 'weak_password' });
+    if (parsed.data.acceptTerms === false) return reply.code(400).send({ error: 'terms_required' });
     const passwordHash = await hashPassword(password);
+    const termsAcceptedAt = parsed.data.acceptTerms ? new Date() : null;
 
     // A taken name rolls back the transaction, so it doesn't use up the code.
     class Taken extends Error {}
@@ -106,7 +119,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       result = await db.transaction(async (tx) => {
         const inserted = await tx
           .insert(users)
-          .values({ username, usernameKey: username.toLowerCase(), passwordHash })
+          .values({ username, usernameKey: username.toLowerCase(), passwordHash, termsAcceptedAt })
           .onConflictDoNothing({ target: users.usernameKey })
           .returning();
         if (inserted.length === 0) throw new Taken();

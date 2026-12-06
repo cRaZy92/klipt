@@ -30,6 +30,30 @@ export interface Me {
   profileVisibility: ProfileVisibility;
   /** Your Favorites album shows on your profile (`PATCH /api/me`). */
   showFavorites: boolean;
+  /** Notices from the admin you haven't seen yet (`GET /api/me/notices`). Missing from older servers. */
+  notices?: number;
+}
+
+/**
+ * `GET /api/me/notices`: what an admin did about your clips or account, and why (newest first).
+ * Listing them marks them seen.
+ */
+export interface UserNotice {
+  id: string;
+  kind: 'clip_hidden' | 'clip_deleted' | 'account_disabled';
+  /** The clip's id while it still exists (a hidden one), else null. */
+  clipId: string | null;
+  clipTitle: string | null;
+  /** The report's reason, when the action came from a report. */
+  reason: ReportReason | null;
+  createdAt: string;
+  /** Not seen before this listing. */
+  isNew: boolean;
+}
+
+/** `DELETE /api/me`: deleting your account takes your password again. */
+export interface DeleteAccountRequest {
+  password: string;
 }
 
 /** Where you stand with someone (`POST /api/friends/:username`). */
@@ -400,6 +424,8 @@ export interface ReportRequest {
   username?: string;
   reason: ReportReason;
   message?: string;
+  /** Logged out only: how the admin can answer (an email address). Logged-out reports need a clip. */
+  contact?: string;
 }
 
 /** `GET /api/blocks`: the people you blocked. */
@@ -432,6 +458,8 @@ export interface QueueItem {
   /** Null for a profile report, or once the clip was deleted. */
   clip: { id: string; title: string; thumbnailUrl: string; hidden: boolean; sizeBytes: number; kind: 'clip' | 'screenshot' } | null;
   reporter: { username: string; displayName: string } | null;
+  /** A logged-out reporter's contact (they have no account); null otherwise. */
+  reporterContact?: string | null;
   reason: ReportReason | null;
   message: string | null;
   /** A big upload's size. */

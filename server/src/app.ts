@@ -10,6 +10,7 @@ import { mountTus } from './uploads/tus.js';
 import { clipRoutes } from './clips/routes.js';
 import { albumRoutes } from './albums/routes.js';
 import { userRoutes } from './users/routes.js';
+import { accountRoutes } from './users/account.js';
 import { friendRoutes } from './friends/routes.js';
 import { registerLegacyVisibility } from './compat/legacyVisibility.js';
 import { referralRoutes } from './referrals/routes.js';
@@ -116,6 +117,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await mountTus(app, { db: deps.db, config: deps.config, disk });
   await clipRoutes(app);
   await userRoutes(app);
+  await accountRoutes(app);
   await friendRoutes(app);
   await referralRoutes(app);
   await achievementRoutes(app);

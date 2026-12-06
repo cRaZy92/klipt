@@ -12,8 +12,13 @@ import { thumbnailUrl } from '../clips/routes.js';
  */
 export async function addReport(
   db: Db,
-  r: { reporterId: string; subjectId: string; clipId: string | null; reason: ReportReason; message: string | null },
+  r: { reporterId: string | null; reporterContact?: string | null; subjectId: string; clipId: string | null; reason: ReportReason; message: string | null },
 ): Promise<void> {
+  // Logged-out reports can't be told apart: each is its own item.
+  if (r.reporterId === null) {
+    await db.insert(moderationItems).values({ kind: 'report', ...r, reporterId: null });
+    return;
+  }
   const same = and(
     eq(moderationItems.kind, 'report'),
     eq(moderationItems.reporterId, r.reporterId),
@@ -77,6 +82,7 @@ export async function listQueue(db: Db, baseUrl: string): Promise<QueueItem[]> {
         ? { id: c.id, title: c.title, thumbnailUrl: thumbnailUrl(c, baseUrl), hidden: c.hiddenAt !== null, sizeBytes: c.sizeBytes, kind: c.kind }
         : null,
     reporter: r && r.username ? { username: r.username, displayName: r.displayName } : null,
+    reporterContact: item.reporterContact,
     reason: item.reason,
     message: item.message,
     sizeBytes: item.sizeBytes,

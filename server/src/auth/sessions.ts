@@ -1,3 +1,4 @@
+import { unseenNoticesExpr } from '../users/notices.js';
 import { sanitizeLooks, type Looks, type ProfileVisibility, type SessionInfo } from '@klipt/shared';
 import { friendRequestCountExpr, unseenCountExpr } from '../users/ref.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -28,6 +29,8 @@ export interface AuthUser {
   friendRequests: number;
   /** Admins: reports and big uploads waiting in the queue (0 for everyone else). */
   openQueue: number;
+  /** Notices from the admin not seen yet. */
+  notices: number;
 }
 
 const WEB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -73,6 +76,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
       showFavorites: users.showFavorites,
       friendRequests: friendRequestCountExpr(users.id),
       openQueue: sql<number>`(case when ${users.isAdmin} then (select count(*) from ${moderationItems} mi where mi.resolved_at is null) else 0 end)::int`,
+      notices: unseenNoticesExpr(),
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
@@ -105,6 +109,7 @@ export async function resolveToken(db: Db, token: string): Promise<AuthUser | nu
     showFavorites: row.showFavorites,
     friendRequests: Number(row.friendRequests),
     openQueue: Number(row.openQueue),
+    notices: Number(row.notices),
   };
 }
 

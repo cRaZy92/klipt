@@ -508,7 +508,7 @@
     }
     // Nothing held: show when the pointer is on the volume line.
     if (!partDrag && scrubbing === null) {
-      const on = !locked && onLine(e, e.currentTarget as HTMLElement, tr);
+      const on = !locked && advanced && onLine(e, e.currentTarget as HTMLElement, tr);
       if (on) hoverLine = tr.key;
       else if (hoverLine === tr.key) hoverLine = null;
     }
@@ -647,7 +647,7 @@
 
   /** A press on the volume line starts dragging it; false (nothing done) anywhere else. */
   function volumeDown(e: PointerEvent, area: HTMLElement, tr: LaneTrack, holder: HTMLElement): boolean {
-    if (e.button !== 0 || locked || e.shiftKey || !onLine(e, area, tr)) return false;
+    if (e.button !== 0 || locked || !advanced || e.shiftKey || !onLine(e, area, tr)) return false;
     e.preventDefault();
     e.stopPropagation();
     const ms = msAt(e, area);
@@ -1162,8 +1162,8 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="area"
-        class:on-line={hoverLine === tr.key || volDrag?.key === tr.key}
-        title={advanced ? t("lanes.lineTitleAdvanced", { track: tr.name }) : t("lanes.lineTitle", { track: tr.name })}
+        class:on-line={advanced && (hoverLine === tr.key || volDrag?.key === tr.key)}
+        title={advanced ? t("lanes.lineTitleAdvanced", { track: tr.name }) : undefined}
         onpointerdown={(e) => laneDown(e, tr)}
         onpointermove={(e) => laneMove(e, tr)}
         onpointerleave={() => {
@@ -1254,10 +1254,13 @@
         {/each}
         <!-- The volume line (Premiere's "rubber band"): drag it up or down. Over the parts, so a
              press on it inside one sets that part's level. -->
+        {#if advanced}
         <div class="vol-box" aria-hidden="true">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none">
             <line class="unity" x1="0" x2="100" y1="50" y2="50" />
-            <polyline points={linePoints(lines[tr.key] ?? [])} />
+            <!-- A dark casing under the line, so it reads over a waveform of any colour. -->
+            <polyline class="casing" points={linePoints(lines[tr.key] ?? [])} />
+            <polyline class="stroke" points={linePoints(lines[tr.key] ?? [])} />
           </svg>
           {#if volDrag?.key === tr.key}
             <span
@@ -1267,6 +1270,7 @@
             >
           {/if}
         </div>
+        {/if}
       </div>
     </div>
   {/each}
@@ -1611,11 +1615,20 @@
 
   .vol-box polyline {
     fill: none;
-    stroke: #ffd36b;
-    stroke-width: 1.5px;
     stroke-linejoin: round;
+    stroke-linecap: round;
     vector-effect: non-scaling-stroke;
-    opacity: 0.9;
+  }
+
+  /* White over a dark casing: unlike any lane's waveform colour, so the line stands out. */
+  .vol-box .stroke {
+    stroke: #fff;
+    stroke-width: 1.5px;
+  }
+
+  .vol-box .casing {
+    stroke: rgba(5, 4, 10, 0.75);
+    stroke-width: 4px;
   }
 
   .vol-box .unity {
@@ -1625,9 +1638,12 @@
     vector-effect: non-scaling-stroke;
   }
 
-  .on-line .vol-box polyline {
+  .on-line .vol-box .stroke {
     stroke-width: 2.5px;
-    opacity: 1;
+  }
+
+  .on-line .vol-box .casing {
+    stroke-width: 5px;
   }
 
   .on-line,
@@ -1640,7 +1656,7 @@
     padding: 0.05rem 0.35rem;
     border-radius: 4px;
     background: rgba(5, 4, 10, 0.85);
-    color: #ffd36b;
+    color: #fff;
     font-size: 0.7rem;
     font-weight: 650;
     font-variant-numeric: tabular-nums;

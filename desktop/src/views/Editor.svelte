@@ -78,6 +78,7 @@
     saveAdvanced,
     saveTimelineShare,
     timelineMaxPx,
+    usesAdvanced,
   } from "../lib/editorLayout";
 
   let {
@@ -93,8 +94,9 @@
   } = $props();
 
   /**
-   * The advanced features show (zoom, subtitles, blur, the input display, parts of a track). Off,
-   * the editor is trim, split and volume; what was made with them still shows and plays.
+   * The advanced features show (zoom, subtitles, blur, the input display, parts of a track, the
+   * volume lines). Off, the editor is trim, split and volume. On when the switch was left on, or
+   * when the opened clip already uses one of them (that doesn't change the saved switch).
    */
   let advanced = $state(loadAdvanced());
 
@@ -554,6 +556,7 @@
       subtitles = d.clip.subtitles ?? [];
       audioParts = d.clip.audioRanges ?? [];
       inputDisplay = d.clip.inputDisplay ?? null;
+      if (usesAdvanced(d.clip)) advanced = true;
       thumb = d.clip.thumbnailMs;
       thumbImage = d.thumbImage;
       position = trim.start;
@@ -2082,8 +2085,8 @@
         <span><kbd>Space</kbd> {t("editor.hint.play")}</span>
         <span><kbd>I</kbd><kbd>O</kbd> {t("editor.hint.trim")}</span>
         <span><kbd>S</kbd> {t("editor.hint.split")}</span>
-        <span>{t("editor.hint.volume")}</span>
         {#if advanced}
+          <span>{t("editor.hint.volume")}</span>
           <span><kbd>Z</kbd> {t("editor.hint.zoom")}</span>
           <span><kbd>T</kbd> {t("editor.hint.subtitle")}</span>
           <span><kbd>B</kbd> {t("editor.hint.blur")}</span>

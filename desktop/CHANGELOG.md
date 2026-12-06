@@ -10,14 +10,15 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
-- Change the volume right on the timeline. Each sound lane has a yellow line: drag it up or down
-  to turn that track up or down, and its waveform shrinks or grows to match. With Advanced on,
-  Shift+drag marks a part of a track; drag the line inside it to set just that part anywhere from
-  muted to 200% (twice as loud). Uploads and exports sound the same.
+- Change the volume right on the timeline. With Advanced on, each sound lane has a white line:
+  drag it up or down to turn that track up or down. Shift+drag marks a part of a track; drag the
+  line inside it to set just that part anywhere from muted to 200% (twice as loud). A track's
+  waveform shrinks or grows to match how loud it plays. Uploads and exports sound the same.
 
 - A simpler editor. The Advanced switch under the video shows zoom, subtitles, blur, the input
-  display and parts of a track; with it off (the default), the editor is just trim, split and
-  volume. Zooms, subtitles and the rest you already made still show and play either way.
+  display, parts of a track and the volume lines; with it off (the default), the editor is just
+  trim, split and volume sliders. It stays on once you turn it on, and a clip that already uses
+  any of those opens with it on.
 
 - More room for the video. Drag the bar between the video and the timeline to share the space
   your way (double-click puts it back). A clip with many sound tracks no longer squeezes the

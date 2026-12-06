@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampShare, DEFAULT_TIMELINE_SHARE, MIN_TIMELINE_PX, timelineMaxPx } from "./editorLayout";
+import { clampShare, DEFAULT_TIMELINE_SHARE, MIN_TIMELINE_PX, timelineMaxPx, usesAdvanced } from "./editorLayout";
 
 describe("clampShare", () => {
   it("keeps the timeline's share between a fifth and three quarters", () => {
@@ -23,5 +23,22 @@ describe("timelineMaxPx", () => {
 
   it("doesn't limit it before the editor is measured", () => {
     expect(timelineMaxPx(0, 0.4)).toBe(10_000);
+  });
+});
+
+describe("usesAdvanced", () => {
+  it("is off for a clip that is only trimmed, split and turned up or down", () => {
+    expect(usesAdvanced({})).toBe(false);
+    expect(usesAdvanced({ zoomRanges: [], blurRanges: [], subtitles: [], audioRanges: [], inputDisplay: null })).toBe(false);
+    expect(usesAdvanced({ inputDisplay: { on: false }, blurVideo: false })).toBe(false);
+  });
+
+  it("is on when the clip has any advanced edit", () => {
+    expect(usesAdvanced({ zoomRanges: [{}] })).toBe(true);
+    expect(usesAdvanced({ blurRanges: [{}] })).toBe(true);
+    expect(usesAdvanced({ subtitles: [{}] })).toBe(true);
+    expect(usesAdvanced({ audioRanges: [{}] })).toBe(true);
+    expect(usesAdvanced({ inputDisplay: { on: true } })).toBe(true);
+    expect(usesAdvanced({ blurVideo: true })).toBe(true);
   });
 });

@@ -39,6 +39,28 @@ export function loadAdvanced(): boolean {
   }
 }
 
+/** What a clip's edits use of the advanced features (the rest are trim, split and volume). */
+export interface AdvancedEdits {
+  zoomRanges?: unknown[] | null;
+  blurRanges?: unknown[] | null;
+  subtitles?: unknown[] | null;
+  audioRanges?: unknown[] | null;
+  inputDisplay?: { on: boolean } | null;
+  blurVideo?: boolean | null;
+}
+
+/** The clip already uses an advanced feature: the editor opens with them shown. */
+export function usesAdvanced(c: AdvancedEdits): boolean {
+  return (
+    (c.zoomRanges?.length ?? 0) > 0 ||
+    (c.blurRanges?.length ?? 0) > 0 ||
+    (c.subtitles?.length ?? 0) > 0 ||
+    (c.audioRanges?.length ?? 0) > 0 ||
+    c.inputDisplay?.on === true ||
+    c.blurVideo === true
+  );
+}
+
 export function saveAdvanced(on: boolean): void {
   try {
     localStorage.setItem(ADVANCED_KEY, on ? "1" : "0");

@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.10.0 — 2026-12-06
+
+### New
+
 - Change the volume right on the timeline. With Advanced on, each sound lane has a white line:
   drag it up or down to turn that track up or down. Shift+drag marks a part of a track; drag the
   line inside it to set just that part anywhere from muted to 200% (twice as loud). A track's

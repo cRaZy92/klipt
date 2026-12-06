@@ -24,6 +24,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   your way (double-click puts it back). A clip with many sound tracks no longer squeezes the
   video: the lanes get lower and scroll under the time ruler instead.
 
+- Lists that look like the rest of Klipt. Dropdowns in Settings, Profile, Friends, the library
+  and the editor, and the game suggestions when you name a clip's game, now open in Klipt's own
+  style, with game icons and counts, and work with the keyboard (type to jump to an item). The
+  editor's game button shows the game's icon too.
+
 ### Fixed
 
 - On Linux the recorder could stop capturing game and voice chat sound after running for a

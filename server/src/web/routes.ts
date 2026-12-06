@@ -22,6 +22,9 @@ import { displayNameOf, getClip, mayOpenHidden, getUserStorage, listClips, listG
 import { AdminPage, TranscodeSection } from './pages/admin.js';
 import { FeedPage } from './pages/feed.js';
 import { GetAppPage } from './pages/getApp.js';
+import { PrivacyPage, TermsPage } from './pages/legal.js';
+import { listNotices } from '../users/notices.js';
+import { isLastAdmin } from '../users/account.js';
 import { SignupPage } from './pages/signup.js';
 import { LoginPage } from './pages/login.js';
 import { SharePage, shareOembed } from './pages/share.js';
@@ -129,6 +132,11 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     const referrer = await referrerOf(db, req.cookies[REF_COOKIE]);
     return html(reply, SignupPage({ next, referrer: referrer?.displayName ?? null }) as string);
   });
+
+  // The privacy policy and the terms: public, filled in with who runs this server.
+  const host = new URL(config.baseUrl).host;
+  app.get('/privacy', async (req, reply) => html(reply, PrivacyPage({ user: req.user, operator: config.operator, host }) as string));
+  app.get('/terms', async (req, reply) => html(reply, TermsPage({ user: req.user, operator: config.operator, host }) as string));
 
   // How to install the desktop app. Public, so the link can be sent to a friend; new accounts land
   // here (`welcome=1`), and `next` is where its Continue button goes.
@@ -269,18 +277,20 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/account', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
-    const [infos, devices, achievements, codesLeft, blocked] = await Promise.all([
+    const [infos, devices, achievements, codesLeft, blocked, notices, lastAdmin] = await Promise.all([
       listSessions(db, user),
       db.select({ id: sessions.id, appVersion: sessions.appVersion, os: sessions.os }).from(sessions).where(eq(sessions.userId, user.id)),
       myAchievements(db, user.id),
       recoveryCodesLeft(db, user.id),
       listBlocked(db, user.id),
+      listNotices(db, user.id),
+      isLastAdmin(db, user.id),
     ]);
     const list = infos.map((s) => {
       const d = devices.find((x) => x.id === s.id);
       return { ...s, appVersion: d?.appVersion ?? null, os: d?.os ?? null };
     });
-    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked, codesLeft, blocked }) as string);
+    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked, codesLeft, blocked, notices, lastAdmin }) as string);
   });
 
   // Forgot the password: a recovery code from sign-up sets a new one.

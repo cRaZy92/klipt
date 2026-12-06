@@ -2,7 +2,7 @@ import type { Clip } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout } from '../layout.js';
-import { olderRecording, ReportDialog, skDate, viewsLabel } from '../components.js';
+import { olderRecording, ReportDialog, skDate, TermsCheckbox, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
 
 function meta(attr: 'property' | 'name', key: string, value: string | number): string {
@@ -81,6 +81,7 @@ function JoinCard(props: { clip: Clip }): JSX.Element {
       <form data-form="register" data-next={e(`/get-app?welcome=1&next=${encodeURIComponent(here)}`)} class="form">
         <label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" title="3-24 letters, numbers or underscores" /></label>
         <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="1024" /></label>
+        <TermsCheckbox />
         <p class="error" role="alert" hidden></p>
         <button class="btn primary" type="submit">Create account</button>
       </form>
@@ -169,7 +170,8 @@ export function SharePage(props: {
 }): JSX.Element {
   const { clip } = props;
   const isOwner = !!props.user && props.user.username === clip.owner.username;
-  const canReport = !!props.user && !isOwner;
+  // Logged out too: anyone may report illegal content.
+  const canReport = !isOwner;
   return (
     <Layout title={clip.title} user={props.user} head={shareHead(clip, props.embed ?? null)}>
       <div class="share" style={`--ar:${clip.width > 0 && clip.height > 0 ? `${clip.width}/${clip.height}` : '16/9'}`}>
@@ -259,7 +261,7 @@ export function SharePage(props: {
           {props.signup && !props.user ? <JoinCard clip={clip} /> : ''}
         </aside>
         {props.user ? <AlbumPicker clipId={clip.id} /> : ''}
-        {canReport ? <ReportDialog clipId={clip.id} /> : ''}
+        {canReport ? <ReportDialog clipId={clip.id} loggedOut={!props.user} /> : ''}
       </div>
     </Layout>
   );

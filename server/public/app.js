@@ -20,9 +20,11 @@
     });
     if (!res.ok) {
       var code = '';
-      try { code = (await res.json()).error || ''; } catch (e) { /* no body */ }
+      var serverMessage = '';
+      try { var body = await res.json(); code = body.error || ''; serverMessage = body.message || ''; } catch (e) { /* no body */ }
       var err = new Error(code || 'request_failed');
       err.status = res.status;
+      err.serverMessage = serverMessage;
       throw err;
     }
     return res.status === 204 ? null : res.json();
@@ -54,6 +56,8 @@
     unsupported_media_type: 'Use a JPEG, PNG or WebP picture.',
     not_unlocked: 'Earn the achievement that unlocks it first.',
     invalid_recovery: "That username and recovery code don't match, or the code was used already.",
+    terms_required: 'Tick the box to agree to the terms and the privacy policy.',
+    last_admin: "You're the only admin. Make someone else an admin first, or the server would have nobody to run it.",
     you_blocked: 'You blocked them. Unblock them first.',
   };
 
@@ -101,6 +105,9 @@
   }
   function friendly(err) {
     if (err.status === 429) return MESSAGES.rate_limited;
+    if (err.message === 'account_disabled' && err.serverMessage) {
+      return err.serverMessage + ' If you think that is a mistake, contact the admin (see the Terms page).';
+    }
     // fetch itself failed: no response at all.
     if (err.status === undefined && err instanceof TypeError) return "Can't reach Klipt. Check your connection.";
     return MESSAGES[err.message] || 'Something went wrong. Please try again.';
@@ -121,6 +128,11 @@
       try { document.execCommand('copy'); } finally { ta.remove(); }
     }
     toast('Link copied');
+  }
+
+  if (/[?&]deleted=1\b/.test(location.search)) {
+    document.addEventListener('DOMContentLoaded', function () { toast('Your account and clips were deleted.'); });
+    history.replaceState(null, '', location.pathname);
   }
 
   // Login + invite signup forms
@@ -176,13 +188,19 @@
         return;
       }
       if (kind === 'report') {
-        var report = { reason: data.reason, message: data.message || undefined };
+        var report = { reason: data.reason, message: data.message || undefined, contact: data.contact || undefined };
         if (form.dataset.clipId) report.clipId = form.dataset.clipId; else report.username = form.dataset.username;
         await api('POST', '/api/reports', report);
         form.reset();
         form.closest('dialog').close();
         toast('Thanks. The admin will take a look.');
         btn.disabled = false;
+        return;
+      }
+      if (kind === 'delete-account') {
+        if (!confirm('Delete your account and all your clips for good?')) { btn.disabled = false; return; }
+        await api('DELETE', '/api/me', { password: data.password });
+        location.assign('/?deleted=1');
         return;
       }
       if (kind === 'recovery-codes') {
@@ -218,7 +236,7 @@
         await api('POST', '/api/auth/login', { username: data.username, password: data.password, client: 'web' });
       } else {
         // The sign-up page or the form beside a shared clip. A referral link's code rides in a cookie.
-        var account = await api('POST', '/api/register', { username: data.username, password: data.password });
+        var account = await api('POST', '/api/register', { username: data.username, password: data.password, acceptTerms: data.acceptTerms === 'on' });
         if (account && account.referral === 'invalid') {
           toast('That invite link was already used or expired. Your account is ready anyway.');
           await new Promise(function (r) { setTimeout(r, 2500); });

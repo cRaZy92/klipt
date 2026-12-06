@@ -126,7 +126,19 @@ export function Layout(props: {
               </div>
             )}
           </header>
+          {user && user.notices > 0 && props.nav !== 'account' ? (
+            <a class="notice-banner" href="/account#notices">
+              An admin took action on your clips or account. <strong>See what and why</strong>
+            </a>
+          ) : (
+            ''
+          )}
           <main class="container">{props.children}</main>
+          <footer class="site-footer">
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+            <a href="/get-app">Get the app</a>
+          </footer>
           <div id="toast" class="toast" role="status" hidden></div>
           <script src="/static/app.js" defer></script>
         </body>

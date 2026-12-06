@@ -423,7 +423,7 @@ function QueueSection(props: { items: QueueItem[] }): JSX.Element {
                   by <a href={`/u/${encodeURIComponent(s.username)}`}>{e(s.displayName)}</a>
                   {s.disabled ? ' (disabled)' : ''}
                 </span>
-                {q.reporter ? <span>reported by {e(q.reporter.displayName)}</span> : ''}
+                {q.reporter ? <span>reported by {e(q.reporter.displayName)}</span> : q.kind === 'report' ? <span>reported by a visitor{q.reporterContact ? ` (${e(q.reporterContact)})` : ''}</span> : ''}
                 <span>{relativeDate(new Date(q.createdAt))}</span>
                 {q.resolution ? <span>{RESOLUTION[q.resolution]}</span> : ''}
               </div>

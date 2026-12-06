@@ -1,4 +1,5 @@
-import type { SessionInfo } from '@klipt/shared';
+import type { SessionInfo, UserNotice } from '@klipt/shared';
+import { noticeText } from '../../users/notices.js';
 import type { UserRefRow } from '../../users/ref.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { relativeDate } from '../components.js';
@@ -42,6 +43,10 @@ export function AccountPage(props: {
   /** Unused recovery codes left. */
   codesLeft: number;
   blocked: UserRefRow[];
+  /** What admins did about your clips or account (newest first). */
+  notices: UserNotice[];
+  /** Whether you're the only admin (who can't delete their account). */
+  lastAdmin: boolean;
 }): JSX.Element {
   const { user } = props;
   const unlocked = new Set<string>(props.unlocked);
@@ -51,6 +56,35 @@ export function AccountPage(props: {
     <Layout title="Account" user={user} nav="account">
       <div class="account-page">
         <h1>Account</h1>
+
+        {props.notices.length > 0 ? (
+          <section class="panel notices" id="notices">
+            <h2>Notices from the admin</h2>
+            <ul class="rows plain">
+              {props.notices.map((n) => (
+                <li class={`row notice${n.isNew ? ' new' : ''}`}>
+                  <div class="row-main">
+                    {n.isNew ? <span class="badge accent">new</span> : ''}{' '}
+                    {n.kind === 'clip_hidden' && n.clipId ? (
+                      <a href={`/c/${encodeURIComponent(n.clipId)}`}>{e(noticeText(n))}</a>
+                    ) : (
+                      e(noticeText(n))
+                    )}
+                    <div class="meta">
+                      <span>{relativeDate(new Date(n.createdAt))}</span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p class="muted">
+              The <a href="/terms#rules">terms</a> list the rules. If you think a decision is wrong, tell the admin (Report a
+              problem below) and it will be looked at again.
+            </p>
+          </section>
+        ) : (
+          ''
+        )}
 
         <section class="panel">
           <h2>Name</h2>
@@ -224,6 +258,41 @@ export function AccountPage(props: {
             <p class="error" role="alert" hidden></p>
             <button class="btn primary" type="submit">Send</button>
           </form>
+        </section>
+
+        <section class="panel" id="your-data">
+          <h2>Your data</h2>
+          <p class="muted">
+            A file with everything this server stores about your account: profile, clips (with links to their files),
+            friends, albums, devices and more. See the <a href="/privacy">privacy policy</a>.
+          </p>
+          <p>
+            <a class="btn" href="/api/me/export" download="">Download my data</a>
+          </p>
+        </section>
+
+        <section class="panel danger-zone" id="delete-account">
+          <h2>Delete account</h2>
+          {props.lastAdmin ? (
+            <p class="muted">You're the only admin of this server. Make someone else an admin before you delete your account.</p>
+          ) : (
+            <>
+              <p class="muted">
+                Deletes your account for good, with all your clips and screenshots, albums, favourites, friends and
+                devices. It can't be undone. Download your data first if you want to keep anything.
+              </p>
+              <form class="form" data-form="delete-account">
+                <input type="text" name="username" value={e(user.username)} autocomplete="username" hidden />
+                <label>Your password<input name="password" type="password" autocomplete="current-password" required maxlength="1024" /></label>
+                <label class="check-line">
+                  <input type="checkbox" name="sure" required />
+                  <span>I understand my clips and account will be gone for good.</span>
+                </label>
+                <p class="error" role="alert" hidden></p>
+                <button class="btn danger" type="submit">Delete my account</button>
+              </form>
+            </>
+          )}
         </section>
 
         <section>

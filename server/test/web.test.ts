@@ -131,9 +131,9 @@ describe('web pages', () => {
     await addClip(a.u.id, { title: 'Priv', visibility: 'link' });
     const u = await get('/u/alice', b.cookie);
     expect(u.body).toContain('Pub');
-    expect(u.body).not.toContain('Priv');
+    expect(u.body).not.toContain('>Priv<');
     const me = await get('/me', a.cookie);
-    expect(me.body).toContain('Priv');
+    expect(me.body).toContain('>Priv<');
     // Sessions live on the Account page now.
     expect((await get('/account', a.cookie)).body).toContain('Signed in on');
     expect((await get('/u/nobody', b.cookie)).statusCode).toBe(404);

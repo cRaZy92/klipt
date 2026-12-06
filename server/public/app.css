@@ -1024,3 +1024,27 @@ a.ph-stat:hover span { color: var(--gold); }
 }
 
 .album-card.builtin .card-title { color: var(--accent-text, var(--text)); }
+
+/* Privacy policy and terms */
+.legal { max-width: 46rem; margin: 0 auto; line-height: 1.6; }
+.legal h2 { margin-top: 2rem; }
+.legal ul, .legal ol { padding-left: 1.3rem; }
+.legal li { margin: .3rem 0; }
+.legal-table { width: 100%; border-collapse: collapse; font-size: .92rem; margin: 1rem 0; }
+.legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.legal-table th { color: var(--text-muted); font-weight: 600; }
+@media (max-width: 640px) { .legal-table { display: block; overflow-x: auto; } }
+
+.site-footer { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; padding: 0 24px 40px; font-size: .85rem; }
+.site-footer a { color: var(--text-faint); }
+.site-footer a:hover { color: var(--text-muted); }
+
+.notice-banner { display: block; text-align: center; padding: 10px 24px; background: var(--danger-soft); color: var(--danger-text); border-bottom: 1px solid var(--border); font-size: .92rem; }
+.notice-banner:hover { text-decoration: none; filter: brightness(1.1); }
+
+.check-line { display: flex !important; flex-direction: row !important; gap: 10px; align-items: flex-start; font-size: .9rem; }
+.check-line input { margin-top: .2rem; flex: none; }
+
+.account-page .danger-zone { border-color: var(--danger-soft); }
+.account-page .notices .row.new { color: var(--text); }
+.legal a, .check-line a, .account-page .notices a, .account-page .panel > .muted a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }

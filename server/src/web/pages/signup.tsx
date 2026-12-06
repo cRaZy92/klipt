@@ -1,5 +1,6 @@
 import { esc as e } from '../escape.js';
 import { Layout, LogoMark } from '../layout.js';
+import { TermsCheckbox } from '../components.js';
 
 /** Make an account. `referrer`: who sent the referral link the visitor came from. */
 export function SignupPage(props: { next: string; referrer: string | null }): JSX.Element {
@@ -20,6 +21,7 @@ export function SignupPage(props: { next: string; referrer: string | null }): JS
           <label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" title="3-24 letters, numbers or underscores" autofocus /></label>
           <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="1024" /></label>
           <label>Password again<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="1024" /></label>
+          <TermsCheckbox />
           <p class="error" role="alert" hidden></p>
           <button class="btn primary" type="submit">Create account</button>
         </form>

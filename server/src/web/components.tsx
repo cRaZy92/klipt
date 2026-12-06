@@ -1,3 +1,4 @@
+import { MIN_AGE } from './pages/legal.js';
 import type { GameCount } from '@klipt/shared';
 import type { ClipWithOwner } from '../clips/repo.js';
 import { thumbnailUrl } from '../clips/routes.js';
@@ -302,7 +303,21 @@ export function ClipGrid(props: { items: ClipWithOwner[]; empty: string }): JSX.
 }
 
 /** Asks why a clip or a profile is being reported; `data-action="report-open"` opens it. */
-export function ReportDialog(props: { clipId?: string; username?: string }): JSX.Element {
+/** The sign-up forms' "I agree" box: the terms, the privacy policy and the minimum age. */
+export function TermsCheckbox(): JSX.Element {
+  return (
+    <label class="check-line">
+      <input type="checkbox" name="acceptTerms" required />
+      <span>
+        I'm {MIN_AGE} or older and agree to the <a href="/terms" target="_blank">terms</a> and the{' '}
+        <a href="/privacy" target="_blank">privacy policy</a>.
+      </span>
+    </label>
+  );
+}
+
+/** `loggedOut`: a visitor without an account (clips only), who may leave a way to be answered. */
+export function ReportDialog(props: { clipId?: string; username?: string; loggedOut?: boolean }): JSX.Element {
   const what = props.clipId ? 'this clip' : 'this profile';
   return (
     <dialog class="report-dialog">
@@ -314,12 +329,20 @@ export function ReportDialog(props: { clipId?: string; username?: string }): JSX
           <label><input type="radio" name="reason" value="sexual" /> <span>Sexual content</span></label>
           <label><input type="radio" name="reason" value="violent" /> <span>Violence or gore (beyond a game)</span></label>
           <label><input type="radio" name="reason" value="hateful" /> <span>Hate or harassment</span></label>
-          <label><input type="radio" name="reason" value="other" /> <span>Something else</span></label>
+          <label><input type="radio" name="reason" value="other" /> <span>Something else, or illegal content</span></label>
         </fieldset>
         <label>
           Anything to add? <span class="muted">(optional)</span>
           <textarea name="message" rows="3" maxlength="1000"></textarea>
         </label>
+        {props.loggedOut ? (
+          <label>
+            Your email, if you'd like an answer <span class="muted">(optional)</span>
+            <input name="contact" type="email" maxlength="200" autocomplete="email" />
+          </label>
+        ) : (
+          ''
+        )}
         <p class="error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button class="btn ghost" type="button" data-action="dialog-close">Cancel</button>

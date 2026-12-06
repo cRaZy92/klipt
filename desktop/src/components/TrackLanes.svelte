@@ -1620,15 +1620,35 @@
     vector-effect: non-scaling-stroke;
   }
 
-  /* White over a dark casing: unlike any lane's waveform colour, so the line stands out. */
+  /* White over a dark casing: unlike any lane's waveform colour, so the line stands out. Thin
+     while the pointer is elsewhere, so it hides little of the waveform; thicker over the lane. */
   .vol-box .stroke {
+    stroke: rgba(255, 255, 255, 0.85);
+    stroke-width: 1px;
+    transition: stroke-width 0.12s;
+  }
+
+  .vol-box .casing {
+    stroke: rgba(5, 4, 10, 0.55);
+    stroke-width: 2px;
+    transition: stroke-width 0.12s;
+  }
+
+  .area:hover .vol-box .stroke {
     stroke: #fff;
     stroke-width: 1.5px;
   }
 
-  .vol-box .casing {
+  .area:hover .vol-box .casing {
     stroke: rgba(5, 4, 10, 0.75);
     stroke-width: 4px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vol-box .stroke,
+    .vol-box .casing {
+      transition: none;
+    }
   }
 
   .vol-box .unity {
@@ -1638,11 +1658,15 @@
     vector-effect: non-scaling-stroke;
   }
 
-  .on-line .vol-box .stroke {
+  .on-line .vol-box .stroke,
+  .area:hover.on-line .vol-box .stroke {
+    stroke: #fff;
     stroke-width: 2.5px;
   }
 
-  .on-line .vol-box .casing {
+  .on-line .vol-box .casing,
+  .area:hover.on-line .vol-box .casing {
+    stroke: rgba(5, 4, 10, 0.75);
     stroke-width: 5px;
   }
 

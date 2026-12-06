@@ -10,6 +10,18 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Download your data. Settings → Account → Your data saves a file with everything the server
+  keeps about your account. The privacy policy and terms are a click away there too.
+
+- Delete your account. Settings → Account → Delete account removes it from the server with all
+  your uploaded clips, after asking for your password. The clips on your PC stay.
+
+- When an admin hides or deletes one of your clips, or disables your account, the app tells you
+  what happened and why. A disabled account sees the reason when logging in.
+
+- Signing up asks you to agree to the server's terms and privacy policy, and to confirm you're 16
+  or older.
+
 ### Fixed
 
 ## 1.10.0 — 2026-12-06

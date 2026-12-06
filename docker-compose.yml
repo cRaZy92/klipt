@@ -27,6 +27,12 @@ services:
       - "${KLIPT_PORT:-3260}:3000"
     volumes:
       - klipt-data:/data
+    # Request logs hold visitors' IP addresses: keep ~50 MB, overwritten as it fills (the privacy policy says so).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     environment:
       BASE_URL: ${BASE_URL:?set BASE_URL}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
@@ -39,6 +45,8 @@ services:
       TRANSCODE_CRF: ${TRANSCODE_CRF:-23}
       TRANSCODE_PRESET: ${TRANSCODE_PRESET:-medium}
       TRANSCODE_THREADS: ${TRANSCODE_THREADS:-2}
+      OPERATOR_NAME: ${OPERATOR_NAME:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       DATABASE_URL: postgres://klipt@db:5432/klipt
 

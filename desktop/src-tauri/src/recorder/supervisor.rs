@@ -148,6 +148,10 @@ pub struct Deps {
     pub disk: Box<dyn FnMut(&Path, i64) -> DiskReading + Send>,
     /// Keep every input press (true) while a full recording runs, else only the last seconds.
     pub hold_inputs: Box<dyn FnMut(bool) + Send>,
+    /// The saved file has an audio track with no sound in it at all. gpu-screen-recorder can
+    /// lose its app-audio capture after hours of running (game and voice tracks stay empty while
+    /// the mic still works) without saying so; only the saved file shows it.
+    pub lost_audio: Box<dyn FnMut(&Path) -> bool + Send>,
 }
 
 pub enum Input {
@@ -241,6 +245,8 @@ pub struct Supervisor {
     done: bool,
     /// `deps.hold_inputs` was last told true.
     inputs_held: bool,
+    /// A clip came out without sound while a full recording ran: restart once it has ended.
+    restart_after_full: bool,
 }
 
 pub fn friendly_message(code: &str) -> String {
@@ -256,6 +262,7 @@ pub fn friendly_message(code: &str) -> String {
         "full_recording_lost" => t("recorder.fullRecordingLost"),
         "full_recording_failed" => t("recorder.fullRecordingFailed"),
         "disk_full_stopped" => t("recorder.diskFullStopped"),
+        "audio_lost" => t("recorder.audioLost"),
         _ => t("recorder.unknown"),
     }
 }
@@ -281,6 +288,7 @@ impl Supervisor {
             shutting_down: false,
             done: false,
             inputs_held: false,
+            restart_after_full: false,
         }
     }
 
@@ -526,8 +534,9 @@ impl Supervisor {
         self.after_full();
     }
 
-    /// Does what waited for the full recording to end: quit, pause or new settings.
+    /// Does what waited for the full recording to end: quit, pause, new settings or a restart.
     fn after_full(&mut self) {
+        let restart = std::mem::take(&mut self.restart_after_full);
         if self.shutting_down {
             self.stop_backend();
             self.done = true;
@@ -541,6 +550,32 @@ impl Supervisor {
             self.pause_now();
         } else if let Some((cfg, mode)) = self.pending_config.take() {
             self.apply_config(cfg, mode);
+        } else if restart {
+            self.restart_for_lost_audio();
+        }
+    }
+
+    /// Checks a saved file's sound. When a track came out empty the recorder's capture is broken
+    /// and every later clip would be the same: say so, and start a fresh recorder (after the full
+    /// recording when one runs, so it isn't cut short). `defer` leaves the restart to `after_full`.
+    fn check_audio(&mut self, path: &Path, defer: bool) {
+        if !(self.deps.lost_audio)(path) {
+            return;
+        }
+        crate::elog!("klipt: {} has an audio track without sound; restarting the recorder", path.display());
+        self.emit_error("audio_lost");
+        if defer || self.full.is_some() {
+            self.restart_after_full = true;
+        } else {
+            self.restart_for_lost_audio();
+        }
+    }
+
+    fn restart_for_lost_audio(&mut self) {
+        if self.is_recording() {
+            self.stop_backend();
+            self.restarts = 0;
+            self.begin();
         }
     }
 
@@ -792,6 +827,7 @@ impl Supervisor {
                     is_recording: false,
                     inputs,
                 };
+                let checked = saved.path.clone();
                 match (self.deps.process_clip)(saved) {
                     Ok(view) => self.emit(SupervisorEvent::ClipSaved(view)),
                     Err(e) => {
@@ -799,6 +835,7 @@ impl Supervisor {
                         self.emit_error("save_failed");
                     }
                 }
+                self.check_audio(&checked, false);
             }
             RecorderEvent::Busy => self.emit(SupervisorEvent::SaveBusy),
             RecorderEvent::FullRecordingStarted => match self.full.as_mut() {
@@ -827,6 +864,7 @@ impl Supervisor {
                     is_recording: true,
                     inputs,
                 };
+                let checked = saved.path.clone();
                 match (self.deps.process_clip)(saved) {
                     Ok(view) => self.emit(SupervisorEvent::ClipSaved(view)),
                     Err(e) => {
@@ -834,6 +872,8 @@ impl Supervisor {
                         self.emit_error("save_failed");
                     }
                 }
+                // A restart it needs goes through after_full, which may restart for other reasons.
+                self.check_audio(&checked, true);
                 self.after_full();
             }
             RecorderEvent::Error { code, message } => {
@@ -1060,6 +1100,8 @@ mod tests {
         events: Arc<Mutex<Vec<SupervisorEvent>>>,
         disk: Arc<Mutex<DiskReading>>,
         holds: Arc<Mutex<Vec<bool>>>,
+        /// Saved files whose sound the fake check reports as lost.
+        lost_audio: Arc<Mutex<Vec<PathBuf>>>,
     }
 
     impl World {
@@ -1073,6 +1115,7 @@ mod tests {
                 events: Default::default(),
                 disk: Arc::new(Mutex::new(DiskReading { recording_bytes: None, free_bytes: Some(100 * GB) })),
                 holds: Default::default(),
+                lost_audio: Default::default(),
             }
         }
 
@@ -1096,6 +1139,10 @@ mod tests {
                 hold_inputs: {
                     let holds = self.holds.clone();
                     Box::new(move |on| holds.lock().unwrap().push(on))
+                },
+                lost_audio: {
+                    let lost = self.lost_audio.clone();
+                    Box::new(move |path: &Path| lost.lock().unwrap().iter().any(|p| p == path))
                 },
             }
         }
@@ -1574,6 +1621,60 @@ mod tests {
         assert!(s.is_recording());
         backend(&mut s, RecorderEvent::Started { encoder: "h264".into() });
         assert_eq!(w.events(), vec![SupervisorEvent::Recording { encoder: "h264".into() }]);
+    }
+
+    #[test]
+    fn a_clip_with_lost_sound_restarts_the_recorder() {
+        let w = World::new();
+        w.lost_audio.lock().unwrap().push("/clips/a.mp4".into());
+        let mut s = w.supervisor(RecordingMode::Always);
+        s.begin();
+        assert!(s.handle(Input::Save));
+        backend(&mut s, saved("/clips/a.mp4"));
+        assert_eq!(w.processed.lock().unwrap().len(), 1, "the clip is still kept");
+        assert_eq!(w.error_codes(), vec!["audio_lost".to_string()]);
+        assert_eq!((w.stops(), w.starts()), (1, 2), "a fresh recorder");
+        assert!(s.is_recording());
+    }
+
+    #[test]
+    fn a_clip_with_sound_changes_nothing() {
+        let w = World::new();
+        let mut s = w.supervisor(RecordingMode::Always);
+        s.begin();
+        assert!(s.handle(Input::Save));
+        backend(&mut s, saved("/clips/a.mp4"));
+        assert!(w.error_codes().is_empty());
+        assert_eq!((w.stops(), w.starts()), (0, 1));
+    }
+
+    #[test]
+    fn lost_sound_during_a_full_recording_restarts_once_it_ends() {
+        let w = World::new();
+        w.lost_audio.lock().unwrap().push("/clips/a.mp4".into());
+        let mut s = recording(&w);
+        let starts = w.starts();
+        assert!(s.handle(Input::Save));
+        backend(&mut s, saved("/clips/a.mp4"));
+        assert_eq!(w.error_codes(), vec!["audio_lost".to_string()]);
+        assert_eq!(w.stops(), 0, "the full recording keeps running");
+        s.handle(Input::ToggleFullRecording);
+        backend(&mut s, recording_saved("/clips/Recordings/Video_1.mp4"));
+        assert_eq!(w.processed.lock().unwrap().len(), 2);
+        assert_eq!((w.stops(), w.starts()), (1, starts + 1), "restarted after the recording was saved");
+        assert_eq!(w.error_codes().len(), 1, "told once");
+    }
+
+    #[test]
+    fn a_full_recording_with_lost_sound_restarts_the_recorder() {
+        let w = World::new();
+        w.lost_audio.lock().unwrap().push("/clips/Recordings/Video_1.mp4".into());
+        let mut s = recording(&w);
+        let starts = w.starts();
+        s.handle(Input::ToggleFullRecording);
+        backend(&mut s, recording_saved("/clips/Recordings/Video_1.mp4"));
+        assert_eq!(w.error_codes(), vec!["audio_lost".to_string()]);
+        assert_eq!((w.stops(), w.starts()), (1, starts + 1));
     }
 
     #[test]

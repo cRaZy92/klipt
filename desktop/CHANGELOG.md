@@ -12,6 +12,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- On Linux the recorder could stop capturing game and voice chat sound after running for a
+  long time, while your mic kept working. Klipt now checks every clip it saves: if sound is
+  missing, it tells you and restarts recording so the next clips have it again.
+
 ## 1.9.0 — 2026-12-04
 
 ### New

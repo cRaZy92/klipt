@@ -126,6 +126,7 @@
   "notify.videoReplaced": "Video replaced",
   "recorder.crashed": "The recorder stopped unexpectedly and couldn't be restarted. Check your recording settings or restart Klipt.",
   "recorder.diskFullStopped": "Recording stopped: the disk is almost full",
+  "recorder.audioLost": "Part of this clip's sound is missing: the recorder stopped capturing it. Recording was restarted, so your next clips have it again.",
   "recorder.diskLow": "Disk almost full: {left} left. The recording stops at 1 GB.",
   "recorder.fullRecordingFailed": "Klipt couldn't start the recording.",
   "recorder.fullRecordingLost": "The recording stopped unexpectedly. What was recorded so far may be in the Recordings folder.",

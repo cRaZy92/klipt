@@ -133,6 +133,7 @@
   "notify.videoReplaced": "Video nahradené",
   "recorder.crashed": "Nahrávač sa nečakane zastavil a nepodarilo sa ho znova spustiť. Skontroluj nastavenia nahrávania alebo reštartuj Klipt.",
   "recorder.diskFullStopped": "Nahrávanie sa zastavilo: disk je takmer plný",
+  "recorder.audioLost": "Časť zvuku v tomto klipe chýba: nahrávač ho prestal zachytávať. Nahrávanie sa reštartovalo, takže ďalšie klipy ho už budú mať.",
   "recorder.diskLow": "Disk je takmer plný: zostáva {left}. Nahrávanie sa zastaví pri 1 GB.",
   "recorder.fullRecordingFailed": "Klipt nedokázal spustiť nahrávanie.",
   "recorder.fullRecordingLost": "Nahrávanie sa nečakane zastavilo. To, čo sa stihlo nahrať, môže byť v priečinku Recordings.",

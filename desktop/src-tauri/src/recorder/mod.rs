@@ -271,6 +271,7 @@ pub fn spawn_for_app(app: &AppHandle, data_dir: PathBuf, settings: &Settings) ->
         }),
         disk: Box::new(|dir, since_ms| crate::disk::reading(dir, since_ms)),
         hold_inputs: Box::new(crate::inputs::hold),
+        lost_audio: Box::new(|path| has_empty_audio_track(path)),
         sink: Box::new(move |event| {
             // Sound, notifications and the tray icon: the window is usually hidden while gaming.
             crate::feedback::on_supervisor_event(&sink_app, &event);
@@ -393,5 +394,24 @@ mod tests {
         assert!(untagged.clip.is_recording, "a full recording is stored as one");
         assert!(!view.clip.is_recording);
         assert!(untagged.file_missing);
+    }
+}
+
+/// The file has an audio track the recorder never wrote any sound into (see `Deps::lost_audio`).
+/// A file that can't be read counts as fine: the check must never get in the way of saving.
+fn has_empty_audio_track(path: &Path) -> bool {
+    let counts = std::fs::File::open(path).and_then(|mut f| crate::mp4_mute::audio_sample_counts(&mut f));
+    match counts {
+        Ok(counts) => {
+            let empty = counts.contains(&0);
+            if empty {
+                crate::elog!("klipt: audio samples per track in {}: {counts:?}", path.display());
+            }
+            empty
+        }
+        Err(e) => {
+            crate::elog!("klipt: can't check the sound of {}: {e}", path.display());
+            false
+        }
     }
 }

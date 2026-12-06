@@ -24,7 +24,7 @@ pub fn recording_saved_text(game_name: Option<&str>) -> String {
 
 /// Errors that end or prevent a full recording: always told, the window is usually hidden.
 pub fn is_recording_problem(code: &str) -> bool {
-    matches!(code, "full_recording_lost" | "full_recording_failed" | "disk_low" | "disk_full_stopped")
+    matches!(code, "full_recording_lost" | "full_recording_failed" | "disk_low" | "disk_full_stopped" | "audio_lost")
 }
 
 /// The app icon, for notifications on Linux.

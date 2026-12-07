@@ -24,6 +24,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Signing up asks you to agree to the server's terms and privacy policy, and to confirm you're 16
   or older.
 
+- Settings → Account has a header with your account and splits the rest into tabs, so each part
+  is easier to find.
+
+- The volume line in the editor is thinner, and grows thicker when you hover it.
+
 ### Fixed
 
 ## 1.10.0 — 2026-12-06

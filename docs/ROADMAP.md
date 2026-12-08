@@ -203,7 +203,7 @@ SteelSeries Moments). No spec yet. "Download all my clips" (safety item 7) is st
 | 2 | Slow motion                 | Set parts of a clip to 0.25× / 0.5× in the editor; kept in exports and uploads (put off on 2026-11-13, now picked) |
 | 3 | Audio fades and music       | Fade in/out at the clip's start, end and cuts; an added music lane for montages (pairs with Combine) |
 | 4 | Per-game recording settings | Override the buffer length, FPS, quality or audio per game, or don't record a game at all          |
-| 5 | Emoji reactions             | Anyone who can see a clip picks reactions from a fixed set of emojis, with counts; no free-form emoji, no comments |
+| 5 | Emoji reactions             | Anyone who can see a clip, logged-out visitors included, picks reactions from a fixed set of emojis, with counts; no free-form emoji, no comments. Logged-out reactions need spam limits (one per emoji per browser, rate limit per IP) |
 | 6 | Trash                       | Deleted clips go to a "Recently deleted" place for 30 days before they're really removed, and can be restored |
 
 ## Later: after v1

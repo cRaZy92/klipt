@@ -158,3 +158,39 @@ describe('signing up from a share link', () => {
     expect(await t.db.select().from(friendships)).toEqual([]);
   });
 });
+
+describe('up next on a share page', () => {
+  it("offers another Public video of the same uploader, preferring the same game", async () => {
+    const owner = await createUser(t.db, { username: 'olga' });
+    await addClip(owner.id, 'nextclip0001', { gameName: 'WARDOGS', visibility: 'link' });
+    await addClip(owner.id, 'nextclip0002', { gameName: 'Minecraft', visibility: 'public', title: 'Other game' });
+    await addClip(owner.id, 'nextclip0003', { gameName: 'WARDOGS', visibility: 'public', title: 'Battery drain' });
+    for (let i = 0; i < 5; i++) {
+      const page = await get('/c/nextclip0001');
+      expect(page.body).toContain('class="up-next"');
+      expect(page.body).toContain('href="/c/nextclip0003"');
+      expect(page.body).toContain('Battery drain');
+    }
+  });
+
+  it('falls back to any Public video when none share the game', async () => {
+    const owner = await createUser(t.db, { username: 'olga' });
+    await addClip(owner.id, 'nextclip0001', { gameName: 'WARDOGS' });
+    await addClip(owner.id, 'nextclip0002', { gameName: 'Minecraft', visibility: 'public' });
+    expect((await get('/c/nextclip0001')).body).toContain('href="/c/nextclip0002"');
+  });
+
+  it("never offers Friends, link-only, hidden, screenshots or someone else's clips", async () => {
+    const owner = await createUser(t.db, { username: 'olga' });
+    const other = await createUser(t.db, { username: 'pete' });
+    await addClip(owner.id, 'nextclip0001', { visibility: 'public' });
+    await addClip(owner.id, 'nextclip0002', { visibility: 'friends' });
+    await addClip(owner.id, 'nextclip0003', { visibility: 'link' });
+    await addClip(owner.id, 'nextclip0004', { visibility: 'public', hiddenAt: new Date() });
+    await addClip(owner.id, 'nextclip0005', { visibility: 'public', kind: 'screenshot' });
+    await addClip(other.id, 'nextclip0006', { visibility: 'public' });
+    const page = await get('/c/nextclip0001');
+    expect(page.statusCode).toBe(200);
+    expect(page.body).not.toContain('class="up-next"');
+  });
+});

@@ -548,6 +548,40 @@
     });
   });
 
+  // Share page: when the clip ends, the uploader's next one is offered over the video. "Play next"
+  // starts it playing on its page; Replay plays this one again.
+  var UP_NEXT_KEY = 'klipt.upNextAutoplay';
+  document.querySelectorAll('.share-player').forEach(function (player) {
+    var video = player.querySelector('video');
+    var overlay = player.querySelector('.up-next');
+    if (!video) return;
+    var session = null;
+    try { session = sessionStorage; } catch (e) { /* storage blocked */ }
+    if (session && session.getItem(UP_NEXT_KEY) === '1') {
+      session.removeItem(UP_NEXT_KEY);
+      var started = video.play();
+      if (started && started.catch) started.catch(function () {});
+    }
+    if (!overlay) return;
+    video.addEventListener('ended', function () {
+      if (document.fullscreenElement === video && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      overlay.hidden = false;
+    });
+    video.addEventListener('play', function () { overlay.hidden = true; });
+    video.addEventListener('seeking', function () { if (!video.ended) overlay.hidden = true; });
+    overlay.querySelectorAll('[data-action="play-next"]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        try { if (session) session.setItem(UP_NEXT_KEY, '1'); } catch (e) { /* just no autoplay */ }
+      });
+    });
+    overlay.querySelector('[data-action="replay"]').addEventListener('click', function () {
+      overlay.hidden = true;
+      video.currentTime = 0;
+      var playing = video.play();
+      if (playing && playing.catch) playing.catch(function () {});
+    });
+  });
+
   // Album page: a clip that ends moves on to the next one, which starts playing by itself; the
   // clip playing is scrolled into view in the list.
   var AUTOPLAY_KEY = 'klipt.albumAutoplay';

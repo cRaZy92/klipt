@@ -340,12 +340,34 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
    beside it when at least ~300px is left over, otherwise they wrap underneath. */
 .container:has(> .share) { max-width: 1840px; padding-top: 24px; }
 .share { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
-.share video, .share img.shot {
+.share .share-player, .share img.shot {
   display: block; flex: 0 1 auto; aspect-ratio: var(--ar, 16/9);
   width: min(100%, calc((100vh - 140px) * var(--ar, 16/9))); height: auto;
   background: #000; border-radius: var(--radius-lg);
   box-shadow: 0 0 0 1px var(--border), 0 30px 90px -60px var(--accent-glow);
 }
+.share-player { position: relative; overflow: hidden; }
+.share-player video { display: block; width: 100%; height: 100%; background: #000; }
+/* When the clip ends: the uploader's next clip over the dimmed last frame. */
+.up-next {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 16px; background: rgb(0 0 0 / .72); backdrop-filter: blur(6px);
+}
+.up-next[hidden] { display: none; }
+.up-next-label { color: var(--text-muted); font-size: .8rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+.next-card {
+  display: flex; flex-direction: column; width: min(22rem, 100%); overflow: hidden; color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface);
+}
+.next-card:hover { border-color: var(--accent); }
+.next-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
+.next-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; min-width: 0; }
+.next-title { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.next-meta { overflow: hidden; color: var(--text-muted); font-size: .84rem; text-overflow: ellipsis; white-space: nowrap; }
+.up-next-actions { display: flex; gap: 8px; }
+.up-next-actions .icon { width: 15px; height: 15px; }
+/* Too small a player for the card: just the buttons. */
+@media (max-width: 560px) { .next-card img { display: none; } }
 .share-info { flex: 1 1 300px; min-width: 0; padding-top: 4px; }
 .share-game { margin: 0 0 6px; color: var(--accent-text); font-weight: 600; font-size: .92rem; }
 .share-info h1 { margin: 0 0 18px; font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); overflow-wrap: anywhere; }
@@ -375,7 +397,7 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 /* Wide screens keep the title and buttons beside the video instead of below the fold. */
 body:has(.share) .topbar { padding-inline: max(16px, calc((100% - 1840px) / 2 + 24px)); }
 @media (min-width: 1200px) {
-  .share video, .share img.shot { width: min(calc(100% - 368px), calc((100vh - 140px) * var(--ar, 16/9))); }
+  .share .share-player, .share img.shot { width: min(calc(100% - 368px), calc((100vh - 140px) * var(--ar, 16/9))); }
 }
 
 /* ── Albums ────────────────────────────────────────────── */

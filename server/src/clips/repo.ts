@@ -343,6 +343,30 @@ export async function getClip(db: Db, id: string, viewerId?: string | null): Pro
 }
 
 /**
+ * The clip a share page offers when its video ends: another Public video of the same uploader,
+ * one of the same game if there is one, else any; picked at random. Only Public ones, so the page
+ * never reveals a Friends or link-only clip to whoever opened the link.
+ */
+export async function pickUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' | 'gameName'>): Promise<ClipWithOwner | null> {
+  const [row] = await db
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr })
+    .from(clips)
+    .innerJoin(users, eq(users.id, clips.userId))
+    .where(
+      and(
+        eq(clips.userId, current.userId),
+        sql`${clips.id} <> ${current.id}`,
+        eq(clips.visibility, 'public'),
+        eq(clips.kind, 'clip'),
+        isNull(clips.hiddenAt),
+      ),
+    )
+    .orderBy(sql`(${clips.gameName} is not distinct from ${current.gameName}) desc`, sql`random()`)
+    .limit(1);
+  return row ? { ...row, views: Number(row.views), tagged: [], taggedNames: [], favorite: false } : null;
+}
+
+/**
  * The clips `ownerId` starred that `viewer` may see, most recently starred first: their built-in
  * Favorites album. On your own, link-only clips you starred count too (starring needed the link).
  */

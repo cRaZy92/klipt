@@ -2213,7 +2213,6 @@
       {@const made = dialog.made}
       <div class="gif-made">
         <img src={made.url} alt={made.title} width={made.width} height={made.height} />
-        <p class="gif-help">{t("editor.gifReadyHelp")}</p>
         <code class="gif-url">{made.url}</code>
       </div>
     {:else}

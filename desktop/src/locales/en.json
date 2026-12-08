@@ -424,7 +424,6 @@
   "editor.gifDialogTitle": "Make a GIF",
   "editor.gifHelp": "{seconds} s, no sound, small enough to load at once. It goes to your GIFs, with a link anyone can open.",
   "editor.gifReady": "Your GIF is ready",
-  "editor.gifReadyHelp": "Paste the link into Discord: it shows just the GIF. Click its ☆ to keep it in your GIF favourites.",
   "editor.gifTitle": "Make a GIF of the kept part, to paste into Discord",
   "editor.gifTooLong": "A GIF can be at most 10 seconds long. Trim it shorter.",
   "editor.hint.blur": "blur a part",

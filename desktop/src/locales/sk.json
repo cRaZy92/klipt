@@ -438,7 +438,6 @@
   "editor.gifDialogTitle": "Urobiť GIF",
   "editor.gifHelp": "{seconds} s, bez zvuku, dosť malý, aby sa načítal hneď. Uloží sa medzi tvoje GIFy s odkazom, ktorý otvorí ktokoľvek.",
   "editor.gifReady": "Tvoj GIF je hotový",
-  "editor.gifReadyHelp": "Vlož odkaz na Discord: ukáže sa len GIF. Klikni na jeho ☆ a ostane ti v obľúbených GIFoch.",
   "editor.gifTitle": "Urob GIF z ponechanej časti a vlož ho na Discord",
   "editor.gifTooLong": "GIF môže mať najviac 10 sekúnd. Skráť ho.",
   "editor.hint.blur": "rozmazať časť",

@@ -60,7 +60,7 @@
     </button>
   {/each}
   <button class="chip none" class:on={filter.none} aria-pressed={filter.none} onclick={toggleNone}>
-    <span class="dot empty"></span>
+    <span class="dot hollow"></span>
     {t("labels.none")}
     <span class="count">{none}</span>
   </button>
@@ -131,7 +131,7 @@
     background: var(--c);
   }
 
-  .dot.empty {
+  .dot.hollow {
     border: 1.5px solid var(--text-faint);
     background: none;
   }

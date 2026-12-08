@@ -127,7 +127,7 @@
 
 <Modal title={t("labels.title")} {onclose} width="24rem">
   {#if labels.list.length === 0}
-    <p class="empty">{t("labels.empty")}</p>
+    <p class="none-yet">{t("labels.empty")}</p>
   {:else}
     <ul class="list">
       {#each labels.list as label (label.id)}
@@ -156,7 +156,7 @@
                 <button class="btn btn-sm btn-ghost danger" onclick={() => editing && (editing.confirmDelete = true)}>
                   <Icon name="trash" size={15} /> {t("labels.delete")}
                 </button>
-                <button class="btn btn-sm" onclick={finishEdit} disabled={busy || editTaken || !editing.name.trim()}>{t("labels.done")}</button>
+                <button class="btn btn-sm" onclick={finishEdit} disabled={busy || editTaken || !editing.name.trim()}>{t("labels.save")}</button>
               </div>
             {/if}
           </li>
@@ -179,7 +179,7 @@
               title={t("labels.edit")}
               onclick={() => (editing = { id: label.id, name: label.name, color: label.color, confirmDelete: false })}
             >
-              <Icon name="rename" size={15} />
+              <Icon name="pencil" size={15} />
             </button>
           </li>
         {/if}
@@ -214,7 +214,7 @@
 </Modal>
 
 <style>
-  .empty {
+  .none-yet {
     margin: 0 0 0.75rem;
     color: var(--text-muted);
   }

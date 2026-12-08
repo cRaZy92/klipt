@@ -797,6 +797,7 @@
   "labels.namePlaceholder": "New label",
   "labels.none": "No label",
   "labels.saveFailed": "Couldn't save the label",
+  "labels.save": "Save",
   "labels.taken": "You already have that label",
   "labels.title": "Labels",
   "lanes.blurAllTitle": "For clips where only the sound matters: uploads and exports blur the whole picture (to blur just a part, use Blur under the player or B)",

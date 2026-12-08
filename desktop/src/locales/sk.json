@@ -829,6 +829,7 @@
   "labels.namePlaceholder": "Nový štítok",
   "labels.none": "Bez štítka",
   "labels.saveFailed": "Štítok sa nepodarilo uložiť",
+  "labels.save": "Uložiť",
   "labels.taken": "Taký štítok už máš",
   "labels.title": "Štítky",
   "lanes.blurAllTitle": "Pre klipy, kde záleží len na zvuku: nahrávky a exporty rozmažú celý obraz (na rozmazanie len časti použi Rozmazanie pod prehrávačom alebo B)",

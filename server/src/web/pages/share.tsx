@@ -137,8 +137,8 @@ function ShareWhen(props: { clip: Clip }): JSX.Element {
 
 /**
  * Over the video once it ends: the uploader's next clip to watch (the first of `clips` this tab
- * hasn't played, picked by app.js), or this one again. Once a logged-out visitor has watched them
- * all, an invitation to make their own clips takes its place.
+ * hasn't played, picked by app.js), or this one again. Once they're all watched, an invitation to
+ * make your own clips takes its place: sign up when logged out, get the app when logged in.
  */
 function UpNext(props: { current: Clip; clips: Clip[]; loggedOut: boolean }): JSX.Element {
   const { current, clips, loggedOut } = props;
@@ -172,20 +172,22 @@ function UpNext(props: { current: Clip; clips: Clip[]; loggedOut: boolean }): JS
           {replay}
         </div>
       </div>
-      {loggedOut ? (
-        <div class="up-next-end" role="group" aria-label="Make your own clips" hidden>
-          <LogoMark size={40} />
-          <h2>Clip your own best moments</h2>
-          <p>Klipt records your games in the background. Save a clip with one key and share it with friends.</p>
-          <div class="up-next-actions">
-            <a class="btn primary" href={e(`/signup?next=${encodeURIComponent(here)}`)}>Create an account</a>
-            <a class="btn" href="/get-app">Get the app</a>
-          </div>
-          {replay}
+      <div class="up-next-end" role="group" aria-label="Make your own clips" hidden>
+        <LogoMark size={40} />
+        <h2>Clip your own best moments</h2>
+        <p>Klipt records your games in the background. Save a clip with one key and share it with friends.</p>
+        <div class="up-next-actions">
+          {loggedOut ? (
+            <>
+              <a class="btn primary" href={e(`/signup?next=${encodeURIComponent(here)}`)}>Create an account</a>
+              <a class="btn" href="/get-app">Get the app</a>
+            </>
+          ) : (
+            <a class="btn primary" href="/get-app">Get the app</a>
+          )}
         </div>
-      ) : (
-        ''
-      )}
+        {replay}
+      </div>
     </div>
   );
 }
@@ -219,7 +221,7 @@ export function SharePage(props: {
               src={e(clip.videoUrl)}
               data-view-url={`/api/clips/${e(clip.id)}/view`}
             ></video>
-            {(props.upNext?.length ?? 0) > 0 || !props.user ? <UpNext current={clip} clips={props.upNext ?? []} loggedOut={!props.user} /> : ''}
+            <UpNext current={clip} clips={props.upNext ?? []} loggedOut={!props.user} />
           </div>
         )}
         <aside class="share-info" data-clip-id={e(clip.id)}>

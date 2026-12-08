@@ -189,7 +189,7 @@ describe('up next on a share page', () => {
     expect(cardIds(page.body)).toEqual([]);
   });
 
-  it('invites a logged-out visitor to make their own clips once there is nothing left to watch', async () => {
+  it('invites viewers to make their own clips once there is nothing left to watch', async () => {
     const owner = await createUser(t.db, { username: 'olga' });
     await addClip(owner.id, 'nextclip0001', { visibility: 'public' });
     const loggedOut = (await get('/c/nextclip0001')).body;
@@ -198,6 +198,8 @@ describe('up next on a share page', () => {
     expect(loggedOut).toContain('href="/get-app"');
     const { cookie } = await sessionFor(t.db, owner.id);
     const loggedIn = (await t.app.inject({ url: '/c/nextclip0001', headers: { cookie } })).body;
-    expect(loggedIn).not.toContain('class="up-next');
+    expect(loggedIn).toContain('class="up-next-end"');
+    expect(loggedIn).toContain('href="/get-app"');
+    expect(loggedIn).not.toContain('href="/signup');
   });
 });

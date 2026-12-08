@@ -9,6 +9,8 @@ import {
   albumClips,
   albums,
   clipFavorites,
+  clipLabels,
+  labels,
   clips,
   clipTags,
   clipViews,
@@ -96,6 +98,7 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     links,
     notices,
     myGifs,
+    myLabels,
   ] = await Promise.all([
     db.select().from(sessions).where(eq(sessions.userId, userId)),
     db.select().from(friendships).where(or(eq(friendships.userA, userId), eq(friendships.userB, userId))),
@@ -111,7 +114,10 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     db.select().from(invites).where(eq(invites.createdBy, userId)),
     db.select().from(userNotices).where(eq(userNotices.userId, userId)),
     db.select().from(gifs).where(eq(gifs.userId, userId)),
+    db.select().from(labels).where(eq(labels.userId, userId)),
   ]);
+  const labelIds = myLabels.map((l) => l.id);
+  const onClips = labelIds.length ? await db.select().from(clipLabels).where(inArray(clipLabels.labelId, labelIds)) : [];
   const albumIds = myAlbums.map((a) => a.id);
   const inAlbums = albumIds.length ? await db.select().from(albumClips).where(inArray(albumClips.albumId, albumIds)) : [];
   const names = await nameOf([
@@ -181,6 +187,13 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     clipsYouWatched: views.map((v) => ({ clipId: v.clipId, watchedAt: iso(v.viewedAt) })),
     clipsYouAreTaggedIn: tags.map((t) => t.clipId),
     favorites: favorites.map((f) => ({ clipId: f.clipId, starredAt: iso(f.createdAt) })),
+    labels: myLabels.map((l) => ({
+      id: l.id,
+      name: l.name,
+      color: l.color,
+      createdAt: iso(l.createdAt),
+      clipIds: onClips.filter((x) => x.labelId === l.id).map((x) => x.clipId),
+    })),
     albums: myAlbums.map((a) => ({
       id: a.id,
       title: a.title,

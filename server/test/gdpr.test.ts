@@ -91,6 +91,9 @@ describe('data export', () => {
     await addClip(t, alice.id);
     await t.db.insert(friendships).values({ userA: alice.id < bob.id ? alice.id : bob.id, userB: alice.id < bob.id ? bob.id : alice.id, requestedBy: bob.id, status: 'accepted' });
     const { headers } = await sessionFor(t.db, alice.id, 'desktop');
+    const label = '11111111-1111-4111-8111-111111111111';
+    await t.app.inject({ method: 'PUT', url: `/api/labels/${label}`, headers, payload: { name: 'used', color: 'green' } });
+    await t.app.inject({ method: 'PUT', url: `/api/clips/${CLIP}/labels`, headers, payload: { labels: [label] } });
     const res = await t.app.inject({ method: 'GET', url: '/api/me/export', headers });
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-disposition']).toMatch(/^attachment; filename="klipt-alice-\d{4}-\d\d-\d\d\.json"$/);
@@ -99,6 +102,7 @@ describe('data export', () => {
     expect(data.clips).toEqual([expect.objectContaining({ id: CLIP, title: 'Ace', fileUrl: `http://localhost/media/${CLIP}.mp4` })]);
     expect(data.friends).toEqual([expect.objectContaining({ username: 'bob', status: 'accepted', askedByYou: false })]);
     expect(data.signedInDevices).toHaveLength(1);
+    expect(data.labels).toEqual([{ id: '11111111-1111-4111-8111-111111111111', name: 'used', color: 'green', createdAt: expect.any(String), clipIds: [CLIP] }]);
     expect(res.body).not.toContain('argon2');
     expect(res.body).not.toMatch(/tokenHash|passwordHash|codeHash/);
     expect((await t.app.inject({ method: 'GET', url: '/api/me/export' })).statusCode).toBe(401);

@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, typ
 import type { GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
-import { clipFavorites, clipTags, clipViews, clips, gifs, users } from '../db/schema.js';
+import { clipFavorites, clipLabels, clipTags, clipViews, clips, gifs, labels, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
 import { friendsExpr, listFriendRows } from '../friends/repo.js';
 import { blockedEitherWay } from '../safety/blocks.js';
@@ -20,6 +20,8 @@ export interface ClipWithOwner {
   taggedNames: string[];
   /** Starred by the viewer. */
   favorite: boolean;
+  /** The owner's labels on it, oldest label first; only when the viewer is the owner. */
+  labels?: string[] | null;
 }
 
 export { displayNameOf };
@@ -34,6 +36,12 @@ const taggedNamesExpr = sql<string[]>`coalesce((select array_agg(coalesce(nullif
 function favoriteExpr(userId: string | null | undefined): SQL<boolean> {
   if (!userId) return sql<boolean>`false`;
   return sql<boolean>`exists (select 1 from ${clipFavorites} cf where cf.clip_id = ${clips.id} and cf.user_id = ${userId})`;
+}
+
+/** The viewer's labels on a clip, oldest label first; null unless the viewer owns the clip. */
+function labelsExpr(userId: string | null | undefined): SQL<string[] | null> {
+  if (!userId) return sql<null>`null`;
+  return sql<string[] | null>`case when ${clips.userId} = ${userId} then coalesce((select array_agg(l.id order by l.created_at, l.id) from ${clipLabels} cl join ${labels} l on l.id = cl.label_id where cl.clip_id = ${clips.id} and l.user_id = ${userId}), '{}') end`;
 }
 
 /** Clips `username` is tagged in. */
@@ -198,7 +206,7 @@ export async function listClips(
     : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
     : [desc(clips.createdAt), desc(clips.id)];
   const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(and(...conds))
@@ -338,7 +346,7 @@ export async function listFriendRefs(db: Db, userId: string): Promise<UserRefRow
 /** A clip; `favorite` says whether `viewerId` starred it. */
 export async function getClip(db: Db, id: string, viewerId?: string | null): Promise<ClipWithOwner | null> {
   const [row] = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewerId) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(eq(clips.id, id));

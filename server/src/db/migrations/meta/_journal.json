@@ -169,6 +169,13 @@
       "when": 1796736292605,
       "tag": "0023_gifs",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796741364616,
+      "tag": "0024_clip_labels",
+      "breakpoints": true
     }
   ]
 }

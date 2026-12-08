@@ -249,6 +249,30 @@ export const clipFavorites = pgTable(
   (t) => [primaryKey({ columns: [t.clipId, t.userId] }), index('clip_favorites_user_idx').on(t.userId)],
 );
 
+/** A user's own labels for sorting their clips ("used", "needs edit"). Private: only the owner sees them.
+ * The id is a UUID the app makes, so a label made offline keeps its id once it's synced. */
+export const labels = pgTable(
+  'labels',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('labels_user_idx').on(t.userId, t.createdAt)],
+);
+
+/** Which of a user's labels are on which of their clips. */
+export const clipLabels = pgTable(
+  'clip_labels',
+  {
+    clipId: text('clip_id').notNull().references(() => clips.id, { onDelete: 'cascade' }),
+    labelId: text('label_id').notNull().references(() => labels.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.clipId, t.labelId] }), index('clip_labels_label_idx').on(t.labelId)],
+);
+
 /** A named list of clips (anyone's, in the owner's order) with one share link: `/a/<id>`, the id is the secret. */
 export const albums = pgTable(
   'albums',

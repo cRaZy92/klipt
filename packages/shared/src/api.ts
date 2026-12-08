@@ -356,6 +356,8 @@ export interface Clip {
   taggedNames: string[];
   /** You starred it (`PUT`/`DELETE /api/clips/:id/favorite`); list only those with `favorites=1`. */
   favorite: boolean;
+  /** Your labels on it, by id (`PUT /api/clips/:id/labels`): only on your own clips. Missing from older servers. */
+  labels?: string[];
   /** A video clip, or a screenshot whose `videoUrl` is the PNG. */
   kind: 'clip' | 'screenshot';
   /**
@@ -484,3 +486,20 @@ export interface QueueItem {
   /** A big upload's size. */
   sizeBytes: number | null;
 }
+
+/** The colours a label can have. */
+export const LABEL_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+/** One of your own labels for sorting your clips (`GET /api/labels`). Nobody else sees them. */
+export interface Label {
+  /** A UUID made by the app. */
+  id: string;
+  name: string;
+  color: LabelColor;
+}
+
+/** Longest label name, in characters. */
+export const MAX_LABEL_NAME = 32;
+/** Most labels in one `PUT /api/clips/:id/labels`. */
+export const MAX_CLIP_LABELS = 50;

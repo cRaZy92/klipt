@@ -40,7 +40,7 @@ type ClipRow = typeof clips.$inferSelect;
 
 /** Maps a clip row to its API shape. Shared by every clip endpoint. */
 export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
-  const { clip: row, owner, views, tagged, taggedNames, favorite } = item;
+  const { clip: row, owner, views, tagged, taggedNames, favorite, labels } = item;
   return {
     id: row.id,
     title: row.title,
@@ -65,6 +65,8 @@ export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
     videoUrl: `${baseUrl}/media/${mediaFileName(row)}`,
     thumbnailUrl: thumbnailUrl(row, baseUrl),
     ...(row.hiddenAt ? { hidden: true } : {}),
+    // Only for the owner: labels are private.
+    ...(labels ? { labels } : {}),
   };
 }
 

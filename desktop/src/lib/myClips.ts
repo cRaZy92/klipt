@@ -103,7 +103,50 @@ function titleOf(item: MyClip): string {
   return item.kind === "local" ? item.clip.title : item.upload.title;
 }
 
-/** The clips to show: in `place`, of `game` (null: any), matching `search`, in `sort` order. */
+/** Your label ids on a clip: a local clip's own (the core keeps them in step with its upload), else the server's. */
+export function labelsOf(item: MyClip): string[] {
+  return item.kind === "local" ? (item.clip.labels ?? []) : (item.upload.labels ?? []);
+}
+
+/**
+ * The Labels row: `only` = clips with every one of these, `hide` = none of these, `none` = only
+ * clips without a label.
+ */
+export interface LabelFilter {
+  only: string[];
+  hide: string[];
+  none: boolean;
+}
+
+export const NO_LABELS: LabelFilter = { only: [], hide: [], none: false };
+
+/** Whether `item` passes the label filter; ids not in `known` (deleted labels) don't count. */
+export function matchesLabels(item: MyClip, filter: LabelFilter, known?: string[]): boolean {
+  const has = labelsOf(item).filter((id) => !known || known.includes(id));
+  if (filter.none && has.length > 0) return false;
+  if (filter.hide.some((id) => has.includes(id))) return false;
+  return filter.only.every((id) => has.includes(id));
+}
+
+/** Clips per label (ids in `known`) and clips with none of them: the counts on the Labels row. */
+export function labelCounts(items: MyClip[], known: string[]): { perLabel: Map<string, number>; none: number } {
+  const perLabel = new Map(known.map((id) => [id, 0]));
+  let none = 0;
+  for (const item of items) {
+    const has = labelsOf(item).filter((id) => perLabel.has(id));
+    if (has.length === 0) none += 1;
+    for (const id of has) perLabel.set(id, perLabel.get(id)! + 1);
+  }
+  return { perLabel, none };
+}
+
+/** Whether all, some or none of `items` carry label `id` (the bulk picker's check marks). */
+export function bulkLabelState(items: MyClip[], id: string): "all" | "some" | "none" {
+  const n = items.filter((i) => labelsOf(i).includes(id)).length;
+  return n === 0 ? "none" : n === items.length ? "all" : "some";
+}
+
+/** The clips to show: in `place`, of `game` (null: any), matching `search` and `labels`, in `sort` order. */
 export function visibleClips(
   items: MyClip[],
   place: Place,
@@ -111,6 +154,8 @@ export function visibleClips(
   sort: Sort,
   search = "",
   media: MediaKind = "all",
+  labels: LabelFilter = NO_LABELS,
+  knownLabels?: string[],
 ): MyClip[] {
   const dir = sort === "newestFirst" ? -1 : 1;
   return items
@@ -119,6 +164,7 @@ export function visibleClips(
         matchesPlace(i, place) &&
         (game === null || i.game === game) &&
         (media === "all" || mediaKindOf(i) === media) &&
+        matchesLabels(i, labels, knownLabels) &&
         matchesSearch([titleOf(i), i.game], search),
     )
     .sort((a, b) => dir * (a.at - b.at) || a.key.localeCompare(b.key));

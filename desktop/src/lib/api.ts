@@ -2,7 +2,7 @@
 // `{ code, message }`; the UI branches on `code` but only ever shows `message`.
 
 import { t } from "./i18n.svelte";
-import type { Looks, MyAchievements } from "@klipt/shared";
+import type { Label, Looks, MyAchievements } from "@klipt/shared";
 import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -27,6 +27,9 @@ export interface PendingUpload {
   status: "running" | "queued" | "needsLogin" | "waiting";
 }
 export type Sort = "newestFirst" | "oldestFirst";
+
+/** One of your labels for sorting clips ("used", "needs edit"). */
+export type { Label, LabelColor } from "@klipt/shared";
 
 /** A part removed in the editor, in ms into the video file. */
 export interface CutRange {
@@ -109,6 +112,8 @@ export interface ClipView {
   isRecording: boolean;
   /** Starred; the automatic cleanup never deletes it. */
   favorite: boolean;
+  /** Your labels on it (label ids), in the labels' order. */
+  labels: string[];
   /** Voice chat (Discord…) has its own track. */
   hasVoice: boolean;
   voiceVolume: number;
@@ -585,6 +590,8 @@ export interface FeedClip {
   kind?: "clip" | "screenshot";
   /** You starred it (on the server, so it follows you everywhere). Missing from older servers. */
   favorite?: boolean;
+  /** Your labels on it (label ids): only on your own clips, missing from older servers. */
+  labels?: string[];
   /** An admin hid it after a report: only its owner and admins see it. */
   hidden?: boolean;
   /** The server is still compressing it (it plays meanwhile): waiting its turn, or being
@@ -794,6 +801,14 @@ export const api = {
   renameClip: (id: string, title: string) => invoke<void>("rename_clip", { id, title }),
   setClipGame: (id: string, name: string | null) => invoke<void>("set_clip_game", { id, name }),
   setClipFavorite: (id: string, favorite: boolean) => invoke<void>("set_clip_favorite", { id, favorite }),
+  /** Puts exactly these labels on a clip on this PC (it syncs them to its upload itself). */
+  setClipLabels: (id: string, labels: string[]) => invoke<void>("set_clip_labels", { id, labels }),
+  /** Puts exactly these labels on an upload with no copy on this PC. */
+  setUploadLabels: (id: string, labels: string[]) => invoke<void>("set_upload_labels", { id, labels }),
+  listLabels: () => invoke<Label[]>("list_labels"),
+  /** Makes a label (empty id) or renames/recolours one; returns it as saved. */
+  saveLabel: (label: Label) => invoke<Label>("save_label", { label }),
+  deleteLabel: (id: string) => invoke<void>("delete_label", { id }),
   deleteClip: (id: string, deleteFile: boolean) => invoke<void>("delete_clip", { id, deleteFile }),
   showInFolder: (id: string) => invoke<void>("show_in_folder", { id }),
   /** Plays the clip's picture with no sound (the card's hover preview). */

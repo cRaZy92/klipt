@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ClipView, MyUpload } from "./api";
-import { gameChips, gameCounts, isUploaded, matchesSearch, mergeClips, visibleClips, whereOf } from "./myClips";
+import { bulkLabelState, gameChips, gameCounts, isUploaded, labelCounts, labelsOf, matchesSearch, mergeClips, NO_LABELS, visibleClips, whereOf } from "./myClips";
 
 function local(id: string, at: number, extra: Partial<ClipView> = {}): ClipView {
   return {
     id, path: `/clips/${id}.mp4`, createdAt: at, durationMs: 1000, width: 1920, height: 1080, hasMic: false,
     gameName: "Deadlock", steamAppId: 1, exe: null, title: id, trimStartMs: null, trimEndMs: null, removedRanges: [],
     gameVolume: 1, micVolume: 1, serverClipId: null, shareUrl: null, visibility: null, uploadId: null,
-    uploadOffset: null, favorite: false, thumbnailMs: null, hasVoice: false, voiceVolume: 1, masterVolume: 1, kind: "clip", isRecording: false, fileMissing: false, thumbPath: null, ...extra,
+    uploadOffset: null, favorite: false, thumbnailMs: null, hasVoice: false, voiceVolume: 1, masterVolume: 1, kind: "clip", isRecording: false, fileMissing: false, thumbPath: null, labels: [], ...extra,
   };
 }
 
@@ -151,5 +151,56 @@ describe("gameChips", () => {
       { name: "Deadlock", steamAppId: 1, count: 1 },
       { name: "WARDOGS", steamAppId: 1, count: 0 },
     ]);
+  });
+});
+
+describe("labels", () => {
+  const items = mergeClips(
+    [
+      local("used", 4, { labels: ["U"] }),
+      local("both", 3, { labels: ["U", "E"] }),
+      local("plain", 2),
+      local("up", 1, { serverClipId: "S1", shareUrl: "https://k/c/S1", labels: ["E"] }),
+    ],
+    [upload("S1", 1, { labels: ["U"] }), upload("S2", 0, { labels: ["E"] }), upload("S3", 0)],
+  );
+  const keys = (f = NO_LABELS) => visibleClips(items, "all", null, "newestFirst", "", "all", f).map((i) => i.key);
+
+  it("reads a local clip's own labels, and an online clip's from the server", () => {
+    // The local copy is kept in step with the server by the core; it wins.
+    expect(labelsOf(items.find((i) => i.key === "l:up")!)).toEqual(["E"]);
+    expect(labelsOf(items.find((i) => i.key === "s:S2")!)).toEqual(["E"]);
+    expect(labelsOf(items.find((i) => i.key === "s:S3")!)).toEqual([]);
+  });
+
+  it("shows clips with every picked label", () => {
+    expect(keys()).toEqual(["l:used", "l:both", "l:plain", "l:up", "s:S2", "s:S3"]);
+    expect(keys({ only: ["U"], hide: [], none: false })).toEqual(["l:used", "l:both"]);
+    expect(keys({ only: ["U", "E"], hide: [], none: false })).toEqual(["l:both"]);
+  });
+
+  it("hides clips with a hidden label", () => {
+    expect(keys({ only: [], hide: ["U"], none: false })).toEqual(["l:plain", "l:up", "s:S2", "s:S3"]);
+    expect(keys({ only: ["E"], hide: ["U"], none: false })).toEqual(["l:up", "s:S2"]);
+  });
+
+  it("No label shows unlabelled clips only, and ignores unknown label ids", () => {
+    expect(keys({ only: [], hide: [], none: true })).toEqual(["l:plain", "s:S3"]);
+    expect(keys({ only: [], hide: ["U"], none: true })).toEqual(["l:plain", "s:S3"]);
+    const stale = mergeClips([local("old", 1, { labels: ["GONE"] })], []);
+    expect(visibleClips(stale, "all", null, "newestFirst", "", "all", { only: [], hide: [], none: true }, ["U"]).length).toBe(1);
+  });
+
+  it("counts clips per label and unlabelled ones", () => {
+    const { perLabel, none } = labelCounts(items, ["U", "E"]);
+    expect(Object.fromEntries(perLabel)).toEqual({ U: 2, E: 3 });
+    expect(none).toBe(2);
+  });
+
+  it("says whether all, some or none of a selection have a label", () => {
+    const pick = (...k: string[]) => items.filter((i) => k.includes(i.key));
+    expect(bulkLabelState(pick("l:used", "l:both"), "U")).toBe("all");
+    expect(bulkLabelState(pick("l:used", "l:plain"), "U")).toBe("some");
+    expect(bulkLabelState(pick("l:plain"), "U")).toBe("none");
   });
 });

@@ -45,6 +45,16 @@
   --warning: #ffb547;
   --warning-soft: rgba(255, 181, 71, 0.14);
 
+  /* Your labels' colours (bright enough on every theme's dark surfaces). */
+  --label-red: #ff6b6b;
+  --label-orange: #ff9f43;
+  --label-yellow: #f5c945;
+  --label-green: #3ccf8e;
+  --label-teal: #2cc8c8;
+  --label-blue: #4d9fff;
+  --label-purple: #b48bff;
+  --label-pink: #ff6bb5;
+
   --radius-lg: 18px;
   --radius: 14px;
   --radius-sm: 9px;

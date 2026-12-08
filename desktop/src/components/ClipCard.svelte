@@ -10,6 +10,7 @@
   import { menu } from "../lib/a11y";
   import { releaseVideo } from "../lib/releaseVideo";
   import Icon from "./Icon.svelte";
+  import LabelPills from "./LabelPills.svelte";
   import ProcessingPill from "./ProcessingPill.svelte";
   import "./clip-card.css";
 
@@ -27,6 +28,7 @@
     onvisibility,
     onfavorite,
     onalbum,
+    onlabels,
     onview,
     onplay,
     processing = null,
@@ -55,6 +57,8 @@
     onfavorite?: () => void;
     /** Uploaded: "Add to album". */
     onalbum?: () => void;
+    /** "Labels…". */
+    onlabels?: () => void;
     /** Changes when the thumbnail file is rewritten, so the cached picture isn't shown. */
     thumbVersion?: number;
     /** Shows a screenshot full size (screenshots have no editor). */
@@ -326,6 +330,7 @@
       <span aria-hidden="true">·</span>
       <span class="when">{relativeDate(clip.createdAt, now)}</span>
     </p>
+    <LabelPills ids={clip.labels} />
   </div>
 
   <div class="actions">
@@ -370,6 +375,9 @@
           <div class="menu" role="menu" use:menu={{ close: () => (menuOpen = false) }}>
             <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> {t("card.rename")}</button>
             <button role="menuitem" onclick={() => pick(onsetgame)}><Icon name="tag" size={16} /> {t("library.setGame")}</button>
+            {#if onlabels}
+              <button role="menuitem" onclick={() => pick(onlabels)}><Icon name="label" size={16} /> {t("labels.menu")}</button>
+            {/if}
             <button role="menuitem" onclick={() => pick(onshowfolder)}>
               <Icon name="folder" size={16} /> {t("common.showInFolder")}
             </button>

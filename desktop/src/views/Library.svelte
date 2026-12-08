@@ -14,7 +14,8 @@
   import { combinable, MAX_COMBINE } from "../lib/combine";
   import { keepShown, selectClick } from "../lib/selection";
   import { isBusy, uploadInTurn, uploads as uploadJobs } from "../lib/uploads.svelte";
-  import { WHERE, gameChips, gameCounts, matchesPlace, mergeClips, visibleClips, type MediaKind, type Place } from "../lib/myClips";
+  import { WHERE, bulkLabelState, gameChips, gameCounts, labelCounts, labelsOf, matchesPlace, mergeClips, NO_LABELS, visibleClips, type LabelFilter, type MediaKind, type Place } from "../lib/myClips";
+  import { labels, loadLabels } from "../lib/labels.svelte";
   import { stickyTop } from "../lib/stickyTop";
   import { nearEnd, REVEAL_PAGE, takeGroups } from "../lib/reveal";
   import { toast } from "../lib/toasts.svelte";
@@ -25,6 +26,8 @@
   import AlbumPicker from "../components/AlbumPicker.svelte";
   import DeleteClipDialog from "../components/DeleteClipDialog.svelte";
   import GameFilter from "../components/GameFilter.svelte";
+  import LabelFilterRow from "../components/LabelFilter.svelte";
+  import LabelPicker from "../components/LabelPicker.svelte";
   import ImageViewer from "../components/ImageViewer.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
@@ -83,6 +86,10 @@
   let combining = $state<ClipView[] | null>(null);
   /** "Add to album": the server clips going in, and how many picked ones aren't uploaded. */
   let albuming = $state<{ ids: string[]; skipped: number } | null>(null);
+  /** The Labels row's filter. */
+  let labelFilter = $state<LabelFilter>(NO_LABELS);
+  /** The clips (keys) the label picker is open for. */
+  let labeling = $state<string[] | null>(null);
   /** Cards picked for a bulk action, by `MyClip.key`; `anchor` is the last one clicked (for Shift). */
   let selected = $state<Set<string>>(new Set());
   let anchor: string | null = null;
@@ -107,12 +114,28 @@
   /** A local clip's uploaded copy, by server id: its card plays that copy and shows its compression. */
   const uploadById = $derived(new Map((uploads ?? []).map((u) => [u.id, u])));
   /** The game chips: their counts follow every other filter (myClips.ts). */
-  const games = $derived(gameChips(items, place, game, search, media));
+  /** Ids of your labels: a clip's other ids (a label deleted meanwhile) don't count. */
+  const knownLabels = $derived(labels.list.map((l) => l.id));
+  const games = $derived(gameChips(items, place, game, search, media, labelFilter, knownLabels));
   /** The "All games" chip's count: what would show with no game picked, every other filter applied. */
-  const allGamesCount = $derived(visibleClips(items, place, null, sort, search, media).length);
+  const allGamesCount = $derived(visibleClips(items, place, null, sort, search, media, labelFilter, knownLabels).length);
   /** Every game with a clip in this place: the "Set game" suggestions, and whether the game filter still has anything. */
   const placeGames = $derived(gameCounts(items.filter((i) => matchesPlace(i, place))));
-  const visible = $derived(visibleClips(items, place, game, sort, search, media));
+  const visible = $derived(visibleClips(items, place, game, sort, search, media, labelFilter, knownLabels));
+  /** The Labels row's counts follow every other filter. */
+  const labelTally = $derived(labelCounts(visibleClips(items, place, game, sort, search, media), knownLabels));
+  const labelFiltered = $derived(labelFilter.only.length > 0 || labelFilter.hide.length > 0 || labelFilter.none);
+  $effect(() => {
+    // A deleted label leaves the filter too (else it would hide everything, unseen).
+    const known = knownLabels;
+    const f = untrack(() => labelFilter);
+    if (f.only.some((id) => !known.includes(id)) || f.hide.some((id) => !known.includes(id))) {
+      labelFilter = { ...f, only: f.only.filter((id) => known.includes(id)), hide: f.hide.filter((id) => known.includes(id)) };
+    }
+  });
+  $effect(() => {
+    void loadLabels();
+  });
   const groups = $derived(groupByDay(visible, (i) => i.at, now));
   /** The cards in the order they're shown, for Shift+click runs and "Select all". */
   const order = $derived(groups.flatMap((g) => g.items.map((i) => i.key)));
@@ -121,7 +144,7 @@
   const shownGroups = $derived(takeGroups(groups, revealed));
   $effect(() => {
     // Another filter or sort: start again from the top's first page.
-    void [place, game, sort, search, media];
+    void [place, game, sort, search, media, labelFilter];
     revealed = REVEAL_PAGE;
   });
   const picked = $derived.by(() => {
@@ -169,10 +192,11 @@
     game = null;
     search = "";
     media = "all";
+    labelFilter = NO_LABELS;
   }
 
   const dialogOpen = $derived(
-    !!(uploading || playing || viewing || renaming || tagging || removing || deletingOnline || bulkUpload || combining || albuming),
+    !!(uploading || playing || viewing || renaming || tagging || removing || deletingOnline || bulkUpload || combining || albuming || labeling),
   );
 
   let searchInput = $state<HTMLInputElement>();
@@ -236,6 +260,8 @@
       if (mine !== uploadsRequest) return;
       uploads = list;
       uploadsError = null;
+      // Listing the uploads synced the labels too.
+      if (list) void loadLabels();
       // Linked local clips may have changed: unlinked (deleted elsewhere) or edited elsewhere.
       // Also picks up edits made on the website, copied into linked local clips by myUploads.
       if (list && local.some((c) => c.serverClipId)) void loadLocal();
@@ -396,6 +422,37 @@
   async function toggleOnlineFavorite(upload: MyUpload, favorite = !upload.favorite) {
     markUpload(upload.id, favorite);
     if (!(await act(() => api.setServerFavorite(upload.id, favorite)))) markUpload(upload.id, !favorite);
+  }
+
+  /** The clips the label picker is for, as they are now. */
+  const labelingItems = $derived(labeling ? items.filter((i) => labeling!.includes(i.key)) : []);
+
+  /** Puts label `id` on every clip in the picker, or takes it off (shown at once; reloaded if refused). */
+  async function setLabel(id: string, on: boolean) {
+    const order = labels.list.map((l) => l.id);
+    const next = (now: string[]) => order.filter((l) => (l === id ? on : now.includes(l)));
+    const work: Promise<boolean>[] = [];
+    for (const item of labelingItems) {
+      const now = labelsOf(item);
+      if (now.includes(id) === on) continue;
+      const wanted = next(now);
+      if (item.kind === "local") {
+        const clipId = item.clip.id;
+        local = local.map((c) => (c.id === clipId ? { ...c, labels: wanted } : c));
+        work.push(act(() => api.setClipLabels(clipId, wanted)));
+      } else {
+        const uploadId = item.upload.id;
+        if (uploads) uploads = uploads.map((u) => (u.id === uploadId ? { ...u, labels: wanted } : u));
+        work.push(act(() => api.setUploadLabels(uploadId, wanted)));
+      }
+    }
+    if ((await Promise.all(work)).some((ok) => !ok)) load();
+  }
+
+  /** A label was deleted: it's off every clip (the core did it for clips on this PC and the server will for uploads). */
+  function labelDeleted(id: string) {
+    local = local.map((c) => (c.labels.includes(id) ? { ...c, labels: c.labels.filter((l) => l !== id) } : c));
+    if (uploads) uploads = uploads.map((u) => (u.labels?.includes(id) ? { ...u, labels: u.labels.filter((l) => l !== id) } : u));
   }
 
   /** Stars every selected clip, or unstars them when they all are starred already. */
@@ -657,6 +714,9 @@
     {#if games.length > 0}
       <GameFilter {games} allCount={allGamesCount} selected={game} onselect={(g) => (game = g)} />
     {/if}
+    {#if labels.list.length > 0}
+      <LabelFilterRow filter={labelFilter} counts={labelTally.perLabel} none={labelTally.none} onchange={(f) => (labelFilter = f)} />
+    {/if}
   </div>
 
   <ImportPanel />
@@ -667,7 +727,7 @@
       <p>{loadError}</p>
       <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.tryAgain")}</button>
     </div>
-  {:else if loaded && visible.length === 0 && (game || place !== "all" || search.trim() || media !== "all")}
+  {:else if loaded && visible.length === 0 && (game || place !== "all" || search.trim() || media !== "all" || labelFiltered)}
     <div class="empty">
       <div class="empty-icon"><Icon name={place === "favorites" && !search.trim() ? "star" : "film"} size={28} /></div>
       {#if search.trim()}
@@ -751,6 +811,7 @@
                   oncopy={() => copyLink(clip)}
                   onvisibility={clip.serverClipId ? (v) => setLocalVisibility(clip, v) : undefined}
                   onalbum={clip.serverClipId ? () => (albuming = { ids: [clip.serverClipId!], skipped: 0 }) : undefined}
+                  onlabels={() => (labeling = [item.key])}
                 />
               {:else}
                 {@const upload = item.upload}
@@ -768,6 +829,7 @@
                   ondelete={() => (deletingOnline = upload)}
                   onfavorite={upload.favorite === undefined ? undefined : () => toggleOnlineFavorite(upload)}
                   onalbum={() => (albuming = { ids: [upload.id], skipped: 0 })}
+                  onlabels={upload.labels === undefined ? undefined : () => (labeling = [item.key])}
                   onthumbnail={upload.kind === "screenshot" ? undefined : () => changeThumbnail(upload)}
                   selected={selected.has(item.key)}
                   selecting={selected.size > 0}
@@ -793,6 +855,9 @@
         </button>
       {/if}
       <span class="bulk-sep" aria-hidden="true"></span>
+      <button class="btn btn-sm btn-ghost" onclick={() => (labeling = [...selected])}>
+        <Icon name="label" size={15} /> {t("labels.bulk")}
+      </button>
       <button class="btn btn-sm btn-ghost" onclick={starSelected}>
         <Icon name={allStarred ? "star" : "starFilled"} size={15} />
         {allStarred ? t("library.bulk.unstar") : t("library.bulk.star")}
@@ -878,6 +943,15 @@
       <button class="btn btn-primary" onclick={startBulkUpload}><Icon name="upload" size={16} /> {t("common.upload")}</button>
     {/snippet}
   </Modal>
+{/if}
+
+{#if labeling}
+  <LabelPicker
+    stateOf={(id) => bulkLabelState(labelingItems, id)}
+    ontoggle={setLabel}
+    ondeleted={labelDeleted}
+    onclose={() => (labeling = null)}
+  />
 {/if}
 
 {#if albuming}

@@ -63,6 +63,8 @@
   import { isBusy, uploads } from "../lib/uploads.svelte";
   import DeleteClipDialog from "../components/DeleteClipDialog.svelte";
   import Icon from "../components/Icon.svelte";
+  import LabelPicker from "../components/LabelPicker.svelte";
+  import { labelColor, labels, loadLabels } from "../lib/labels.svelte";
   import Modal from "../components/Modal.svelte";
   import TrackLanes from "../components/TrackLanes.svelte";
   import TrimBar from "../components/TrimBar.svelte";
@@ -345,6 +347,27 @@
       () => {},
     );
   });
+
+  /** The label picker is open. */
+  let labeling = $state(false);
+  const clipLabels = $derived(data ? labels.list.filter((l) => data!.clip.labels.includes(l.id)) : []);
+  $effect(() => {
+    void loadLabels();
+  });
+
+  /** Puts a label on the clip or takes it off (synced to its upload by the core). */
+  async function setLabel(id: string, on: boolean) {
+    if (!data) return;
+    const before = data.clip.labels;
+    const wanted = labels.list.map((l) => l.id).filter((l) => (l === id ? on : before.includes(l)));
+    data.clip = { ...data.clip, labels: wanted };
+    try {
+      await api.setClipLabels(clip.id, wanted);
+    } catch (e) {
+      if (data) data.clip = { ...data.clip, labels: before };
+      toast(errorMessage(e), "error");
+    }
+  }
 
   /** Stars the clip: kept by the cleanup and, once uploaded, in your Favorites online too. */
   async function toggleFavorite() {
@@ -1662,6 +1685,13 @@
         >
           <Icon name={data.clip.favorite ? "starFilled" : "star"} size={18} />
         </button>
+        <button class="labels" onclick={() => (labeling = true)} title={t("labels.title")} aria-label={t("labels.title")}>
+          {#each clipLabels as label (label.id)}
+            <span class="pill" style:--c={labelColor(label.color)}>{label.name}</span>
+          {:else}
+            <Icon name="label" size={17} />
+          {/each}
+        </button>
       {/if}
       <button class="game" class:unknown={!gameName} onclick={setGame} title={t("library.setGame")}>
         {#if gameName}<GameIcon name={gameName} {steamAppId} size="1.1rem"><span class="game-dot" style:--hue={hueOf(gameName)}></span></GameIcon>{/if}
@@ -2206,6 +2236,15 @@
   </Modal>
 {/if}
 
+{#if labeling && data}
+  <LabelPicker
+    stateOf={(id) => (data?.clip.labels.includes(id) ? "all" : "none")}
+    ontoggle={setLabel}
+    ondeleted={(id) => data && (data.clip = { ...data.clip, labels: data.clip.labels.filter((l) => l !== id) })}
+    onclose={() => (labeling = false)}
+  />
+{/if}
+
 {#if gifDialog}
   {@const dialog = gifDialog}
   <Modal title={dialog.made ? t("editor.gifReady") : t("editor.gifDialogTitle")} onclose={() => { if (dialog.progress === null) gifDialog = null; }}>
@@ -2496,6 +2535,38 @@
 
   .star.on {
     color: #ffc53d;
+  }
+
+  .labels {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    gap: 0.25rem;
+    max-width: 18rem;
+    margin-left: -0.55rem;
+    padding: 0.2rem;
+    overflow: hidden;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .labels:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .pill {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+    color: color-mix(in srgb, var(--c) 70%, var(--text));
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .menu {

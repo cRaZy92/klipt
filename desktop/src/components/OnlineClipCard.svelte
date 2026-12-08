@@ -6,6 +6,7 @@
   import { menu } from "../lib/a11y";
   import { formatDuration, hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
   import Icon from "./Icon.svelte";
+  import LabelPills from "./LabelPills.svelte";
   import { WHERE } from "../lib/myClips";
   import ProcessingPill from "./ProcessingPill.svelte";
   import "./clip-card.css";
@@ -25,6 +26,7 @@
     ondelete,
     onfavorite,
     onalbum,
+    onlabels,
     onthumbnail,
     selected = false,
     selecting = false,
@@ -47,6 +49,8 @@
     onfavorite?: () => void;
     /** "Add to album". */
     onalbum?: () => void;
+    /** "Labels…"; missing for servers without labels. */
+    onlabels?: () => void;
     /** "Change thumbnail…" (video clips only). */
     onthumbnail?: () => void;
     /** Picked for a bulk action. */
@@ -177,6 +181,7 @@
         <span class="when">{viewsLabel(upload.views)}</span>
       {/if}
     </p>
+    <LabelPills ids={upload.labels ?? []} />
   </div>
 
   <div class="actions">
@@ -210,6 +215,9 @@
         <div class="menu" role="menu" use:menu={{ close: () => (menuOpen = false) }}>
           <button role="menuitem" onclick={() => pick(onopenweb)}><Icon name="external" size={16} /> {t("profile.openOnWebsite")}</button>
           <button role="menuitem" onclick={() => pick(onrename)}><Icon name="rename" size={16} /> {t("card.rename")}</button>
+          {#if onlabels}
+            <button role="menuitem" onclick={() => pick(onlabels)}><Icon name="label" size={16} /> {t("labels.menu")}</button>
+          {/if}
           {#if onalbum}
             <button role="menuitem" onclick={() => pick(onalbum)}><Icon name="album" size={16} /> {t("card.addToAlbum")}</button>
           {/if}

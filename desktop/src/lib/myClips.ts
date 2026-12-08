@@ -183,7 +183,7 @@ export function gameCounts(items: MyClip[]): GameCount[] {
 }
 
 /**
- * The game chips: clips per game among what the other filters (place, media, search) let
+ * The game chips: clips per game among what the other filters (place, media, search, labels) let
  * through, so a chip never promises clips it then doesn't show. The picked game keeps its chip
  * (at 0) so it can still be seen and unpicked while a search hides all of it.
  */
@@ -193,8 +193,10 @@ export function gameChips(
   game: string | null,
   search = "",
   media: MediaKind = "all",
+  labels: LabelFilter = NO_LABELS,
+  knownLabels?: string[],
 ): GameCount[] {
-  const chips = gameCounts(visibleClips(items, place, null, "newestFirst", search, media));
+  const chips = gameCounts(visibleClips(items, place, null, "newestFirst", search, media, labels, knownLabels));
   if (game !== null && !chips.some((c) => c.name === game)) {
     const steamAppId = items.find((i) => i.game === game)?.steamAppId ?? null;
     chips.push({ name: game, steamAppId, count: 0 });

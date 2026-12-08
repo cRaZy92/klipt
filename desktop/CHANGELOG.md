@@ -10,6 +10,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Each audio track in the editor can now go up to 200%, to make a quiet mic or game louder.
+  Its slider and its volume line both reach 200%. Dragging the line still snaps to 100%.
+
 ### Fixed
 
 - Subtitles now sit higher in the picture, so the player's timeline no longer covers them.

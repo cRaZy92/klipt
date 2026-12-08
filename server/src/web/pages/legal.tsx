@@ -67,7 +67,7 @@ export function PrivacyPage(props: { user: AuthUser | null; operator: Operator; 
               <td>Contract (Art. 6(1)(b))</td>
             </tr>
             <tr>
-              <td>Clips and screenshots you upload, with title, game, length, size, visibility and when they were recorded and uploaded</td>
+              <td>Clips, screenshots and GIFs you upload, with title, game, length, size, visibility and when they were recorded and uploaded</td>
               <td>To store, compress and show them to the people you choose</td>
               <td>Contract</td>
             </tr>

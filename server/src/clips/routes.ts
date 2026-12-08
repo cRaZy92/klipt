@@ -11,6 +11,7 @@ import { requireUser } from '../auth/plugin.js';
 import { isUploadComplete, removeTusData, removeUpload, tusFilePath } from '../uploads/tus.js';
 import { assertPlayable, makeThumbnail, MediaError, probeImage, probeVideo, remuxFaststart, toPng } from './media.js';
 import { newClipId } from './ids.js';
+import { GIF_FILE, sendGif } from '../gifs/routes.js';
 import { toUserRef } from '../users/ref.js';
 import { touch } from '../achievements/engine.js';
 import { embedFileName, MEDIA_FILE, mediaFileName, videoFileName } from './files.js';
@@ -374,6 +375,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
   };
   app.get('/media/:file', async (req, reply) => {
     const { file } = req.params as { file: string };
+    if (GIF_FILE.test(file)) return sendGif(app, reply, file);
     if (!MEDIA_FILE.test(file)) return reply.code(404).send({ error: 'not_found' });
     // A clip an admin hid: nobody gets its video or pictures (it's cached privately meanwhile).
     if (app.hiddenClips.has(file.slice(0, 12))) return reply.code(404).header('cache-control', 'no-store').send({ error: 'not_found' });

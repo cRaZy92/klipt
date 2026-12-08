@@ -187,6 +187,33 @@ export async function probeImage(path: string): Promise<ImageInfo | null> {
   return { width: video.width, height: video.height };
 }
 
+export interface GifInfo extends ImageInfo {
+  durationMs: number;
+}
+
+/** An animated (or still) GIF: its size and length, or null for anything else. */
+export async function probeGif(path: string): Promise<GifInfo | null> {
+  let out: string;
+  try {
+    out = await run(ffprobeBin(), ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path]);
+  } catch (err) {
+    if (err instanceof MediaError) return null;
+    throw err;
+  }
+  let parsed: { streams?: ProbeStream[]; format?: { format_name?: string; duration?: string } };
+  try {
+    parsed = JSON.parse(out);
+  } catch {
+    return null;
+  }
+  if (parsed.format?.format_name !== 'gif') return null;
+  const streams = parsed.streams ?? [];
+  const video = streams[0];
+  if (streams.length !== 1 || video?.codec_name !== 'gif' || !video.width || !video.height) return null;
+  const seconds = Number(parsed.format.duration ?? 0);
+  return { width: video.width, height: video.height, durationMs: Number.isFinite(seconds) ? Math.max(0, Math.round(seconds * 1000)) : 0 };
+}
+
 /** A profile picture: `input`'s picture cut to its centre square and scaled to 256×256, as a JPEG. */
 export async function makeAvatar(input: string, output: string): Promise<void> {
   await run(ffmpegBin(), [

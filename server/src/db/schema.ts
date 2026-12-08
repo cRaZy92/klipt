@@ -197,6 +197,26 @@ export const clips = pgTable(
   ],
 );
 
+/**
+ * A GIF made in the app's editor, for reusing as a reaction (Discord). Stored as `<id>.gif` in
+ * `<DATA_DIR>/gifs` and served at `/media/<id>.gif` to anyone with the link: Discord's
+ * favourites keep only that URL, so it never changes or expires while the GIF exists.
+ */
+export const gifs = pgTable(
+  'gifs',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index('gifs_user_idx').on(t.userId, t.createdAt.desc())],
+);
+
 /** Who has watched a clip: one row per logged-in viewer (never the owner), the first time they played it. */
 export const clipViews = pgTable(
   'clip_views',

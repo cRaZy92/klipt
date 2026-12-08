@@ -8,6 +8,7 @@ import { adminRoutes } from './admin/routes.js';
 import { feedbackRoutes } from './feedback/routes.js';
 import { mountTus } from './uploads/tus.js';
 import { clipRoutes } from './clips/routes.js';
+import { gifRoutes } from './gifs/routes.js';
 import { albumRoutes } from './albums/routes.js';
 import { userRoutes } from './users/routes.js';
 import { accountRoutes } from './users/account.js';
@@ -116,6 +117,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await safetyRoutes(app);
   await mountTus(app, { db: deps.db, config: deps.config, disk });
   await clipRoutes(app);
+  await gifRoutes(app);
   await userRoutes(app);
   await accountRoutes(app);
   await friendRoutes(app);

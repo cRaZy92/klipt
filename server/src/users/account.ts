@@ -13,6 +13,7 @@ import {
   clipTags,
   clipViews,
   feedback,
+  gifs,
   friendships,
   invites,
   moderationItems,
@@ -26,6 +27,7 @@ import {
 import { authRateLimit, requireUser, SESSION_COOKIE } from '../auth/plugin.js';
 import { verifyPassword } from '../auth/passwords.js';
 import { removeClip } from '../clips/routes.js';
+import { removeGif, toGif } from '../gifs/routes.js';
 import { mediaFileName } from '../clips/files.js';
 import { removeTusFiles } from '../uploads/tus.js';
 import { avatarUrl } from './ref.js';
@@ -34,7 +36,7 @@ import { listNotices } from './notices.js';
 const deleteBody = z.object({ password: z.string().min(1).max(1024) });
 
 /**
- * Deletes a user and everything that is theirs: clips (with their files), picture, unfinished
+ * Deletes a user and everything that is theirs: clips and GIFs (with their files), picture, unfinished
  * uploads, and through the database's cascades sessions, friendships, albums, favorites, views,
  * tags, achievements, feedback, notices and referral links. Reports they sent stay, without them.
  */
@@ -43,6 +45,7 @@ export async function deleteAccount(app: FastifyInstance, userId: string): Promi
   const own = await db.select().from(clips).where(eq(clips.userId, userId));
   // One at a time: each stops its compression and removes its files.
   for (const clip of own) await removeClip(app, clip);
+  for (const gif of await db.select({ id: gifs.id }).from(gifs).where(eq(gifs.userId, userId))) await removeGif(app, gif);
   const pending = await db.select({ id: uploads.id }).from(uploads).where(eq(uploads.userId, userId));
   await db.delete(users).where(eq(users.id, userId));
   await Promise.all([
@@ -92,6 +95,7 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     reports,
     links,
     notices,
+    myGifs,
   ] = await Promise.all([
     db.select().from(sessions).where(eq(sessions.userId, userId)),
     db.select().from(friendships).where(or(eq(friendships.userA, userId), eq(friendships.userB, userId))),
@@ -106,6 +110,7 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     db.select().from(moderationItems).where(and(eq(moderationItems.kind, 'report'), eq(moderationItems.reporterId, userId))),
     db.select().from(invites).where(eq(invites.createdBy, userId)),
     db.select().from(userNotices).where(eq(userNotices.userId, userId)),
+    db.select().from(gifs).where(eq(gifs.userId, userId)),
   ]);
   const albumIds = myAlbums.map((a) => a.id);
   const inAlbums = albumIds.length ? await db.select().from(albumClips).where(inArray(albumClips.albumId, albumIds)) : [];
@@ -169,6 +174,10 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
       fileUrl: `${baseUrl}/media/${mediaFileName(c)}`,
       thumbnailUrl: c.kind === 'clip' ? `${baseUrl}/media/${c.id}.jpg` : null,
     })),
+    gifs: myGifs.map((g) => {
+      const { id, title, url, width, height, durationMs, sizeBytes, createdAt } = toGif(g, baseUrl);
+      return { id, title, fileUrl: url, width, height, durationMs, sizeBytes, madeAt: createdAt };
+    }),
     clipsYouWatched: views.map((v) => ({ clipId: v.clipId, watchedAt: iso(v.viewedAt) })),
     clipsYouAreTaggedIn: tags.map((t) => t.clipId),
     favorites: favorites.map((f) => ({ clipId: f.clipId, starredAt: iso(f.createdAt) })),

@@ -548,9 +548,12 @@
     });
   });
 
-  // Share page: when the clip ends, the uploader's next one is offered over the video. "Play next"
-  // starts it playing on its page; Replay plays this one again.
+  // Share page: when the clip ends, the uploader's next one is offered over the video: the first
+  // the server listed that this tab hasn't watched yet, so two clips of a game don't just take
+  // turns. "Play next" starts it playing on its page; Replay plays this one again. When all are
+  // watched, a logged-out visitor is invited to make their own clips instead.
   var UP_NEXT_KEY = 'klipt.upNextAutoplay';
+  var WATCHED_KEY = 'klipt.watched';
   document.querySelectorAll('.share-player').forEach(function (player) {
     var video = player.querySelector('video');
     var overlay = player.querySelector('.up-next');
@@ -563,6 +566,28 @@
       if (started && started.catch) started.catch(function () {});
     }
     if (!overlay) return;
+    var watched = [];
+    try { watched = JSON.parse((session && session.getItem(WATCHED_KEY)) || '[]'); } catch (e) { watched = []; }
+    if (!Array.isArray(watched)) watched = [];
+    var current = overlay.dataset.current;
+    if (watched.indexOf(current) < 0) {
+      watched.push(current);
+      try { if (session) session.setItem(WATCHED_KEY, JSON.stringify(watched.slice(-200))); } catch (e) { /* just forgets */ }
+    }
+    var pick = overlay.querySelector('.up-next-pick');
+    var end = overlay.querySelector('.up-next-end');
+    var playNext = overlay.querySelector('a[data-action="play-next"]');
+    var cards = Array.prototype.slice.call(overlay.querySelectorAll('.next-card'));
+    var next = cards.filter(function (card) { return watched.indexOf(card.dataset.clipId) < 0; })[0];
+    if (next) {
+      next.hidden = false;
+      playNext.href = next.getAttribute('href');
+      pick.hidden = false;
+    } else if (end) {
+      end.hidden = false;
+    } else {
+      return;
+    }
     video.addEventListener('ended', function () {
       if (document.fullscreenElement === video && document.exitFullscreen) document.exitFullscreen().catch(function () {});
       overlay.hidden = false;
@@ -574,11 +599,13 @@
         try { if (session) session.setItem(UP_NEXT_KEY, '1'); } catch (e) { /* just no autoplay */ }
       });
     });
-    overlay.querySelector('[data-action="replay"]').addEventListener('click', function () {
-      overlay.hidden = true;
-      video.currentTime = 0;
-      var playing = video.play();
-      if (playing && playing.catch) playing.catch(function () {});
+    overlay.querySelectorAll('[data-action="replay"]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        overlay.hidden = true;
+        video.currentTime = 0;
+        var playing = video.play();
+        if (playing && playing.catch) playing.catch(function () {});
+      });
     });
   });
 

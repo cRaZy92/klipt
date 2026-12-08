@@ -18,7 +18,7 @@ import { FriendsPage } from './pages/friends.js';
 import { HomePage } from './pages/home.js';
 import { listReferrals, referrerOf, REF_COOKIE } from '../referrals/routes.js';
 import { ResetPage } from './pages/reset.js';
-import { displayNameOf, getClip, mayOpenHidden, pickUpNext, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type ClipSort, type Scope } from '../clips/repo.js';
+import { displayNameOf, getClip, mayOpenHidden, listUpNext, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type ClipSort, type Scope } from '../clips/repo.js';
 import { AdminPage, TranscodeSection } from './pages/admin.js';
 import { FeedPage } from './pages/feed.js';
 import { GetAppPage } from './pages/getApp.js';
@@ -212,8 +212,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
         : clip.kind === 'clip' && clip.sizeBytes <= FULL_VIDEO_EMBED_MAX_BYTES
           ? { url: clip.videoUrl, width: clip.width, height: clip.height }
           : null;
-    const next = clip.kind === 'clip' ? await pickUpNext(db, found.clip) : null;
-    const upNext = next ? toClip(next, config.baseUrl) : null;
+    const upNext = clip.kind === 'clip' ? (await listUpNext(db, found.clip)).map((c) => toClip(c, config.baseUrl)) : [];
     return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, upNext }) as string);
   });
 

@@ -1,7 +1,7 @@
 import type { Clip } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
-import { Avatar, Layout } from '../layout.js';
+import { Avatar, Layout, LogoMark } from '../layout.js';
 import { olderRecording, ReportDialog, skDate, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
 
@@ -135,30 +135,57 @@ function ShareWhen(props: { clip: Clip }): JSX.Element {
   return <span title={`Uploaded ${skDate(props.clip.createdAt)}`}>Recorded {skDate(recorded)}</span>;
 }
 
-/** Over the video once it ends: the uploader's next clip to watch, or this one again. */
-function UpNext(props: { clip: Clip }): JSX.Element {
-  const { clip } = props;
-  const href = `/c/${encodeURIComponent(clip.id)}`;
+/**
+ * Over the video once it ends: the uploader's next clip to watch (the first of `clips` this tab
+ * hasn't played, picked by app.js), or this one again. Once a logged-out visitor has watched them
+ * all, an invitation to make their own clips takes its place.
+ */
+function UpNext(props: { current: Clip; clips: Clip[]; loggedOut: boolean }): JSX.Element {
+  const { current, clips, loggedOut } = props;
+  const here = `/c/${encodeURIComponent(current.id)}`;
+  const replay = (
+    <button type="button" class="btn ghost" data-action="replay">
+      <Icon d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5" />
+      Replay
+    </button>
+  );
   return (
-    <div class="up-next" role="group" aria-label="Up next" hidden>
-      <span class="up-next-label">Up next</span>
-      <a class="next-card" href={href} data-action="play-next">
-        <img src={e(clip.thumbnailUrl)} alt="" loading="lazy" />
-        <span class="next-text">
-          <span class="next-title">{e(clip.title)}</span>
-          <span class="next-meta">{e(clip.owner.displayName)}{clip.gameName ? ` · ${e(clip.gameName)}` : ''}</span>
-        </span>
-      </a>
-      <div class="up-next-actions">
-        <a class="btn primary" href={href} data-action="play-next">
-          <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
-          Play next
-        </a>
-        <button type="button" class="btn ghost" data-action="replay">
-          <Icon d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5" />
-          Replay
-        </button>
+    <div class="up-next" data-current={e(current.id)} hidden>
+      <div class="up-next-pick" role="group" aria-label="Up next" hidden>
+        <span class="up-next-label">Up next</span>
+        {clips
+          .map((clip) => (
+            <a class="next-card" href={`/c/${encodeURIComponent(clip.id)}`} data-clip-id={e(clip.id)} hidden>
+              <img src={e(clip.thumbnailUrl)} alt="" loading="lazy" />
+              <span class="next-text">
+                <span class="next-title">{e(clip.title)}</span>
+                <span class="next-meta">{e(clip.owner.displayName)}{clip.gameName ? ` · ${e(clip.gameName)}` : ''}</span>
+              </span>
+            </a>
+          ))
+          .join('')}
+        <div class="up-next-actions">
+          <a class="btn primary" data-action="play-next">
+            <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
+            Play next
+          </a>
+          {replay}
+        </div>
       </div>
+      {loggedOut ? (
+        <div class="up-next-end" role="group" aria-label="Make your own clips" hidden>
+          <LogoMark size={40} />
+          <h2>Clip your own best moments</h2>
+          <p>Klipt records your games in the background. Save a clip with one key and share it with friends.</p>
+          <div class="up-next-actions">
+            <a class="btn primary" href={e(`/signup?next=${encodeURIComponent(here)}`)}>Create an account</a>
+            <a class="btn" href="/get-app">Get the app</a>
+          </div>
+          {replay}
+        </div>
+      ) : (
+        ''
+      )}
     </div>
   );
 }
@@ -171,8 +198,8 @@ export function SharePage(props: {
   canDelete: boolean;
   /** Friends who watched it; only given to the owner. */
   viewers?: string[];
-  /** Offered when the video ends: another Public clip of the same uploader. */
-  upNext?: Clip | null;
+  /** Offered when the video ends: other Public clips of the same uploader (see listUpNext). */
+  upNext?: Clip[];
 }): JSX.Element {
   const { clip } = props;
   const isOwner = !!props.user && props.user.username === clip.owner.username;
@@ -192,7 +219,7 @@ export function SharePage(props: {
               src={e(clip.videoUrl)}
               data-view-url={`/api/clips/${e(clip.id)}/view`}
             ></video>
-            {props.upNext ? <UpNext clip={props.upNext} /> : ''}
+            {(props.upNext?.length ?? 0) > 0 || !props.user ? <UpNext current={clip} clips={props.upNext ?? []} loggedOut={!props.user} /> : ''}
           </div>
         )}
         <aside class="share-info" data-clip-id={e(clip.id)}>

@@ -342,13 +342,17 @@ export async function getClip(db: Db, id: string, viewerId?: string | null): Pro
   return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], favorite: !!row.favorite } : null;
 }
 
+/** How many clips a share page offers to play next, at most. */
+export const UP_NEXT_LIMIT = 20;
+
 /**
- * The clip a share page offers when its video ends: another Public video of the same uploader,
- * one of the same game if there is one, else any; picked at random. Only Public ones, so the page
- * never reveals a Friends or link-only clip to whoever opened the link.
+ * What a share page offers when its video ends: other Public videos of the same uploader, those
+ * of the same game first, each group in random order. The page plays the first one this browser
+ * tab hasn't watched yet. Only Public ones, so the page never reveals a Friends or link-only clip
+ * to whoever opened the link.
  */
-export async function pickUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' | 'gameName'>): Promise<ClipWithOwner | null> {
-  const [row] = await db
+export async function listUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' | 'gameName'>, limit = UP_NEXT_LIMIT): Promise<ClipWithOwner[]> {
+  const rows = await db
     .select({ clip: clips, owner: ownerExpr, views: viewsExpr })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
@@ -362,8 +366,8 @@ export async function pickUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' 
       ),
     )
     .orderBy(sql`(${clips.gameName} is not distinct from ${current.gameName}) desc`, sql`random()`)
-    .limit(1);
-  return row ? { ...row, views: Number(row.views), tagged: [], taggedNames: [], favorite: false } : null;
+    .limit(limit);
+  return rows.map((row) => ({ ...row, views: Number(row.views), tagged: [], taggedNames: [], favorite: false }));
 }
 
 /**

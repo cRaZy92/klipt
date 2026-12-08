@@ -160,27 +160,22 @@ describe('signing up from a share link', () => {
 });
 
 describe('up next on a share page', () => {
-  it("offers another Public video of the same uploader, preferring the same game", async () => {
+  const cardIds = (body: string) => [...body.matchAll(/class="next-card" href="[^"]*" data-clip-id="([^"]+)"/g)].map((m) => m[1]);
+
+  it('lists the Public videos of the same uploader, those of the same game first', async () => {
     const owner = await createUser(t.db, { username: 'olga' });
     await addClip(owner.id, 'nextclip0001', { gameName: 'WARDOGS', visibility: 'link' });
     await addClip(owner.id, 'nextclip0002', { gameName: 'Minecraft', visibility: 'public', title: 'Other game' });
     await addClip(owner.id, 'nextclip0003', { gameName: 'WARDOGS', visibility: 'public', title: 'Battery drain' });
+    await addClip(owner.id, 'nextclip0004', { gameName: 'WARDOGS', visibility: 'public' });
     for (let i = 0; i < 5; i++) {
-      const page = await get('/c/nextclip0001');
-      expect(page.body).toContain('class="up-next"');
-      expect(page.body).toContain('href="/c/nextclip0003"');
-      expect(page.body).toContain('Battery drain');
+      const ids = cardIds((await get('/c/nextclip0001')).body);
+      expect(ids.slice(0, 2).sort()).toEqual(['nextclip0003', 'nextclip0004']);
+      expect(ids[2]).toBe('nextclip0002');
     }
   });
 
-  it('falls back to any Public video when none share the game', async () => {
-    const owner = await createUser(t.db, { username: 'olga' });
-    await addClip(owner.id, 'nextclip0001', { gameName: 'WARDOGS' });
-    await addClip(owner.id, 'nextclip0002', { gameName: 'Minecraft', visibility: 'public' });
-    expect((await get('/c/nextclip0001')).body).toContain('href="/c/nextclip0002"');
-  });
-
-  it("never offers Friends, link-only, hidden, screenshots or someone else's clips", async () => {
+  it("never lists Friends, link-only, hidden, screenshots or someone else's clips", async () => {
     const owner = await createUser(t.db, { username: 'olga' });
     const other = await createUser(t.db, { username: 'pete' });
     await addClip(owner.id, 'nextclip0001', { visibility: 'public' });
@@ -191,6 +186,18 @@ describe('up next on a share page', () => {
     await addClip(other.id, 'nextclip0006', { visibility: 'public' });
     const page = await get('/c/nextclip0001');
     expect(page.statusCode).toBe(200);
-    expect(page.body).not.toContain('class="up-next"');
+    expect(cardIds(page.body)).toEqual([]);
+  });
+
+  it('invites a logged-out visitor to make their own clips once there is nothing left to watch', async () => {
+    const owner = await createUser(t.db, { username: 'olga' });
+    await addClip(owner.id, 'nextclip0001', { visibility: 'public' });
+    const loggedOut = (await get('/c/nextclip0001')).body;
+    expect(loggedOut).toContain('class="up-next-end"');
+    expect(loggedOut).toContain('href="/signup?next=%2Fc%2Fnextclip0001"');
+    expect(loggedOut).toContain('href="/get-app"');
+    const { cookie } = await sessionFor(t.db, owner.id);
+    const loggedIn = (await t.app.inject({ url: '/c/nextclip0001', headers: { cookie } })).body;
+    expect(loggedIn).not.toContain('class="up-next');
   });
 });

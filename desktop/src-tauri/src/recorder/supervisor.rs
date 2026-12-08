@@ -1232,6 +1232,7 @@ mod tests {
                 input_display: None,
                 subtitles: Vec::new(),
                 audio_ranges: Vec::new(),
+                labels: Vec::new(),
             },
             file_missing: false,
             thumb_path: None,

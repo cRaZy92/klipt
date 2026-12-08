@@ -56,6 +56,8 @@ pub async fn my_uploads(app: AppHandle) -> Result<Option<Vec<Value>>> {
         Err(AppError::Unauthorized) => return Ok(None),
         Err(e) => return Err(e),
     };
+    // Labels first: a clip's labels must exist on the server before the clip can carry them.
+    crate::labels::sync_with(&app, &client, &saved).await;
     push_pending_with(&app, &client, &saved).await;
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
@@ -190,6 +192,7 @@ fn server_fields(clip: &Value) -> ServerFields {
         }),
         favorite: clip.get("favorite").and_then(Value::as_bool),
         visibility: text("visibility"),
+        labels: clip.get("labels").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).map(String::from).collect()),
     }
 }
 
@@ -244,6 +247,10 @@ async fn push_pending_with(app: &AppHandle, client: &ApiClient, saved: &Auth) {
                 let body = serde_json::json!({ "recordedAt": at });
                 result = client.patch_json(&saved.token, &format!("/api/clips/{id}"), &body).await.map(drop);
             }
+        }
+        if result.is_ok() && has("labels") {
+            let body = crate::labels::clip_labels_body(&clip.labels);
+            result = client.put_json_empty(&saved.token, &format!("/api/clips/{id}/labels"), &body).await;
         }
         if result.is_ok() && has("favorite") {
             let path = format!("/api/clips/{id}/favorite");
@@ -537,6 +544,14 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_fields_read_labels_only_when_sent() {
+        let with = server_fields(&serde_json::json!({ "id": "x", "labels": ["a", "b"] }));
+        assert_eq!(with.labels, Some(vec!["a".to_string(), "b".to_string()]));
+        // Someone else's clip or an older server: no field, nothing to copy.
+        assert_eq!(server_fields(&serde_json::json!({ "id": "x" })).labels, None);
+    }
 
     #[test]
     fn server_ids_are_checked_before_they_reach_a_path() {

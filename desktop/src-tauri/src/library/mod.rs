@@ -117,7 +117,25 @@ pub struct Clip {
     pub audio_ranges: Vec<AudioRange>,
     /// The editor's input display; None until it's first turned on.
     pub input_display: Option<InputDisplay>,
+    /// Your labels on it (ids of `Label`s), in the labels' order.
+    pub labels: Vec<String>,
 }
+
+/// One of your labels for sorting clips ("used", "needs edit"). Synced through your account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Label {
+    /// A lower-case UUID made by the app.
+    pub id: String,
+    pub name: String,
+    /// One of `LABEL_COLORS`.
+    pub color: String,
+}
+
+/// The colours a label can have (the server's list too).
+pub const LABEL_COLORS: [&str; 8] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+/// Longest label name, in characters.
+pub const MAX_LABEL_NAME: usize = 32;
 
 /// The editor's input display (keys pressed in the clip, drawn onto the video).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

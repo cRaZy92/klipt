@@ -11,6 +11,8 @@ use super::{AudioRange, BlurRange, InputDisplay, LocalActivity, PendingUpload, C
 use super::{MAX_SUBTITLE_CHARS, MIN_AUDIO_RANGE_MS, MAX_ZOOM, MIN_BLUR_MS, MIN_SUBTITLE_MS, MIN_ZOOM, MIN_ZOOM_MS};
 use crate::errors::{AppError, Result};
 
+mod labels;
+
 /// Per-track volume range the editor offers (0–200 %).
 pub const MAX_VOLUME: f32 = 2.0;
 
@@ -125,15 +127,26 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- The editor's input display: JSON {\"on\", \"x\", \"y\", \"size\", \"offsetMs\"}, or NULL.
     ALTER TABLE clips ADD COLUMN input_display TEXT NULL;
+", "
+    -- Your labels; `sync` is what still has to reach the server: '', 'put' or 'delete'.
+    CREATE TABLE labels (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        color      TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        sync       TEXT NOT NULL DEFAULT ''
+    );
+    -- The labels on a clip: JSON list of label ids.
+    ALTER TABLE clips ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
 "];
 
 /// Queries that select more after these read them from index 34 on.
 /// Columns of `COLUMNS`: a query selecting more after them reads the first at this index.
-const COLUMN_COUNT: usize = 35;
+const COLUMN_COUNT: usize = 36;
 const COLUMNS: &str = "id, path, created_at, duration_ms, width, height, has_mic, game_name, steam_app_id, exe, \
                        title, trim_start_ms, trim_end_ms, game_volume, mic_volume, server_clip_id, share_url, \
                        visibility, upload_id, upload_offset, favorite, thumbnail_ms, has_voice, voice_volume, master_volume, kind, \
-                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges, input_display";
+                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges, input_display, labels";
 
 fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
     Ok(Clip {
@@ -173,6 +186,7 @@ fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
         audio_ranges: serde_json::from_str(&row.get::<_, String>(32)?).unwrap_or_default(),
         blur_ranges: serde_json::from_str(&row.get::<_, String>(33)?).unwrap_or_default(),
         input_display: row.get::<_, Option<String>>(34)?.and_then(|j| serde_json::from_str(&j).ok()),
+        labels: serde_json::from_str(&row.get::<_, String>(35)?).unwrap_or_default(),
     })
 }
 
@@ -188,6 +202,8 @@ pub struct ServerFields {
     pub game: Option<(Option<String>, Option<u32>)>,
     pub favorite: Option<bool>,
     pub visibility: Option<String>,
+    /// Your label ids on it (only your own clips have them; older servers don't say).
+    pub labels: Option<Vec<String>>,
 }
 
 pub struct Library {
@@ -527,7 +543,7 @@ impl Library {
         self.mark_sync_pending(id, "recorded")
     }
 
-    /// Remembers that `field` (title, game or favorite) of clip `id` changed and still has to
+    /// Remembers that `field` (title, game, favorite or labels) of clip `id` changed and still has to
     /// reach its server copy. Does nothing for a clip that isn't uploaded.
     pub fn mark_sync_pending(&self, id: &str, field: &str) -> Result<()> {
         let pending = self.sync_pending_of(id)?;
@@ -568,6 +584,7 @@ impl Library {
             "title" => now.title == sent.title,
             "game" => now.game_name == sent.game_name && now.steam_app_id == sent.steam_app_id,
             "favorite" => now.favorite == sent.favorite,
+            "labels" => now.labels == sent.labels,
             _ => true,
         };
         let left: Vec<String> = self
@@ -606,6 +623,12 @@ impl Library {
                 changed += self.conn.execute(
                     "UPDATE clips SET favorite = ?2 WHERE id = ?1 AND favorite != ?2",
                     params![id, favorite],
+                )?;
+            }
+            if let (Some(labels), true) = (&server.labels, free("labels")) {
+                changed += self.conn.execute(
+                    "UPDATE clips SET labels = ?2 WHERE id = ?1 AND labels != ?2",
+                    params![id, serde_json::to_string(labels)?],
                 )?;
             }
             if let Some(visibility) = &server.visibility {
@@ -1105,6 +1128,7 @@ mod tests {
             game: Some((Some("Deadlock".into()), Some(1_422_450))),
             favorite: Some(true),
             visibility: Some("friends".into()),
+            labels: None,
         };
         assert!(f.lib.apply_server("srv-1", &server).unwrap());
         let got = f.lib.get(&c.id).unwrap();

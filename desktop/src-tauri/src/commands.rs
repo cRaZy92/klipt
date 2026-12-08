@@ -682,6 +682,15 @@ pub async fn set_clip_favorite(app: AppHandle, id: String, favorite: bool) -> Re
     .await?
 }
 
+/// Puts exactly `labels` (label ids) on a clip; an uploaded clip sends them to its server copy.
+#[tauri::command]
+pub async fn set_clip_labels(app: AppHandle, id: String, labels: Vec<String>) -> Result<()> {
+    off_main(move || {
+        edit_synced(&app, &app.state::<AppState>(), &id, "labels", |library| library.set_labels(&id, &labels))
+    })
+    .await?
+}
+
 /// Tags a clip with a game (`None` or blank = Unknown). Tagging an Unknown clip also remembers
 /// its exe, so the next clip of that game is named automatically.
 #[tauri::command]
@@ -1336,6 +1345,12 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
         if clip.favorite {
             if let Err(e) = library.mark_sync_pending(id, "favorite") {
                 crate::elog!("klipt: can't queue the star of clip {id}: {e}");
+            }
+        }
+        // Nor the labels.
+        if !clip.labels.is_empty() {
+            if let Err(e) = library.mark_sync_pending(id, "labels") {
+                crate::elog!("klipt: can't queue the labels of clip {id}: {e}");
             }
         }
     }
@@ -2157,6 +2172,7 @@ mod tests {
             input_display: None,
             subtitles: Vec::new(),
             audio_ranges: Vec::new(),
+            labels: Vec::new(),
         }
     }
 

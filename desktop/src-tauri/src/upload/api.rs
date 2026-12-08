@@ -370,6 +370,16 @@ impl ApiClient {
         parse_json(resp).await
     }
 
+    /// An authenticated PUT of JSON for actions that answer 204 (a clip's labels).
+    pub async fn put_json_empty(&self, token: &str, path: &str, body: &serde_json::Value) -> Result<(), ApiError> {
+        let resp = self.http.put(self.url(path)).bearer_auth(token).json(body).send().await.map_err(network)?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(error_from(resp).await)
+        }
+    }
+
     /// An authenticated DELETE that answers with JSON.
     pub async fn delete_json(&self, token: &str, path: &str) -> Result<serde_json::Value, ApiError> {
         let resp = self.http.delete(self.url(path)).bearer_auth(token).send().await.map_err(network)?;

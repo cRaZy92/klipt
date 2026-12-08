@@ -24,6 +24,7 @@ pub mod import;
 pub mod import_date;
 pub mod inputs;
 pub mod jobs;
+pub mod labels;
 #[cfg(target_os = "linux")]
 mod autostart_linux;
 pub mod library;
@@ -197,6 +198,11 @@ pub fn run() {
             commands::rename_clip,
             commands::set_clip_game,
             commands::set_clip_favorite,
+            commands::set_clip_labels,
+            labels::list_labels,
+            labels::save_label,
+            labels::delete_label,
+            labels::set_upload_labels,
             commands::delete_clip,
             commands::show_in_folder,
             commands::clip_preview_url,

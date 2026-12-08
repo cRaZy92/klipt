@@ -2526,12 +2526,12 @@
     visibility: hidden;
   }
   /* The export's fixed style: font size from `subtitleFontPx`, outline 0.35% of the height (at
-     least 2 px), 6% from the bottom, 5% side margins. The line box is libass's (ascent + descent,
+     least 2 px), 11% from the bottom, 5% side margins. The line box is libass's (ascent + descent,
      1.519 em). The stroke is centred on the outline, so it is drawn twice as wide. */
   .subtitle {
     position: absolute;
     right: calc(var(--w) * 0.05);
-    bottom: calc(var(--h) * 0.06);
+    bottom: calc(var(--h) * 0.11);
     left: calc(var(--w) * 0.05);
     margin: 0;
     color: #fff;

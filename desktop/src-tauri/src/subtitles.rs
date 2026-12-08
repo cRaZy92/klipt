@@ -98,7 +98,8 @@ pub fn ass_document_with(events: &[(u64, u64, String)], (w, h): (u32, u32), extr
     let px = |f: f64| (f * h as f64).round() as u32;
     let size = px(0.055);
     let outline = px(0.0035).max(2);
-    let margin_v = px(0.06);
+    // High enough to stay clear of a player's control bar over the bottom of the video.
+    let margin_v = px(0.11);
     let margin_lr = (0.05 * w as f64).round() as u32;
     let mut doc = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
@@ -227,11 +228,11 @@ mod tests {
     fn ass_document_uses_the_fixed_style() {
         let doc = ass_document(&[(1000, 3000, "hi".into()), (61_230, 3_723_450, "x".into())], (1920, 1080));
         assert!(doc.contains("PlayResX: 1920\nPlayResY: 1080"));
-        assert!(doc.contains("Style: Default,Noto Sans,59,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,2,96,96,65,1"));
+        assert!(doc.contains("Style: Default,Noto Sans,59,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,2,96,96,119,1"));
         assert!(doc.contains("Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,hi\n"));
         assert!(doc.contains("Dialogue: 0,0:01:01.23,1:02:03.45,Default,,0,0,0,,x\n"));
         let small = ass_document(&[], (640, 360));
-        assert!(small.contains(",1,2,0,2,32,32,22,1"), "the outline is at least 2: {small}");
+        assert!(small.contains(",1,2,0,2,32,32,40,1"), "the outline is at least 2: {small}");
     }
 
     #[test]

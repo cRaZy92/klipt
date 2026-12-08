@@ -12,6 +12,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Subtitles now sit higher in the picture, so the player's timeline no longer covers them.
+  Clips you already exported keep their old subtitles until you export them again.
+
 ## 1.11.0 — 2026-12-07
 
 ### New

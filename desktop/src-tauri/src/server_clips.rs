@@ -56,8 +56,6 @@ pub async fn my_uploads(app: AppHandle) -> Result<Option<Vec<Value>>> {
         Err(AppError::Unauthorized) => return Ok(None),
         Err(e) => return Err(e),
     };
-    // Labels first: a clip's labels must exist on the server before the clip can carry them.
-    crate::labels::sync_with(&app, &client, &saved).await;
     push_pending_with(&app, &client, &saved).await;
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
@@ -220,6 +218,9 @@ pub fn spawn_push(app: AppHandle) {
 /// Sends every pending edit; what fails stays pending for the next try (the next uploads
 /// refresh). A server copy that's gone unlinks its local clip.
 async fn push_pending_with(app: &AppHandle, client: &ApiClient, saved: &Auth) {
+    // Labels first: the server ignores a label it doesn't have yet, so a clip given a label made a
+    // moment ago would lose it.
+    crate::labels::sync_with(app, client, saved).await;
     let pending = match crate::commands::lock(&app.state::<AppState>().library).pending_syncs() {
         Ok(p) => p,
         Err(e) => return crate::elog!("klipt: can't read edits to sync: {e}"),
@@ -250,7 +251,16 @@ async fn push_pending_with(app: &AppHandle, client: &ApiClient, saved: &Auth) {
         }
         if result.is_ok() && has("labels") {
             let body = crate::labels::clip_labels_body(&clip.labels);
-            result = client.put_json_empty(&saved.token, &format!("/api/clips/{id}/labels"), &body).await;
+            match client.put_json_empty(&saved.token, &format!("/api/clips/{id}/labels"), &body).await {
+                // A server without labels yet answers 404 like a deleted clip: the labels wait
+                // for it (resending the rest is harmless). A deleted clip is found by the
+                // uploads list instead.
+                Err(crate::upload::ApiError::Server { status: 404, .. }) => {
+                    crate::elog!("klipt: the server can't take the labels of {id} yet");
+                    continue;
+                }
+                other => result = other,
+            }
         }
         if result.is_ok() && has("favorite") {
             let path = format!("/api/clips/{id}/favorite");

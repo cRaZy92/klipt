@@ -204,7 +204,7 @@ SteelSeries Moments). No spec yet. "Download all my clips" (safety item 7) is st
 | 3 | Audio fades and music       | Fade in/out at the clip's start, end and cuts; an added music lane for montages (pairs with Combine) |
 | 4 | Per-game recording settings | Override the buffer length, FPS, quality or audio per game, or don't record a game at all          |
 | 5 | Emoji reactions             | Anyone who can see a clip, logged-out visitors included, picks reactions from a fixed set of emojis, with counts; no free-form emoji, no comments. Logged-out reactions need spam limits (one per emoji per browser, rate limit per IP) |
-| 6 | Trash                       | Deleted clips go to a "Recently deleted" place for 30 days before they're really removed, and can be restored |
+| 6 | Trash                       | Deleted clips go to "Recently deleted" for 30 days, then are removed for good; Restore brings them back. Covers both places (owner, 2026-12-08): on this PC a deleted clip moves to a hidden trash folder in the clips folder (size shown, Empty trash button), and the automatic "Delete old clips" cleanup sends clips there too; on the server a deleted clip is hidden at once (its link says it was deleted) and Restore brings the same link back |
 
 ## Later: after v1
 

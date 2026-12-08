@@ -32,6 +32,8 @@
   "error.toolsMissing": "Klipt nenašiel FFmpeg, ktorý potrebuje na čítanie a export klipov.",
   "error.unauthorized": "Tvoje prihlásenie vypršalo. Prihlás sa znova.",
   "error.wrongCredentials": "Nesprávne meno alebo heslo.",
+  "gif.tooBig": "Tento GIF je príliš veľký aj v malej veľkosti. Skráť ho.",
+  "gif.tooLong": "GIF môže mať najviac 10 sekúnd. Skráť ho.",
   "hotkey.recordFailed": "Skratka na nahrávanie nefunguje: {reason}",
   "hotkey.recordTaken": "Skratku na nahrávanie používa iná aplikácia. Vyber inú v Nastaveniach.",
   "hotkey.screenshotFailed": "Skratka na snímku obrazovky nefunguje: {reason}",
@@ -73,6 +75,7 @@
     "other": ", {count} preskočených"
   },
   "job.importing": "Importuje sa",
+  "job.makingGif": "Robí sa GIF",
   "job.moving": "Presúvajú sa klipy",
   "job.preparingVideo": "Pripravuje sa video",
   "job.savedAs": "Uložené ako {name}",

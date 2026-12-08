@@ -21,6 +21,7 @@
   import Editor from "./views/Editor.svelte";
   import Feed from "./views/Feed.svelte";
   import Albums from "./views/Albums.svelte";
+  import Gifs from "./views/Gifs.svelte";
   import Jobs from "./views/Jobs.svelte";
   import Admin from "./views/Admin.svelte";
   import Friends from "./views/Friends.svelte";
@@ -40,11 +41,12 @@
   import { applyLooks } from "./lib/looks";
 
   // The screens. Library is home.
-  type Screen = "library" | "feed" | "albums" | "friends" | "jobs" | "admin" | "settings" | "achievements" | "appearance";
+  type Screen = "library" | "feed" | "albums" | "gifs" | "friends" | "jobs" | "admin" | "settings" | "achievements" | "appearance";
   type View =
     | { name: "library" }
     | { name: "feed" }
     | { name: "albums" }
+    | { name: "gifs" }
     | { name: "friends" }
     | { name: "jobs" }
     | { name: "admin" }
@@ -450,6 +452,15 @@
         </button>
         <button
           class="item"
+          class:active={view.name === "gifs"}
+          aria-current={view.name === "gifs" ? "page" : undefined}
+          onclick={() => go({ name: "gifs" })}
+        >
+          <span class="item-icon"><Icon name="gif" size={20} /></span>
+          {t("nav.gifs")}
+        </button>
+        <button
+          class="item"
           class:active={view.name === "friends"}
           aria-current={view.name === "friends" ? "page" : undefined}
           onclick={() => go({ name: "friends" })}
@@ -604,6 +615,17 @@
             onunauthorized={() => {
               account = null;
               loginNotice = t("app.expiredAlbums");
+            }}
+          />
+        </main>
+      {/if}
+      {#if visited.has("gifs")}
+        <main class="screen" class:here={view.name === "gifs"} use:keepScroll={view.name === "gifs"} inert={view.name !== "gifs"}>
+          <Gifs
+            active={view.name === "gifs"}
+            onunauthorized={() => {
+              account = null;
+              loginNotice = t("app.expiredGifs");
             }}
           />
         </main>

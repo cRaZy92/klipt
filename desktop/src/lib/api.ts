@@ -127,6 +127,18 @@ export interface ClipView {
 /** How many clips an album holds at most (`MAX_ALBUM_CLIPS` in packages/shared). */
 export const MAX_ALBUM_CLIPS = 200;
 
+/** One of your GIFs on the server: `url` is the picture itself, the link to paste. */
+export interface Gif {
+  id: string;
+  title: string;
+  url: string;
+  width: number;
+  height: number;
+  durationMs: number;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 /** An album on the server (`AlbumSummary` in packages/shared): clips under one link. */
 export interface AlbumSummary {
   id: string;
@@ -955,6 +967,15 @@ export const api = {
   /** Resolves once the copy is written; progress arrives as `export-progress`. */
   exportCopy: (id: string, destPath: string, edit: EditInput, quality: ExportQuality) =>
     invoke<void>("export_copy", { id, destPath, ...edit, quality }),
+  /**
+   * A GIF (no sound, at most 10 s) of `edit`'s kept part, uploaded as one of your GIFs titled
+   * `title`. Progress arrives as `export-progress`.
+   */
+  makeGif: (id: string, title: string, edit: EditInput) => invoke<Gif>("make_gif", { id, title, ...edit }),
+  /** Your GIFs, newest first. */
+  listGifs: () => invoke<Gif[]>("list_gifs"),
+  /** Deletes one of your GIFs: its link stops working, in Discord favourites too. */
+  deleteGif: (id: string) => invoke<void>("delete_gif", { id }),
   /**
    * "New clip from this part": the trim of `edit` (with what's inside it) becomes a new clip
    * titled `title`; the source stays as it is. The new clip also arrives as `clip-imported`.

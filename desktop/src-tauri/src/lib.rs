@@ -11,6 +11,7 @@ pub mod disk;
 pub mod editor;
 pub mod errors;
 pub mod export;
+pub mod gif;
 pub mod feed_watch;
 pub mod feedback;
 pub mod filmstrip;
@@ -243,6 +244,9 @@ pub fn run() {
             commands::close_editor,
             commands::save_edit,
             commands::export_copy,
+            commands::make_gif,
+            gif::list_gifs,
+            gif::delete_gif,
             commands::make_part_clip,
             commands::combine_clips,
             resources::resource_usage,

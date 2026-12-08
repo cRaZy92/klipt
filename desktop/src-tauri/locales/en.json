@@ -32,6 +32,8 @@
   "error.toolsMissing": "Klipt can't find FFmpeg, which it needs to read and export clips.",
   "error.unauthorized": "Your session has expired. Please log in again.",
   "error.wrongCredentials": "Wrong username or password.",
+  "gif.tooBig": "This GIF comes out too big even small. Trim it shorter.",
+  "gif.tooLong": "A GIF can be at most 10 seconds long. Trim it shorter.",
   "hotkey.recordFailed": "The recording shortcut didn't work: {reason}",
   "hotkey.recordTaken": "The recording shortcut is taken by another app. Pick another one in Settings.",
   "hotkey.screenshotFailed": "The screenshot shortcut didn't work: {reason}",
@@ -70,6 +72,7 @@
     "other": ", {count} skipped"
   },
   "job.importing": "Importing",
+  "job.makingGif": "Making the GIF",
   "job.moving": "Moving clips",
   "job.preparingVideo": "Preparing video",
   "job.savedAs": "Saved as {name}",

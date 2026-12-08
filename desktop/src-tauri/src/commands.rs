@@ -1823,6 +1823,96 @@ pub async fn export_copy(
     result
 }
 
+/// Makes a GIF of the editor's current (possibly unsaved) edit of clip `id`, without sound, and
+/// uploads it as one of your GIFs titled `title`. Reports `export-progress`; returns the server's
+/// answer (its `url` is the link to paste). Refused when the kept part is over 10 s.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn make_gif(
+    app: AppHandle,
+    id: String,
+    title: String,
+    trim_start_ms: Option<u64>,
+    trim_end_ms: Option<u64>,
+    game_volume: f32,
+    mic_volume: f32,
+    voice_volume: Option<f32>,
+    master_volume: Option<f32>,
+    extra_volumes: Option<BTreeMap<u32, f32>>,
+    blur_video: Option<bool>,
+    removed_ranges: Option<Vec<crate::library::CutRange>>,
+    zoom_ranges: Option<Vec<crate::library::ZoomRange>>,
+    blur_ranges: Option<Vec<crate::library::BlurRange>>,
+    subtitles: Option<Vec<crate::library::SubtitleRange>>,
+    audio_ranges: Option<Vec<crate::library::AudioRange>>,
+    input_display: Option<crate::library::InputDisplay>,
+) -> Result<serde_json::Value> {
+    let title: String = title.trim().chars().take(200).collect();
+    let (clip, tools) = {
+        let state = app.state::<AppState>();
+        let clip = lock(&state.library).get(&id)?;
+        (clip, state.tools.clone())
+    };
+    if !clip.path.is_file() {
+        return Err(AppError::FileMissing);
+    }
+    // Logged in before the encode, so it isn't wasted.
+    crate::server_clips::login(&app, Duration::from_secs(1))?;
+    crate::move_clips::check_not_moving()?;
+    let tools = tools.ok_or(AppError::ToolsMissing)?;
+    let cache_dir = cache_dir(&app)?;
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
+    let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
+    crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
+    crate::library::validate_zooms(&edit.zooms, clip.duration_ms)?;
+    crate::library::validate_blurs(&edit.blurs, clip.duration_ms)?;
+    crate::library::validate_subtitles(&edit.subtitles, clip.duration_ms)?;
+    let kept_ms: u64 = export::kept_ranges(&edit, clip.duration_ms).iter().map(|(s, e)| e - s).sum();
+    if kept_ms > crate::gif::MAX_GIF_MS {
+        return Err(AppError::Refused(crate::i18n::t("gif.tooLong")));
+    }
+    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id));
+    let guard = app.state::<Uploads>().try_begin(&id).map_err(|_| AppError::ClipBusy)?;
+    let job_title = if title.is_empty() { clip.title.clone() } else { title.clone() };
+    let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Export, &job_title, Some(&id));
+    job.step(&crate::i18n::t("job.makingGif"), 0.0, 0.9, true);
+    let reporter = job.reporter();
+    let worker_app = app.clone();
+    let gif_path = cache_dir.join("exports").join(format!("{id}-gif.gif"));
+    let worker_gif = gif_path.clone();
+    let made = tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+        let report = |p: f32| {
+            reporter.progress(f64::from(p));
+            emit(&worker_app, events::EXPORT_PROGRESS, ExportProgressEvent { id: &id, progress: p * 0.9 });
+        };
+        // The edit as a small video first (sound left out later), then that video as a GIF.
+        let video = export::export(&tools, &clip.path, &cache_dir, &format!("{id}-gif"), &edit, export::Tracks::of(&clip), export::Quality::Smaller(export::Preset::Low), None, |p| report(p * 0.4))?;
+        let result = crate::gif::encode(&tools, &video, &worker_gif, kept_ms, |p| report(0.4 + p * 0.6));
+        let _ = std::fs::remove_file(&video);
+        result.map(|_| ())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("GIF task failed: {e}")))
+    .and_then(|r| r);
+    drop(guard);
+    let result = match made {
+        Ok(()) => {
+            job.step(&crate::i18n::t("job.uploading"), 0.9, 1.0, false);
+            crate::gif::upload(&app, &gif_path, &job_title).await
+        }
+        Err(e) => Err(e),
+    };
+    let _ = std::fs::remove_file(&gif_path);
+    match &result {
+        Ok(_) => job.done(None),
+        Err(e) => {
+            crate::elog!("klipt: making a GIF failed: {e}");
+            job.failed(e.user_message());
+        }
+    }
+    result
+}
+
 /// "New clip from this part": the editor's current trim of clip `id` (with its cuts, zooms,
 /// subtitles and volumes, saved or not) becomes a new clip titled `title` in the clips folder.
 /// The source clip and its file stay as they are. The new clip arrives as `clip-imported` too,

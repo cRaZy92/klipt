@@ -10,6 +10,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Make GIFs for reactions: trim a clip to at most 10 seconds and press GIF in the editor. Klipt
+  makes a small GIF without sound and gives you its link. Pasted into Discord, the link shows
+  just the GIF, and its ☆ keeps it in your Discord GIF favourites. All your GIFs are on the new
+  GIFs screen, where a click copies the link.
+
 ### Fixed
 
 ## 1.12.0 — 2026-12-08

@@ -4,7 +4,7 @@
   import { t } from "../lib/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-  import { api, errorMessage, on, onWindowHidden, type ClipView, type EditInput, type EditorData, type GameCount, type Visibility } from "../lib/api";
+  import { api, errorMessage, on, onWindowHidden, type ClipView, type EditInput, type EditorData, type GameCount, type Gif, type Visibility } from "../lib/api";
   import { nextVisibilityToast, toVisibility, VISIBILITY } from "../lib/visibility";
   import type { RemoveWhere } from "../lib/removal";
   import { AudioEngine, FINE_PEAK_BUCKETS } from "../lib/audioEngine";
@@ -299,6 +299,13 @@
   let exportProgress = $state<number | null>(null);
   /** The "Export a copy" quality picker, open before the save dialog (null = closed). */
   let exportChoice = $state<{ quality: ExportQuality } | null>(null);
+  /** The longest GIF (gif.rs MAX_GIF_MS): past that the file gets too big for Discord to load quickly. */
+  const MAX_GIF_MS = 10_000;
+  /**
+   * "Make a GIF": the title being typed, then the progress while it's made and uploaded, then the
+   * GIF made (its link to copy). Null while the dialog is closed.
+   */
+  let gifDialog = $state<{ title: string; progress: number | null; made: Gif | null } | null>(null);
   /** "New clip from this part": the title being typed, while its dialog is open. */
   let parting = $state<{ title: string; making: boolean } | null>(null);
   /** Clips made from parts of this one since the editor opened (numbers the suggested titles). */
@@ -307,8 +314,12 @@
 
   const job = $derived(uploads[clip.id]);
   const uploading = $derived(isBusy(job));
-  const exporting = $derived(exportProgress !== null);
+  const makingGif = $derived(gifDialog?.progress != null);
+  const exporting = $derived(exportProgress !== null || makingGif);
   const busy = $derived(exporting || uploading);
+  /** How long the kept parts play: a GIF may be at most 10 s (gif.rs MAX_GIF_MS). */
+  const keptMs = $derived(kept.reduce((sum, k) => sum + (k.end - k.start), 0));
+  const gifTooLong = $derived(keptMs > MAX_GIF_MS);
   /**
    * The clip can't be saved while it uploads or exports (both hold it busy): the edit is locked
    * until they end.
@@ -712,7 +723,9 @@
     });
 
     const stopProgress = on("export-progress", ({ id, progress }) => {
-      if (id === clip.id && exportProgress !== null) exportProgress = progress;
+      if (id !== clip.id) return;
+      if (exportProgress !== null) exportProgress = progress;
+      if (gifDialog?.progress != null) gifDialog.progress = progress;
     });
     const stopFilmstrip = on("filmstrip-progress", ({ id, frames }) => {
       if (id === clip.id) stripFrames = frames;
@@ -1452,6 +1465,36 @@
     }
   }
 
+  /** Opens "Make a GIF" titled like the clip. */
+  function askGif() {
+    if (!data || busy || !kept.length || gifTooLong) return;
+    pause();
+    gifDialog = { title: data.clip.title, progress: null, made: null };
+  }
+
+  /** Makes the GIF of what's kept and uploads it; the dialog then shows it with its link. */
+  async function ongif(e: SubmitEvent) {
+    e.preventDefault();
+    if (!gifDialog || gifDialog.progress !== null) return;
+    gifDialog.progress = 0;
+    try {
+      const made = await api.makeGif(clip.id, gifDialog.title.trim(), edit);
+      if (gifDialog) gifDialog = { ...gifDialog, progress: null, made };
+    } catch (e) {
+      if (gifDialog) gifDialog.progress = null;
+      toast(errorMessage(e), "error");
+    }
+  }
+
+  async function copyGifLink(url: string) {
+    try {
+      await api.copyText(url);
+      toast(t("common.linkCopied"), "success");
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  }
+
   /** Opens "New clip from this part" with a suggested title. */
   function askPart() {
     if (!data || !kept.length) return;
@@ -1659,6 +1702,18 @@
             <span class="spinner"></span> {t("editor.exporting")} {Math.round((exportProgress ?? 0) * 100)}%
           {:else}
             <Icon name="film" size={16} /> {t("editor.export")}
+          {/if}
+        </button>
+        <button
+          class="btn"
+          onclick={askGif}
+          disabled={busy || !kept.length || gifTooLong}
+          title={!kept.length ? nothingKept : gifTooLong ? t("editor.gifTooLong") : t("editor.gifTitle")}
+        >
+          {#if makingGif}
+            <span class="spinner"></span> {t("editor.makingGif")} {Math.round((gifDialog?.progress ?? 0) * 100)}%
+          {:else}
+            <Icon name="gif" size={16} /> {t("editor.gif")}
           {/if}
         </button>
         <button
@@ -2147,6 +2202,50 @@
     {#snippet footer()}
       <button class="btn" onclick={() => (exportChoice = null)}>{t("common.cancel")}</button>
       <button class="btn btn-primary" type="submit" form="editor-export-form"><Icon name="film" size={16} /> {t("editor.export")}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if gifDialog}
+  {@const dialog = gifDialog}
+  <Modal title={dialog.made ? t("editor.gifReady") : t("editor.gifDialogTitle")} onclose={() => { if (dialog.progress === null) gifDialog = null; }}>
+    {#if dialog.made}
+      {@const made = dialog.made}
+      <div class="gif-made">
+        <img src={made.url} alt={made.title} width={made.width} height={made.height} />
+        <p class="gif-help">{t("editor.gifReadyHelp")}</p>
+        <code class="gif-url">{made.url}</code>
+      </div>
+    {:else}
+      <form id="editor-gif-form" onsubmit={ongif}>
+        <label class="field">
+          <span>{t("common.title")}</span>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="input" bind:value={dialog.title} maxlength="200" disabled={dialog.progress !== null} autofocus />
+        </label>
+        <p class="gif-help">{t("editor.gifHelp", { seconds: (keptMs / 1000).toFixed(1) })}</p>
+        {#if dialog.progress !== null}
+          <div class="gif-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(dialog.progress * 100)}>
+            <span style:width="{Math.round(dialog.progress * 100)}%"></span>
+          </div>
+        {/if}
+      </form>
+    {/if}
+    {#snippet footer()}
+      {#if dialog.made}
+        {@const url = dialog.made.url}
+        <button class="btn" onclick={() => (gifDialog = null)}>{t("common.done")}</button>
+        <button class="btn btn-primary" onclick={() => copyGifLink(url)}><Icon name="link" size={16} /> {t("common.copyLink")}</button>
+      {:else}
+        <button class="btn" onclick={() => (gifDialog = null)} disabled={dialog.progress !== null}>{t("common.cancel")}</button>
+        <button class="btn btn-primary" type="submit" form="editor-gif-form" disabled={dialog.progress !== null}>
+          {#if dialog.progress !== null}
+            <span class="spinner"></span> {t("editor.makingGif")} {Math.round(dialog.progress * 100)}%
+          {:else}
+            <Icon name="gif" size={16} /> {t("editor.makeGif")}
+          {/if}
+        </button>
+      {/if}
     {/snippet}
   </Modal>
 {/if}
@@ -2800,5 +2899,50 @@
     min-width: 4.5rem;
     text-align: center;
     font-variant-numeric: tabular-nums;
+  }
+
+  .gif-help {
+    margin: 0.75rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+  }
+
+  .gif-progress {
+    height: 6px;
+    margin-top: 0.9rem;
+    border-radius: 3px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+
+  .gif-progress span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+
+  .gif-made {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+  }
+
+  .gif-made img {
+    max-width: 100%;
+    max-height: 300px;
+    width: auto;
+    height: auto;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .gif-url {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-faint);
+    font-size: 0.8rem;
   }
 </style>

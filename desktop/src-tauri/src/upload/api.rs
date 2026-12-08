@@ -341,6 +341,29 @@ impl ApiClient {
         parse_json(resp).await
     }
 
+    /// An authenticated POST of raw bytes (a GIF) with `query`; returns the JSON answer.
+    pub async fn post_bytes(
+        &self,
+        token: &str,
+        path: &str,
+        query: &[(&str, String)],
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Result<serde_json::Value, ApiError> {
+        let mut url = reqwest::Url::parse(&self.url(path)).map_err(|_| ApiError::Network("invalid server address".into()))?;
+        url.query_pairs_mut().extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
+        let resp = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .body(body)
+            .send()
+            .await
+            .map_err(network)?;
+        parse_json(resp).await
+    }
+
     /// An authenticated PUT of JSON; returns the answer as-is.
     pub async fn put_json(&self, token: &str, path: &str, body: &serde_json::Value) -> Result<serde_json::Value, ApiError> {
         let resp = self.http.put(self.url(path)).bearer_auth(token).json(body).send().await.map_err(network)?;

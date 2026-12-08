@@ -192,6 +192,20 @@ Server backs up the whole LXC every night. No SMTP for now.
 | 8 | ~~Windows smoke test in CI~~ (done 2026-11-29; informational until it has passed on CI) | CI starts the built Windows app, records a few seconds and checks that a clip was saved |
 | 9 | Account page redesign (added 2026-12-06) | The website's `/account` is one long left-aligned column of panels, with empty space on the right on wide screens. Redesign it: group the sections (profile and looks, security, your data and deleting the account, notices), and use the width |
 
+## Planned: editor, recording and Feed additions (chosen 2026-12-08)
+
+Picked by the owner from a comparison with other clipping apps (Medal, Outplayed, ShadowPlay,
+SteelSeries Moments). No spec yet. "Download all my clips" (safety item 7) is still to build too.
+
+| # | Feature                     | What it means                                                                                      |
+| - | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1 | GIF / short loop export     | Export a few seconds of a clip as a GIF (or a silent looping video) for Discord reactions          |
+| 2 | Slow motion                 | Set parts of a clip to 0.25× / 0.5× in the editor; kept in exports and uploads (put off on 2026-11-13, now picked) |
+| 3 | Audio fades and music       | Fade in/out at the clip's start, end and cuts; an added music lane for montages (pairs with Combine) |
+| 4 | Per-game recording settings | Override the buffer length, FPS, quality or audio per game, or don't record a game at all          |
+| 5 | Emoji reactions             | Anyone who can see a clip picks reactions from a fixed set of emojis, with counts; no free-form emoji, no comments |
+| 6 | Trash                       | Deleted clips go to a "Recently deleted" place for 30 days before they're really removed, and can be restored |
+
 ## Later: after v1
 
 Ideas the spec left out of v1 on purpose, or that came up while building. Nothing here is committed.
@@ -204,9 +218,8 @@ Ideas the spec left out of v1 on purpose, or that came up while building. Nothin
 | Steam Deck / SteamOS Gaming Mode      | Needs gamescope capture; nobody in the group has asked                       |
 | GNOME and X11 on Linux                | v1 targets KDE Plasma on Wayland only                                        |
 | Code signing                          | Costs money; it would remove the SmartScreen warning and make a Program Files install practical |
-| Slow motion in the editor             | Picked on 2026-11-13, then put off by the owner                              |
 | Speech-to-text subtitles              | Subtitles are typed by hand for now; the owner deferred automatic ones          |
-| Likes, comments, notifications        | A non-goal for v1; the Feed is enough for a small group                      |
+| Comments, notifications               | Emoji reactions were picked on 2026-12-08; comments stay out for now         |
 | Several qualities per clip on the server | The server compresses every clip to H.264 and makes a small Discord copy; picking a quality in the player is still out |
 | Stable and Beta update channels       | Raised by the owner 2026-11-28, then put off ("not sure anymore"). Idea: Settings lets each user pick Stable or Beta. Beta = every push to `main` touching `desktop/` (owner picked this over hand-cut betas), versions like `1.0.1-beta.12`, one rolling `beta` GitHub release, Linux beta builds `main`. Stable = a `stable` branch: after the owner's Windows test, the release script moves `stable` to the tested commit, bumps, tags and merges back into `main`. Switching Beta → Stable waits for the next stable release (no downgrade) |
 

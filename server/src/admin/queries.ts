@@ -1,9 +1,10 @@
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, TranscodeJob } from '@klipt/shared';
+import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, TranscodeJob } from '@klipt/shared';
 import { transcodeCounts, type Transcoder } from '../clips/transcoder.js';
 import type { Db } from '../db/client.js';
 import type { DiskGuard } from '../disk.js';
-import { clips, feedback, invites, sessions, users } from '../db/schema.js';
+import { clips, feedback, gifs, invites, sessions, users } from '../db/schema.js';
+import { toGif } from '../gifs/routes.js';
 import { displayNameOf } from '../clips/repo.js';
 import { avatarUrl } from '../users/ref.js';
 
@@ -27,7 +28,10 @@ export async function listAdminUsers(db: Db, baseUrl: string): Promise<AdminUser
         order by (s.app_version is not null) desc, s.last_used_at desc limit 1)`,
       createdAt: users.createdAt,
       clipCount: sql<number>`count(${clips.id})::int`,
-      storageBytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8`,
+      clipBytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8`,
+      // Subqueries: joining GIFs too would count each clip once per GIF.
+      gifCount: sql<number>`(select count(*) from ${gifs} g where g.user_id = ${users.id})::int`,
+      gifBytes: sql<number>`(select coalesce(sum(g.size_bytes), 0) from ${gifs} g where g.user_id = ${users.id})::float8`,
     })
     .from(users)
     .leftJoin(clips, eq(clips.userId, users.id))
@@ -43,7 +47,8 @@ export async function listAdminUsers(db: Db, baseUrl: string): Promise<AdminUser
     isAdmin: u.isAdmin,
     disabled: u.disabledAt !== null,
     clipCount: u.clipCount,
-    storageBytes: Number(u.storageBytes),
+    gifCount: Number(u.gifCount),
+    storageBytes: Number(u.clipBytes) + Number(u.gifBytes),
     createdAt: u.createdAt.toISOString(),
   }));
 }
@@ -53,8 +58,27 @@ export async function getAdminStats(db: Db, disk: DiskGuard): Promise<AdminStats
   const [c] = await db
     .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8` })
     .from(clips);
+  const [g] = await db
+    .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${gifs.sizeBytes}), 0)::float8` })
+    .from(gifs);
   const { freeBytes, low } = await disk.status();
-  return { users: u!.n, clips: c!.n, storageBytes: Number(c!.bytes), freeBytes, diskLow: low };
+  return { users: u!.n, clips: c!.n, gifs: g!.n, storageBytes: Number(c!.bytes) + Number(g!.bytes), freeBytes, diskLow: low };
+}
+
+const GIF_LIMIT = 60;
+
+/** Everyone's GIFs, newest first, for the admin page (their links are public, so they're moderated). */
+export async function listAdminGifs(db: Db, baseUrl: string): Promise<AdminGif[]> {
+  const rows = await db
+    .select({ gif: gifs, username: users.username, displayName: displayNameOf(users) })
+    .from(gifs)
+    .innerJoin(users, eq(users.id, gifs.userId))
+    .orderBy(desc(gifs.createdAt), desc(gifs.id))
+    .limit(GIF_LIMIT);
+  return rows.map((r) => {
+    const { id, title, url, width, height, sizeBytes, createdAt } = toGif(r.gif, baseUrl);
+    return { id, title, url, width, height, sizeBytes, createdAt, owner: { username: r.username, displayName: r.displayName } };
+  });
 }
 
 const ACTIVE_LIMIT = 50;

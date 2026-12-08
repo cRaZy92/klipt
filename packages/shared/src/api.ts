@@ -248,7 +248,8 @@ export interface AdminUser {
   isAdmin: boolean;
   disabled: boolean;
   clipCount: number;
-  /** Bytes the user's clips take on the server. */
+  gifCount: number;
+  /** Bytes the user's clips and GIFs take on the server. */
   storageBytes: number;
   createdAt: string;
 }
@@ -256,6 +257,9 @@ export interface AdminUser {
 /** `GET /api/me/storage`: how much server storage your own clips use (feed and link-only). */
 export interface MyStorage {
   clips: number;
+  /** Your GIFs (servers before GIFs leave it out). */
+  gifs?: number;
+  /** Clips and GIFs together. */
   bytes: number;
 }
 
@@ -291,11 +295,26 @@ export interface AdminTranscodes {
 export interface AdminStats {
   users: number;
   clips: number;
+  gifs: number;
+  /** Clips and GIFs together. */
   storageBytes: number;
   /** Free space on the server's data disk; null when it can't be read. */
   freeBytes: number | null;
   /** Under MIN_FREE_MB free: new uploads and compression wait. */
   diskLow: boolean;
+}
+
+/** A GIF on the admin page: anyone's, newest first. */
+export interface AdminGif {
+  id: string;
+  title: string;
+  /** The picture (its public link). */
+  url: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  createdAt: string;
+  owner: { username: string; displayName: string };
 }
 
 /** Where a clip is listed. Its share link works for anyone in all three. */

@@ -3,7 +3,7 @@
 
 import { t } from "./i18n.svelte";
 import type { Looks, MyAchievements } from "@klipt/shared";
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
+import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -669,6 +669,9 @@ export interface ClipViewer {
 /** How much server storage your own uploads use. */
 export interface MyStorage {
   clips: number;
+  /** Your GIFs (servers before GIFs leave it out). */
+  gifs?: number;
+  /** Clips and GIFs together. */
   bytes: number;
 }
 
@@ -715,7 +718,7 @@ export interface ResourceUsage {
   totalVramBytes: number | null;
 }
 
-export type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice };
+export type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice };
 
 /** What `api.adminGet` returns for each part of the admin page. */
 export interface AdminParts {
@@ -724,6 +727,7 @@ export interface AdminParts {
   queue: QueueItem[];
   feedback: FeedbackItem[];
   transcodes: AdminTranscodes;
+  gifs: AdminGif[];
 }
 
 export const api = {
@@ -926,6 +930,8 @@ export const api = {
   adminSetClipHidden: (id: string, hidden: boolean) => invoke<void>("admin_set_clip_hidden", { id, hidden }),
   /** Deletes anyone's clip from the server. */
   adminDeleteClip: (id: string) => invoke<void>("admin_delete_clip", { id }),
+  /** Deletes anyone's GIF (its owner gets a notice). */
+  adminDeleteGif: (id: string) => invoke<void>("admin_delete_gif", { id }),
   adminSetUserDisabled: (id: string, disabled: boolean) => invoke<void>("admin_set_user_disabled", { id, disabled }),
   adminPasswordLink: (id: string) => invoke<{ url: string; expiresAt: string }>("admin_password_link", { id }),
   adminResolveFeedback: (id: string, resolved: boolean) => invoke<void>("admin_resolve_feedback", { id, resolved }),

@@ -5,6 +5,7 @@
     api,
     errorCode,
     errorMessage,
+    type AdminGif,
     type AdminStats,
     type AdminTranscodes,
     type AdminUser,
@@ -37,13 +38,15 @@
     onunauthorized: () => void;
   } = $props();
 
-  type Tab = "queue" | "users" | "feedback" | "compression";
+  type Tab = "queue" | "users" | "feedback" | "compression" | "gifs";
   let tab = $state<Tab>("queue");
   let stats = $state<AdminStats | null>(null);
   let queue = $state<QueueItem[] | null>(null);
   let users = $state<AdminUser[] | null>(null);
   let feedback = $state<FeedbackItem[] | null>(null);
   let transcodes = $state<AdminTranscodes | null>(null);
+  /** Everyone's latest GIFs; null on servers before GIFs. */
+  let gifs = $state<AdminGif[] | null>(null);
   let loadError = $state<string | null>(null);
   let busy = $state<Set<string>>(new Set());
   let now = $state(Date.now());
@@ -73,6 +76,7 @@
         api.adminGet("feedback"),
         api.adminGet("transcodes"),
       ]);
+      gifs = await api.adminGet("gifs").catch(() => null);
     } catch (e) {
       if (errorCode(e) === "unauthorized") onunauthorized();
       loadError = errorMessage(e);
@@ -136,6 +140,17 @@
       queue = await api.adminGet("queue");
       toast(t("admin.unhidden"), "success");
     });
+  }
+
+  function deleteGif(g: AdminGif) {
+    ask(t("admin.deleteGifTitle", { title: g.title }), t("admin.deleteGifBody"), t("common.delete"), () =>
+      withBusy(g.id, async () => {
+        await api.adminDeleteGif(g.id);
+        gifs = gifs?.filter((x) => x.id !== g.id) ?? null;
+        stats = await api.adminGet("stats");
+        toast(t("admin.gifDeleted"), "success");
+      }),
+    );
   }
 
   function setDisabled(u: AdminUser, disabled: boolean) {
@@ -218,6 +233,9 @@
         {t("admin.tab.feedback")} {#if openFeedback > 0}<span class="count">{openFeedback}</span>{/if}
       </button>
       <button role="tab" class:on={tab === "compression"} aria-selected={tab === "compression"} onclick={() => (tab = "compression")}>{t("admin.tab.compression")}</button>
+      {#if gifs}
+        <button role="tab" class:on={tab === "gifs"} aria-selected={tab === "gifs"} onclick={() => (tab = "gifs")}>{t("nav.gifs")}</button>
+      {/if}
     </div>
   </div>
 
@@ -233,6 +251,9 @@
     <div class="stats">
       <div><b>{formatCount(stats.users)}</b><span>{t("admin.stat.users", { count: stats.users })}</span></div>
       <div><b>{formatCount(stats.clips)}</b><span>{t("profile.clipsWord", { count: stats.clips })}</span></div>
+      {#if stats.gifs !== undefined}
+        <div><b>{formatCount(stats.gifs)}</b><span>{t("admin.stat.gifs", { count: stats.gifs })}</span></div>
+      {/if}
       <div><b>{formatSize(stats.storageBytes)}</b><span>{t("admin.stat.storage")}</span></div>
       {#if stats.freeBytes !== null}
         <div class:low={stats.diskLow}><b>{formatSize(stats.freeBytes)}</b><span>{stats.diskLow ? t("admin.stat.freeLow") : t("admin.stat.free")}</span></div>
@@ -297,6 +318,7 @@
               </div>
               <div class="meta">
                 <span>{t("common.clipCount", { count: u.clipCount })}</span>
+                {#if u.gifCount}<span>{t("admin.gifCount", { count: u.gifCount })}</span>{/if}
                 <span>{t("admin.joined", { when: ago(u.createdAt) })}</span>
                 <span>{u.lastSeenAt ? t("admin.seen", { when: ago(u.lastSeenAt) }) : t("admin.neverSeen")}</span>
               </div>
@@ -354,6 +376,32 @@
                 {#if f.hasLogs}<button class="btn btn-sm" disabled={busy.has(`log-${f.id}`)} onclick={() => openLog(f)}>{t("admin.openLog")}</button>{/if}
                 <button class="btn btn-sm" onclick={() => resolveFeedback(f)}>{f.resolvedAt ? t("admin.reopen") : t("admin.resolve")}</button>
                 <button class="btn btn-sm btn-ghost danger" onclick={() => deleteFeedback(f)}>{t("common.delete")}</button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if tab === "gifs" && gifs}
+      {#if gifs.length === 0}
+        <p class="muted empty-line">{t("admin.gifsEmpty")}</p>
+      {:else}
+        <ul class="rows">
+          {#each gifs as g (g.id)}
+            <li class:busy={busy.has(g.id)}>
+              <img class="thumb gif-thumb" src={g.url} alt="" loading="lazy" />
+              <div class="main">
+                <div class="line"><strong>{g.title}</strong></div>
+                <div class="meta">
+                  <span>{t("admin.by")} <button class="link" onclick={() => openProfile(g.owner.username)}>{g.owner.displayName}</button></span>
+                  <span>{ago(g.createdAt)}</span>
+                  <span>{formatSize(g.sizeBytes)}</span>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-sm" onclick={() => api.copyText(g.url).then(() => toast(t("common.linkCopied"), "success"), failed)}>
+                  {t("common.copyLink")}
+                </button>
+                <button class="btn btn-sm btn-danger" onclick={() => deleteGif(g)}>{t("common.delete")}</button>
               </div>
             </li>
           {/each}
@@ -512,6 +560,10 @@
   .rows li.busy {
     opacity: 0.5;
     pointer-events: none;
+  }
+
+  .gif-thumb {
+    object-fit: contain;
   }
 
   .thumb {

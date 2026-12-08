@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, typ
 import type { GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
-import { clipFavorites, clipTags, clipViews, clips, users } from '../db/schema.js';
+import { clipFavorites, clipTags, clipViews, clips, gifs, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
 import { friendsExpr, listFriendRows } from '../friends/repo.js';
 import { blockedEitherWay } from '../safety/blocks.js';
@@ -264,12 +264,15 @@ export async function listGames(
   return rows.map((r) => ({ gameName: r.gameName!, steamAppId: r.steamAppId ?? null, count: Number(r.count) }));
 }
 
+/** Your clips and GIFs on the server, and the bytes they take together. */
 export async function getUserStorage(db: Db, userId: string): Promise<MyStorage> {
-  const [row] = await db
-    .select({ clips: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8` })
-    .from(clips)
-    .where(eq(clips.userId, userId));
-  return { clips: Number(row!.clips), bytes: Number(row!.bytes) };
+  const sizes = (table: typeof clips | typeof gifs) =>
+    db
+      .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${table.sizeBytes}), 0)::float8` })
+      .from(table)
+      .where(eq(table.userId, userId));
+  const [[c], [g]] = await Promise.all([sizes(clips), sizes(gifs)]);
+  return { clips: Number(c!.n), gifs: Number(g!.n), bytes: Number(c!.bytes) + Number(g!.bytes) };
 }
 
 /**

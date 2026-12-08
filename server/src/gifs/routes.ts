@@ -13,6 +13,7 @@ import { gifs } from '../db/schema.js';
 import { requireUser } from '../auth/plugin.js';
 import { newClipId } from '../clips/ids.js';
 import { probeGif } from '../clips/media.js';
+import { addNotice } from '../users/notices.js';
 
 /** The biggest GIF the app may send. The app aims far lower (Discord loads big GIFs slowly). */
 export const MAX_GIF_BYTES = 15 * 1024 * 1024;
@@ -118,12 +119,19 @@ export async function gifRoutes(app: FastifyInstance): Promise<void> {
     return rows.map((r) => toGif(r, config.baseUrl));
   });
 
+  // The owner deletes a GIF, or an admin deletes anyone's (the owner is told, as for clips).
   app.delete('/api/gifs/:id', { preHandler: requireUser }, async (req, reply) => {
     const p = idParam.safeParse(req.params);
     if (!p.success) return reply.code(404).send({ error: 'not_found' });
-    const [row] = await db.select().from(gifs).where(and(eq(gifs.id, p.data.id), eq(gifs.userId, req.user!.id)));
+    const user = req.user!;
+    const mine = eq(gifs.userId, user.id);
+    const [row] = await db.select().from(gifs).where(user.isAdmin ? eq(gifs.id, p.data.id) : and(eq(gifs.id, p.data.id), mine));
     if (!row) return reply.code(404).send({ error: 'not_found' });
     await removeGif(app, row);
+    if (row.userId !== user.id) {
+      // A clip notice, so apps that don't know GIFs show it too.
+      await addNotice(db, { userId: row.userId, kind: 'clip_deleted', clipTitle: `GIF: ${row.title}` });
+    }
     return reply.code(204).send();
   });
 }

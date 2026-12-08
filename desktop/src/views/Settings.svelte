@@ -1196,7 +1196,7 @@
         <p class="muted account-storage">
           {t("settings.account.storage")}:
           {#if storage}
-            {t("common.clipCount", { count: storage.clips })} · {formatSize(storage.bytes)}
+            {t("common.clipCount", { count: storage.clips })}{#if storage.gifs} · {t("settings.gifCount", { count: storage.gifs })}{/if} · {formatSize(storage.bytes)}
           {:else if storageFailed}
             {t("settings.account.unreachable")}
           {:else}

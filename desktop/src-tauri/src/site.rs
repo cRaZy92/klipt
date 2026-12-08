@@ -301,11 +301,11 @@ fn login_of(answer: &Value) -> Result<(String, Me)> {
 
 // --- The admin page -------------------------------------------------------------------------
 
-/// One part of the admin page: `stats`, `users`, `queue`, `feedback` or `transcodes`.
+/// One part of the admin page: `stats`, `users`, `queue`, `feedback`, `transcodes` or `gifs`.
 #[tauri::command]
 pub async fn admin_get(app: AppHandle, part: String) -> Result<Value> {
     let path = match part.as_str() {
-        "stats" | "users" | "queue" | "feedback" | "transcodes" => format!("/api/admin/{part}"),
+        "stats" | "users" | "queue" | "feedback" | "transcodes" | "gifs" => format!("/api/admin/{part}"),
         _ => return Err(AppError::InvalidInput("unknown admin list".into())),
     };
     get(&app, &path).await
@@ -326,6 +326,13 @@ pub async fn admin_queue_action(app: AppHandle, id: String, action: String) -> R
 pub async fn admin_set_clip_hidden(app: AppHandle, id: String, hidden: bool) -> Result<()> {
     let id = checked_id(&id)?.to_string();
     patch_empty(&app, &format!("/api/admin/clips/{id}"), json!({ "hidden": hidden })).await
+}
+
+/// Deletes anyone's GIF from the server (admins only; its owner gets a notice).
+#[tauri::command]
+pub async fn admin_delete_gif(app: AppHandle, id: String) -> Result<()> {
+    let id = checked_id(&id)?.to_string();
+    delete(&app, &format!("/api/gifs/{id}")).await
 }
 
 /// Deletes anyone's clip from the server (admins only).

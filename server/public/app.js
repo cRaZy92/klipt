@@ -391,6 +391,13 @@
         var hide = btn.dataset.hidden !== 'true';
         await api('PATCH', '/api/admin/clips/' + encodeURIComponent(clipRow.dataset.clipId), { hidden: hide });
         location.reload();
+      } else if (action === 'admin-delete-gif') {
+        var gifRow = btn.closest('[data-gif-id]');
+        if (!confirm('Delete this GIF for good? Its link stops working everywhere, and its owner is told.')) return;
+        btn.disabled = true;
+        await api('DELETE', '/api/gifs/' + encodeURIComponent(gifRow.dataset.gifId));
+        gifRow.remove();
+        toast('GIF deleted');
       } else if (action === 'toggle-user') {
         var u = btn.closest('[data-user-id]');
         var disable = btn.dataset.disabled !== 'true';

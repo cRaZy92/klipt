@@ -276,6 +276,7 @@ pub fn run() {
             site::admin_queue_action,
             site::admin_set_clip_hidden,
             site::admin_delete_clip,
+            site::admin_delete_gif,
             site::admin_set_user_disabled,
             site::admin_password_link,
             site::admin_resolve_feedback,

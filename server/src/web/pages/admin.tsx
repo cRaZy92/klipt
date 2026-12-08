@@ -1,4 +1,4 @@
-import type { AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
+import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
 import type { GameShare, WeekActivity } from '../../admin/queries.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { formatDuration, formatGB, formatSize, relativeDate, skDate } from '../components.js';
@@ -223,6 +223,7 @@ export function AdminPage(props: {
   games: GameShare[];
   feedback: FeedbackItem[];
   queue: QueueItem[];
+  gifs: AdminGif[];
 }): JSX.Element {
   const { stats } = props;
   const openQueue = props.queue.filter((q) => !q.resolvedAt).length;
@@ -236,6 +237,7 @@ export function AdminPage(props: {
       <div class="stats">
         <div class="stat"><b>{stats.users}</b><span>users</span></div>
         <div class="stat"><b>{stats.clips}</b><span>clips</span></div>
+        <div class="stat"><b>{stats.gifs}</b><span>{stats.gifs === 1 ? 'GIF' : 'GIFs'}</span></div>
         <div class="stat"><b>{formatGB(stats.storageBytes)}</b><span>storage</span></div>
         {stats.freeBytes !== null && (
           <div
@@ -267,6 +269,9 @@ export function AdminPage(props: {
       </h2>
       <FeedbackSection items={props.feedback} />
 
+      <h2 id="gifs">GIFs</h2>
+      <GifSection gifs={props.gifs} />
+
       <h2>Users</h2>
       <ul class="rows plain">
         {users.map((u) => (
@@ -279,6 +284,7 @@ export function AdminPage(props: {
               {u.disabled ? <span class="badge">disabled</span> : ''}
               <div class="meta">
                 <span>{u.clipCount === 1 ? '1 clip' : `${u.clipCount} clips`}</span>
+                {u.gifCount > 0 ? <span>{u.gifCount === 1 ? '1 GIF' : `${u.gifCount} GIFs`}</span> : ''}
                 <span>joined {relativeDate(new Date(u.createdAt))}</span>
                 <span>{u.lastSeenAt ? `seen ${relativeDate(new Date(u.lastSeenAt))}` : 'never seen'}</span>
               </div>
@@ -312,6 +318,31 @@ export function AdminPage(props: {
         ))}
       </ul>
     </Layout>
+  );
+}
+
+/** Everyone's latest GIFs: their links are public, so the admin can look and delete one. */
+function GifSection(props: { gifs: AdminGif[] }): JSX.Element {
+  if (props.gifs.length === 0) return <p class="empty">No GIFs yet. People make them in the app's editor.</p>;
+  return (
+    <ul class="admin-gifs plain">
+      {props.gifs.map((g) => (
+        <li class="admin-gif" data-gif-id={g.id}>
+          <a class="admin-gif-pic" href={e(g.url)} target="_blank" rel="noopener">
+            <img src={e(g.url)} alt={e(g.title)} loading="lazy" decoding="async" />
+          </a>
+          <div class="admin-gif-info">
+            <strong title={e(g.title)}>{e(g.title)}</strong>
+            <span class="meta">
+              <a href={`/u/${encodeURIComponent(g.owner.username)}`}>{e(g.owner.displayName)}</a>
+              <span>{relativeDate(new Date(g.createdAt))}</span>
+              <span>{formatSize(g.sizeBytes)}</span>
+            </span>
+          </div>
+          <button type="button" class="btn small danger" data-action="admin-delete-gif">Delete</button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -88,6 +88,8 @@
   "admin.deleteClip": "Delete clip",
   "admin.deleteClipBody": "It's deleted from the server for good: its link stops working for everyone.",
   "admin.deleteClipTitle": "Delete “{title}”?",
+  "admin.deleteGifBody": "It's deleted from the server for good: its link stops working everywhere, Discord favourites too. Its owner gets a notice.",
+  "admin.deleteGifTitle": "Delete GIF “{title}”?",
   "admin.deleteReportBody": "It's gone for good, with its log.",
   "admin.deleteReportTitle": "Delete this report?",
   "admin.disable": "Disable",
@@ -100,6 +102,12 @@
   "admin.feedbackEmpty": "Nothing yet. People send problems and ideas from the app's Settings or their Account page.",
   "admin.fromApp": "from the app",
   "admin.fromWebsite": "from the website",
+  "admin.gifCount": {
+    "one": "{count} GIF",
+    "other": "{count} GIFs"
+  },
+  "admin.gifDeleted": "GIF deleted",
+  "admin.gifsEmpty": "No GIFs yet.",
   "admin.hidden": "hidden",
   "admin.hideClip": "Hide clip",
   "admin.idea": "Idea",
@@ -132,6 +140,10 @@
   "admin.seen": "seen {when}",
   "admin.stat.free": "free",
   "admin.stat.freeLow": "free, uploads wait",
+  "admin.stat.gifs": {
+    "one": "GIF",
+    "other": "GIFs"
+  },
   "admin.stat.storage": "storage",
   "admin.stat.users": {
     "one": "user",
@@ -1312,6 +1324,10 @@
   "settings.general.startWithOs": "Start Klipt when I log in",
   "settings.general.startWithOsHelp": "It starts quietly in the tray.",
   "settings.general.title": "General",
+  "settings.gifCount": {
+    "one": "{count} GIF",
+    "other": "{count} GIFs"
+  },
   "settings.help.intro": "Something not working, or an idea? It goes straight to your admin.",
   "settings.help.logs": "Open logs folder",
   "settings.help.title": "Help",

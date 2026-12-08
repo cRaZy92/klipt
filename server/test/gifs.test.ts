@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createUser, makeTestApp, sessionFor, type TestApp } from './helpers.js';
 import { deleteAccount, exportAccount } from '../src/users/account.js';
+import { eq } from 'drizzle-orm';
+import { users } from '../src/db/schema.js';
 
 let t: TestApp;
 let a: { id: string; h: Record<string, string> };
@@ -82,5 +84,31 @@ describe('GIFs', () => {
     expect(data?.gifs).toEqual([expect.objectContaining({ id: made.id, fileUrl: made.url })]);
     await deleteAccount(t.app, a.id);
     expect(existsSync(join(t.dataDir, 'gifs', `${made.id}.gif`))).toBe(false);
+  });
+});
+
+describe('GIFs for admins and storage', () => {
+  it('count in your storage, the admin stats and the admin user list', async () => {
+    const made = (await post(a.h, await gif(1))).json();
+    const storage = (await t.app.inject({ method: 'GET', url: '/api/me/storage', headers: a.h })).json();
+    expect(storage).toEqual({ clips: 0, gifs: 1, bytes: made.sizeBytes });
+    await t.db.update(users).set({ isAdmin: true }).where(eq(users.id, b.id));
+    const stats = (await t.app.inject({ method: 'GET', url: '/api/admin/stats', headers: b.h })).json();
+    expect(stats).toMatchObject({ gifs: 1, storageBytes: made.sizeBytes });
+    const list = (await t.app.inject({ method: 'GET', url: '/api/admin/users', headers: b.h })).json();
+    expect(list.find((u: { id: string }) => u.id === a.id)).toMatchObject({ clipCount: 0, gifCount: 1, storageBytes: made.sizeBytes });
+  });
+
+  it("lists everyone's GIFs to admins, who may delete one (its owner is told)", async () => {
+    const made = (await post(a.h, await gif(1), 'rude')).json();
+    expect((await t.app.inject({ method: 'GET', url: '/api/admin/gifs', headers: b.h })).statusCode).toBe(403);
+    await t.db.update(users).set({ isAdmin: true }).where(eq(users.id, b.id));
+    const gifsList = (await t.app.inject({ method: 'GET', url: '/api/admin/gifs', headers: b.h })).json();
+    expect(gifsList).toEqual([expect.objectContaining({ id: made.id, title: 'rude', owner: { username: 'alice', displayName: 'alice' } })]);
+    const page = await t.app.inject({ method: 'GET', url: '/admin', headers: b.h });
+    expect(page.body).toContain(`data-gif-id="${made.id}"`);
+    expect((await t.app.inject({ method: 'DELETE', url: `/api/gifs/${made.id}`, headers: b.h })).statusCode).toBe(204);
+    const notices = (await t.app.inject({ method: 'GET', url: '/api/me/notices', headers: a.h })).json();
+    expect(notices[0]).toMatchObject({ kind: 'clip_deleted', clipTitle: 'GIF: rude' });
   });
 });

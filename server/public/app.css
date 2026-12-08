@@ -629,6 +629,13 @@ kbd { font-family: var(--font); font-weight: 650; font-size: .82em; padding: 2px
 .usage { display: grid; grid-template-columns: 160px 7ch; align-items: center; gap: 12px; flex: none; }
 .usage-track { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
 .usage-bar { display: block; height: 100%; width: calc(var(--v) * 100%); border-radius: 3px; background: var(--accent); }
+.admin-gifs { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin: 0 0 12px; padding: 0; }
+.admin-gif { display: grid; gap: 6px; min-width: 0; }
+.admin-gif-pic { display: block; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--surface-2); overflow: hidden; }
+.admin-gif-pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.admin-gif-info { display: grid; gap: 2px; min-width: 0; }
+.admin-gif-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-gif .btn { justify-self: start; }
 .usage-value { text-align: right; font-size: .88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }

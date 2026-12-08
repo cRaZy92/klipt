@@ -88,6 +88,8 @@
   "admin.deleteClip": "Vymazať klip",
   "admin.deleteClipBody": "Zo servera sa vymaže natrvalo: jeho odkaz prestane fungovať pre všetkých.",
   "admin.deleteClipTitle": "Vymazať „{title}“?",
+  "admin.deleteGifBody": "Zo servera sa zmaže natrvalo: jeho odkaz prestane fungovať všade, aj v obľúbených na Discorde. Jeho majiteľ dostane oznámenie.",
+  "admin.deleteGifTitle": "Zmazať GIF „{title}“?",
   "admin.deleteReportBody": "Zmizne natrvalo aj s logom.",
   "admin.deleteReportTitle": "Vymazať toto hlásenie?",
   "admin.disable": "Vypnúť",
@@ -100,6 +102,13 @@
   "admin.feedbackEmpty": "Zatiaľ nič. Ľudia posielajú problémy a nápady z Nastavení aplikácie alebo zo stránky Účet.",
   "admin.fromApp": "z aplikácie",
   "admin.fromWebsite": "z webu",
+  "admin.gifCount": {
+    "one": "{count} GIF",
+    "few": "{count} GIFy",
+    "other": "{count} GIFov"
+  },
+  "admin.gifDeleted": "GIF zmazaný",
+  "admin.gifsEmpty": "Zatiaľ žiadne GIFy.",
   "admin.hidden": "skrytý",
   "admin.hideClip": "Skryť klip",
   "admin.idea": "Nápad",
@@ -132,6 +141,11 @@
   "admin.seen": "naposledy {when}",
   "admin.stat.free": "voľné",
   "admin.stat.freeLow": "voľné, nahrávanie čaká",
+  "admin.stat.gifs": {
+    "one": "GIF",
+    "few": "GIFy",
+    "other": "GIFov"
+  },
   "admin.stat.storage": "úložisko",
   "admin.stat.users": {
     "one": "používateľ",
@@ -1357,6 +1371,11 @@
   "settings.general.startWithOs": "Spustiť Klipt po prihlásení",
   "settings.general.startWithOsHelp": "Spustí sa potichu v lište.",
   "settings.general.title": "Všeobecné",
+  "settings.gifCount": {
+    "one": "{count} GIF",
+    "few": "{count} GIFy",
+    "other": "{count} GIFov"
+  },
   "settings.help.intro": "Niečo nefunguje alebo máš nápad? Pôjde to rovno tvojmu adminovi.",
   "settings.help.logs": "Otvoriť priečinok s logmi",
   "settings.help.title": "Pomoc",

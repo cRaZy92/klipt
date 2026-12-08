@@ -56,6 +56,7 @@ describe('admin + registration', () => {
     expect(users_.find((x) => x.username === 'filmer')).toMatchObject({ clipCount: 2, storageBytes: 5_000_000_010, disabled: false });
     expect((await t.app.inject({ url: '/api/admin/stats', headers: adminHeaders })).json()).toEqual({
       users: 2,
+      gifs: 0,
       clips: 2,
       storageBytes: 5_000_000_010,
       freeBytes: expect.any(Number),

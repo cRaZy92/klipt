@@ -58,9 +58,10 @@ export function MePage(props: {
       <div class="page-head">
         <div>
           <h1>My clips</h1>
-          {storage.clips > 0 ? (
+          {storage.clips > 0 || (storage.gifs ?? 0) > 0 ? (
             <p class="page-sub" data-role="storage">
-              {storage.clips === 1 ? '1 clip' : `${storage.clips} clips`}, {formatSize(storage.bytes)} on the server
+              {storage.clips === 1 ? '1 clip' : `${storage.clips} clips`}
+              {storage.gifs ? (storage.gifs === 1 ? ', 1 GIF' : `, ${storage.gifs} GIFs`) : ''}, {formatSize(storage.bytes)} on the server
             </p>
           ) : (
             ''

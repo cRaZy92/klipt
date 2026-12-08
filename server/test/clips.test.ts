@@ -246,8 +246,8 @@ describe('my storage', () => {
     await addClip(b.id, { sizeBytes: 7 }, false);
     const res = await t.app.inject({ url: '/api/me/storage', headers: a.h });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ clips: 2, bytes: 3_000_000_500 });
-    expect((await t.app.inject({ url: '/api/me/storage', headers: admin.h })).json()).toEqual({ clips: 0, bytes: 0 });
+    expect(res.json()).toEqual({ clips: 2, gifs: 0, bytes: 3_000_000_500 });
+    expect((await t.app.inject({ url: '/api/me/storage', headers: admin.h })).json()).toEqual({ clips: 0, gifs: 0, bytes: 0 });
     expect((await t.app.inject({ url: '/api/me/storage' })).statusCode).toBe(401);
   });
 });

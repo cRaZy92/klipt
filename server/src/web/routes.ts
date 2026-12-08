@@ -203,7 +203,6 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     const canDelete = !!req.user && (req.user.id === found.clip.userId || req.user.isAdmin);
     const clip = toClip(found, config.baseUrl);
     const viewers = req.user?.id === found.clip.userId ? (await listViewers(db, clip.id)).map((v) => v.displayName) : undefined;
-    const signup = !req.user;
     const plan = clip.kind === 'clip' ? embedPlan(clip) : null;
     // Without a small copy the full video goes in the embed only when Discord can fetch it in time:
     // it gives up on a huge one (an upload still being compressed) and then shows no embed at all.
@@ -213,7 +212,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
         : clip.kind === 'clip' && clip.sizeBytes <= FULL_VIDEO_EMBED_MAX_BYTES
           ? { url: clip.videoUrl, width: clip.width, height: clip.height }
           : null;
-    return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, signup }) as string);
+    return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers }) as string);
   });
 
   // What Discord reads for the author line of a video embed (see shareOembed).

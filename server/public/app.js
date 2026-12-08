@@ -235,7 +235,7 @@
       } else if (kind === 'login') {
         await api('POST', '/api/auth/login', { username: data.username, password: data.password, client: 'web' });
       } else {
-        // The sign-up page or the form beside a shared clip. A referral link's code rides in a cookie.
+        // The sign-up page. A referral link's code rides in a cookie.
         var account = await api('POST', '/api/register', { username: data.username, password: data.password, acceptTerms: data.acceptTerms === 'on' });
         if (account && account.referral === 'invalid') {
           toast('That invite link was already used or expired. Your account is ready anyway.');

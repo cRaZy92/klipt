@@ -2,7 +2,7 @@ import type { Clip } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout } from '../layout.js';
-import { olderRecording, ReportDialog, skDate, TermsCheckbox, viewsLabel } from '../components.js';
+import { olderRecording, ReportDialog, skDate, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
 
 function meta(attr: 'property' | 'name', key: string, value: string | number): string {
@@ -68,28 +68,6 @@ export function shareHead(clip: Clip, embed: ShareEmbed | null = null): string {
     meta('name', 'twitter:card', 'player'),
     meta('name', 'theme-color', '#7c5cff'),
   ].join('\n');
-}
-
-/** Beside the clip for logged-out visitors: make an account right here, invited by the clip's owner. */
-function JoinCard(props: { clip: Clip }): JSX.Element {
-  const { clip } = props;
-  const here = `/c/${encodeURIComponent(clip.id)}`;
-  return (
-    <section class="join-card" aria-labelledby="join-title">
-      <h2 id="join-title">Create an account</h2>
-      {/* A new account first gets the install guide; its Continue button comes back here. */}
-      <form data-form="register" data-next={e(`/get-app?welcome=1&next=${encodeURIComponent(here)}`)} class="form">
-        <label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" title="3-24 letters, numbers or underscores" /></label>
-        <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="1024" /></label>
-        <TermsCheckbox />
-        <p class="error" role="alert" hidden></p>
-        <button class="btn primary" type="submit">Create account</button>
-      </form>
-      <p class="join-login">
-        Already have an account? <a href={e(`/login?next=${encodeURIComponent(here)}`)}>Log in</a>
-      </p>
-    </section>
-  );
 }
 
 /**
@@ -165,8 +143,6 @@ export function SharePage(props: {
   canDelete: boolean;
   /** Friends who watched it; only given to the owner. */
   viewers?: string[];
-  /** Offer a logged-out visitor an account, invited by the clip's owner. */
-  signup?: boolean;
 }): JSX.Element {
   const { clip } = props;
   const isOwner = !!props.user && props.user.username === clip.owner.username;
@@ -258,7 +234,6 @@ export function SharePage(props: {
               ''
             )}
           </div>
-          {props.signup && !props.user ? <JoinCard clip={clip} /> : ''}
         </aside>
         {props.user ? <AlbumPicker clipId={clip.id} /> : ''}
         {canReport ? <ReportDialog clipId={clip.id} loggedOut={!props.user} /> : ''}

@@ -142,17 +142,12 @@ describe('share page', () => {
 });
 
 describe('signing up from a share link', () => {
-  it('offers logged-out visitors an account beside the clip, not logged-in ones', async () => {
+  it('shows logged-out visitors no sign-up form beside the clip', async () => {
     const owner = await createUser(t.db, { username: 'kim' });
     await addClip(owner.id, 'joinclip0001', { visibility: 'link' });
     const page = await get('/c/joinclip0001');
-    expect(page.body).toContain('Create an account');
-    expect(page.body).toMatch(/<form data-form="register" data-next="\/get-app\?welcome=1&amp;next=%2Fc%2Fjoinclip0001"/);
-    expect(page.body).not.toContain('name="clipId"');
-    expect(page.body).toContain('href="/login?next=%2Fc%2Fjoinclip0001"');
-    const { cookie } = await sessionFor(t.db, owner.id);
-    const mine = await t.app.inject({ url: '/c/joinclip0001', headers: { cookie } });
-    expect(mine.body).not.toContain('data-form="register"');
+    expect(page.statusCode).toBe(200);
+    expect(page.body).not.toContain('data-form="register"');
   });
 
   it("signing up there doesn't make you the clip owner's friend", async () => {

@@ -377,17 +377,6 @@ body:has(.share) .topbar { padding-inline: max(16px, calc((100% - 1840px) / 2 + 
 @media (min-width: 1200px) {
   .share video, .share img.shot { width: min(calc(100% - 368px), calc((100vh - 140px) * var(--ar, 16/9))); }
 }
-/* Share page, logged out: sign up right beside the clip. On wide screens the video leaves room for
-   the card next to it, so it shows without scrolling. */
-@media (min-width: 960px) {
-  .share:has(.join-card) video, .share:has(.join-card) img.shot { width: min(calc(100% - 428px), calc((100vh - 140px) * var(--ar, 16/9))); }
-}
-.join-card { margin-top: 28px; max-width: 400px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.join-card h2 { margin: 0 0 14px; font-size: 1.15rem; }
-.join-card .form { gap: 10px; }
-.join-login { margin: 14px 0 0; color: var(--text-muted); font-size: .9rem; }
-.join-login a { color: var(--accent-text); font-weight: 550; }
-.join-login a:hover { text-decoration: underline; }
 
 /* ── Albums ────────────────────────────────────────────── */
 .album-new { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 420px; }

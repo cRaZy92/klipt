@@ -17,6 +17,8 @@ export const PART_LEVELS = [0, 0.25, 0.5] as const;
 export const AUDIO_RAMP_MS = 30;
 /** The loudest a part can be turned up to: twice its track's volume (`MAX_AUDIO_LEVEL` in the core). */
 export const MAX_PART_LEVEL = 2;
+/** The loudest a track's slider goes, in percent (the core takes volumes up to 2.0). */
+export const MAX_TRACK_VOLUME = 200;
 /** The top of an audio lane's volume line: 200%. 100% sits in the middle, as the waveform's centre. */
 export const LANE_TOP_GAIN = 2;
 
@@ -187,10 +189,10 @@ export function levelForGain(gain: number, trackGain: number): number {
   return Math.abs(rounded - 1) <= SNAP ? 1 : rounded;
 }
 
-/** A track's slider (0–100) for the volume line dragged to `gain` outside any part. */
+/** A track's slider (0–MAX_TRACK_VOLUME) for the volume line dragged to `gain` outside any part, snapped to 100% nearby. */
 export function volumeForGain(gain: number): number {
-  const v = Math.round(Math.min(1, Math.max(0, gain)) * 100);
-  return v >= 100 - SNAP * 100 ? 100 : v;
+  const v = Math.round(Math.min(MAX_TRACK_VOLUME / 100, Math.max(0, gain)) * 100);
+  return Math.abs(v - 100) <= SNAP * 100 ? 100 : v;
 }
 
 /** The index (in `parts`) of the part on `track` that `ms` is inside, or -1. */

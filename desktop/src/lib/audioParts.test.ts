@@ -141,8 +141,8 @@ describe("the volume line", () => {
     expect(levelForGain(-1, 1)).toBe(0);
   });
 
-  it("turns a dragged gain outside parts into the track's slider (at most 100)", () => {
-    expect([0, 0.333, 0.97, 1.6].map(volumeForGain)).toEqual([0, 33, 100, 100]);
+  it("turns a dragged gain outside parts into the track's slider (at most 200)", () => {
+    expect([0, 0.333, 0.97, 1.03, 1.6, 2.5, -1].map(volumeForGain)).toEqual([0, 33, 100, 100, 160, 200, 0]);
   });
 
   it("finds the part under a time on one track", () => {

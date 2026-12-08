@@ -29,6 +29,7 @@
     levelForGain,
     levelLabel,
     lineGainAt,
+    MAX_TRACK_VOLUME,
     movePart,
     MIN_AUDIO_PART_MS,
     partIndexAt,
@@ -56,7 +57,7 @@
     /** The share of the clip (0–1) `peaks` covers: all of it, or a part around a zoomed-in view. */
     peaksFrom: number;
     peaksTo: number;
-    /** 0–100. */
+    /** 0–200. */
     volume: number;
     muted: boolean;
   }
@@ -1146,11 +1147,11 @@
           class="range"
           type="range"
           min="0"
-          max="100"
+          max={MAX_TRACK_VOLUME}
           step="1"
           value={tr.volume}
           disabled={locked}
-          style:--fill="{tr.volume}%"
+          style:--fill="{(tr.volume / MAX_TRACK_VOLUME) * 100}%"
           aria-label={t("lanes.volume", { track: tr.name })}
           oninput={(e) => onvolume(tr.key, Number(e.currentTarget.value))}
         />

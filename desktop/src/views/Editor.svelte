@@ -41,7 +41,7 @@
   import { addZoomAt, removeZoom, sameZooms, setZoomBox, zoomAt, zoomIndexAt } from "../lib/zoom";
   import { addBlurAt, blurIndexAt, removeBlur, sameBlurs } from "../lib/blur";
   import type { AudioRange, BlurRange, ClipInputs, InputDisplay, SubtitleRange, ZoomRange } from "../lib/api";
-  import { addPart, nextLevel, removePart, sameParts, setPartLevel } from "../lib/audioParts";
+  import { addPart, MAX_TRACK_VOLUME, nextLevel, removePart, sameParts, setPartLevel } from "../lib/audioParts";
   import {
     MAX_SUBTITLE_CHARS,
     addSubtitleAt,
@@ -171,7 +171,7 @@
   let micVolume = $state(100);
   let voiceVolume = $state(100);
   let masterVolume = $state(100);
-  /** The other audio tracks' sliders (0–100), by track index. */
+  /** The other audio tracks' sliders (0–200), by track index. */
   let extraVolumes = $state<Record<number, number>>({});
   /** A muted track's level before it was muted, by engine key (editor UI only, not saved). */
   let unmuteLevels = $state<Record<string, number>>({});
@@ -531,9 +531,9 @@
     });
   });
 
-  /** A stored gain (0.0–2.0 in the library) as a 0–100% slider value. */
-  function percent(gain: number): number {
-    return Number.isFinite(gain) ? Math.round(Math.min(1, Math.max(0, gain)) * 100) : 100;
+  /** A stored gain (0.0–2.0 in the library) as a 0–`max`% slider value. */
+  function percent(gain: number, max = MAX_TRACK_VOLUME): number {
+    return Number.isFinite(gain) ? Math.round(Math.min(max / 100, Math.max(0, gain)) * 100) : 100;
   }
 
   async function load() {
@@ -548,7 +548,7 @@
       gameVolume = percent(d.clip.gameVolume);
       micVolume = percent(d.clip.micVolume);
       voiceVolume = percent(d.clip.voiceVolume ?? 1);
-      masterVolume = percent(d.clip.masterVolume ?? 1);
+      masterVolume = percent(d.clip.masterVolume ?? 1, 100);
       extraVolumes = Object.fromEntries(d.extraTracks.map((t) => [t.index, percent(d.clip.extraVolumes?.[t.index] ?? 1)]));
       blurVideo = d.clip.blurVideo ?? false;
       zooms = d.clip.zoomRanges ?? [];
@@ -613,7 +613,7 @@
     return Number(key.slice("track-".length));
   }
 
-  /** A track's slider (0–100) by its engine key. */
+  /** A track's slider (0–200) by its engine key. */
   function volumeOf(key: string): number {
     if (key === "game") return gameVolume;
     if (key === "mic") return micVolume;
@@ -742,7 +742,7 @@
     };
   });
 
-  // Playback gain: the sliders' 0–100% is a gain of 0.0–1.0; Master scales every track. A track
+  // Playback gain: a track slider's 0–200% is a gain of 0.0–2.0 (Master's 0–100%, 0.0–1.0); Master scales every track. A track
   // still loading drops its gain, so these run again once the audio is ready.
   $effect(() => {
     if (audioReady && !silent) engine.setMaster(masterVolume / 100);

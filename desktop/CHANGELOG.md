@@ -15,6 +15,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   just the GIF, and its ☆ keeps it in your Discord GIF favourites. All your GIFs are on the new
   GIFs screen, where a click copies the link. Your storage in Settings → Account counts them
   too, and admins see everyone's GIFs on the Admin screen, where they can delete one.
+- Labels for sorting your clips, like "used" or "needs edit": pick Labels… in a clip's menu,
+  Label for several selected clips, or the label button next to the star in the editor. Clips
+  show their labels, and My clips gets a Labels row: click a label to see only those clips,
+  right-click it to hide them, or pick No label for clips you haven't sorted yet. Labels are
+  yours alone and follow you to every PC you log in on.
 
 ### Fixed
 

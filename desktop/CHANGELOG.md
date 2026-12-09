@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.13.0 — 2026-12-09
+
+### New
+
 - React to clips: pick your honest reaction (💀 😂 🔥 😳 🗿 😐) under any clip, in the app or on
   its web page. Visitors without an account can react too. On your own clips you see who reacted.
 - Make GIFs for reactions: trim a clip to at most 10 seconds and press GIF in the editor. Klipt
@@ -22,8 +28,6 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   show their labels, and My clips gets a Labels row: click a label to see only those clips,
   right-click it to hide them, or pick No label for clips you haven't sorted yet. Labels are
   yours alone and follow you to every PC you log in on.
-
-### Fixed
 
 ## 1.12.0 — 2026-12-08
 

@@ -176,6 +176,13 @@
       "when": 1796741364616,
       "tag": "0024_clip_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796815966103,
+      "tag": "0025_clip_reactions",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,8 @@
 import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
-import type { GameCount, MyStorage } from '@klipt/shared';
+import type { ClipReactions, GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
-import { clipFavorites, clipLabels, clipTags, clipViews, clips, gifs, labels, users } from '../db/schema.js';
+import { clipFavorites, clipLabels, clipReactions, clipTags, clipViews, clips, gifs, labels, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
 import { friendsExpr, listFriendRows } from '../friends/repo.js';
 import { blockedEitherWay } from '../safety/blocks.js';
@@ -22,6 +22,8 @@ export interface ClipWithOwner {
   favorite: boolean;
   /** The owner's labels on it, oldest label first; only when the viewer is the owner. */
   labels?: string[] | null;
+  /** "My honest reaction" counts and the viewer's own pick. */
+  reactions?: ClipReactions;
 }
 
 export { displayNameOf };
@@ -42,6 +44,24 @@ function favoriteExpr(userId: string | null | undefined): SQL<boolean> {
 function labelsExpr(userId: string | null | undefined): SQL<string[] | null> {
   if (!userId) return sql<null>`null`;
   return sql<string[] | null>`case when ${clips.userId} = ${userId} then coalesce((select array_agg(l.id order by l.created_at, l.id) from ${clipLabels} cl join ${labels} l on l.id = cl.label_id where cl.clip_id = ${clips.id} and l.user_id = ${userId}), '{}') end`;
+}
+
+/**
+ * A clip's reactions: counts per emoji (leaving out users its owner blocked, or who blocked the
+ * owner) and the reaction of `userId`, or of the logged-out browser `visitorId`.
+ */
+function reactionsExpr(userId: string | null | undefined, visitorId?: string | null): SQL<ClipReactions> {
+  const mine = userId
+    ? sql`(select cr.emoji from ${clipReactions} cr where cr.clip_id = ${clips.id} and cr.user_id = ${userId})`
+    : visitorId
+      ? sql`(select cr.emoji from ${clipReactions} cr where cr.clip_id = ${clips.id} and cr.visitor_id = ${visitorId})`
+      : sql`null::text`;
+  return sql<ClipReactions>`jsonb_build_object(
+    'counts', coalesce((select jsonb_object_agg(r.emoji, r.n) from (
+      select cr.emoji, count(*)::int as n from ${clipReactions} cr
+      where cr.clip_id = ${clips.id} and (cr.user_id is null or not ${blockedEitherWay(sql`${clips.userId}`, sql`cr.user_id`)})
+      group by cr.emoji) r), '{}'::jsonb),
+    'mine', ${mine})`;
 }
 
 /** Clips `username` is tagged in. */
@@ -206,7 +226,7 @@ export async function listClips(
     : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
     : [desc(clips.createdAt), desc(clips.id)];
   const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id), reactions: reactionsExpr(viewer?.id) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(and(...conds))
@@ -343,10 +363,13 @@ export async function listFriendRefs(db: Db, userId: string): Promise<UserRefRow
   return (await listFriendRows(db, userId)).friends;
 }
 
-/** A clip; `favorite` says whether `viewerId` starred it. */
-export async function getClip(db: Db, id: string, viewerId?: string | null): Promise<ClipWithOwner | null> {
+/**
+ * A clip; `favorite` says whether `viewerId` starred it, `reactions.mine` what `viewerId` (or, logged
+ * out, the browser `visitorId`) reacted with.
+ */
+export async function getClip(db: Db, id: string, viewerId?: string | null, visitorId?: string | null): Promise<ClipWithOwner | null> {
   const [row] = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(eq(clips.id, id));
@@ -392,7 +415,7 @@ export async function listFavoritesOf(
   limit: number,
 ): Promise<{ items: ClipWithOwner[]; lastStarredAt: Date | null }> {
   const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), starredAt: clipFavorites.createdAt })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), reactions: reactionsExpr(viewer?.id), starredAt: clipFavorites.createdAt })
     .from(clipFavorites)
     .innerJoin(clips, eq(clips.id, clipFavorites.clipId))
     .innerJoin(users, eq(users.id, clips.userId))

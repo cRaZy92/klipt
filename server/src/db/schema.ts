@@ -1,4 +1,6 @@
-import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+
+import { sql } from 'drizzle-orm';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -271,6 +273,26 @@ export const clipLabels = pgTable(
     labelId: text('label_id').notNull().references(() => labels.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.clipId, t.labelId] }), index('clip_labels_label_idx').on(t.labelId)],
+);
+
+/**
+ * "My honest reaction": one emoji per person per clip, from an account (`user_id`) or a logged-out
+ * browser (`visitor_id`, the `klipt_rx` cookie).
+ */
+export const clipReactions = pgTable(
+  'clip_reactions',
+  {
+    clipId: text('clip_id').notNull().references(() => clips.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    visitorId: text('visitor_id'),
+    emoji: text('emoji').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('clip_reactions_user_idx').on(t.clipId, t.userId),
+    uniqueIndex('clip_reactions_visitor_idx').on(t.clipId, t.visitorId),
+    check('clip_reactions_one_reactor', sql`(${t.userId} is null) <> (${t.visitorId} is null)`),
+  ],
 );
 
 /** A named list of clips (anyone's, in the owner's order) with one share link: `/a/<id>`, the id is the secret. */

@@ -385,6 +385,38 @@ export interface Clip {
   thumbnailUrl: string;
   /** An admin hid it after a report: only you (its owner) and admins see it. */
   hidden?: boolean;
+  /** "My honest reaction" counts and the viewer's own pick. Missing from older servers. */
+  reactions?: ClipReactions;
+}
+
+/** The emojis anyone may react to a clip with ("My honest reaction"), in display order. */
+export const REACTION_EMOJIS = ['💀', '😂', '🔥', '😳', '🗿', '😐'] as const;
+export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
+
+export interface ClipReactions {
+  /** Reactions per emoji; emojis nobody picked are left out. */
+  counts: Partial<Record<ReactionEmoji, number>>;
+  /** The viewer's own reaction (`PUT /api/clips/:id/reaction`), null for none. */
+  mine: ReactionEmoji | null;
+}
+
+/** Who reacted with one emoji: `GET /api/clips/:id/reactors`, only for the clip's owner. */
+export interface ClipReactor {
+  emoji: ReactionEmoji;
+  /** Users in the order they reacted. */
+  users: UserRef[];
+  /** Logged-out visitors. */
+  visitors: number;
+}
+
+/** The most picked reaction (ties go to the earlier emoji in `REACTION_EMOJIS`), or null for none. */
+export function topReaction(counts: ClipReactions['counts']): { emoji: ReactionEmoji; count: number } | null {
+  let top: { emoji: ReactionEmoji; count: number } | null = null;
+  for (const emoji of REACTION_EMOJIS) {
+    const count = counts[emoji] ?? 0;
+    if (count > 0 && (!top || count > top.count)) top = { emoji, count };
+  }
+  return top;
 }
 
 export interface ClipList {

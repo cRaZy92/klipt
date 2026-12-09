@@ -50,8 +50,8 @@ visitors on a share link.
   viewer may not see the clip (the same visibility check as `getClip`) and 403 for the clip's owner.
   It answers with the new `reactions` object.
 - Clip JSON (single clip, Feed and lists) gains `reactions: { counts: Record<emoji, number>, mine:
-  emoji | null }`. On a single clip, the owner also gets `reactors`: a list of `{ emoji, users:
-  UserRef[], visitors: number }`. Counts are computed with GROUP BY when the clip is read, and
+  emoji | null }`. Who reacted comes from an owner-only `GET /api/clips/:id/reactors` (list of
+  `{ emoji, users: UserRef[], visitors: number }`), like `/viewers` *(Claude's call, in the plan)*. Counts are computed with GROUP BY when the clip is read, and
   nothing is stored. Block rules: a blocked user's reaction isn't counted for the clip's owner
   *(Claude's call: same as tags)*.
 - Older desktop apps ignore the new fields, so no compat path is needed.

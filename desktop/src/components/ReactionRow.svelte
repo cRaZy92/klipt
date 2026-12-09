@@ -12,6 +12,13 @@
     readonly?: boolean;
     onpick?: (emoji: ReactionEmoji) => void;
   } = $props();
+
+  // The emoji just picked plays a short pop (not one already picked when the row appears).
+  let popped = $state<ReactionEmoji | null>(null);
+  function choose(emoji: ReactionEmoji) {
+    popped = reactions.mine === emoji ? null : emoji;
+    onpick?.(emoji);
+  }
 </script>
 
 <section class="reactions" aria-label={t("player.reaction")}>
@@ -23,9 +30,11 @@
         type="button"
         class="rx"
         class:on={reactions.mine === emoji}
+        class:pop={popped === emoji && reactions.mine === emoji}
         aria-pressed={reactions.mine === emoji}
         disabled={readonly}
-        onclick={() => onpick?.(emoji)}
+        onclick={() => choose(emoji)}
+        onanimationend={() => (popped = null)}
       >
         <span class="e">{emoji}</span>{#if n > 0}<span>{n}</span>{/if}
       </button>
@@ -53,6 +62,7 @@
     gap: 6px;
   }
   .rx {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -89,5 +99,50 @@
   .e {
     font-size: 18px;
     line-height: 1;
+  }
+  .rx.pop .e {
+    animation: rx-pop 0.45s var(--ease-out);
+  }
+  .rx.pop::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 2px solid var(--accent);
+    animation: rx-ring 0.5s ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes rx-pop {
+    0% {
+      transform: scale(1);
+    }
+    30% {
+      transform: scale(1.55) rotate(-12deg) translateY(-3px);
+    }
+    55% {
+      transform: scale(0.9) rotate(6deg);
+    }
+    80% {
+      transform: scale(1.08) rotate(-2deg);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes rx-ring {
+    from {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.35);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rx.pop .e,
+    .rx.pop::after {
+      animation: none;
+    }
   }
 </style>

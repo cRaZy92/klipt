@@ -311,6 +311,13 @@
       } else if (action === 'react') {
         var box = btn.closest('.reactions');
         var emoji = btn.classList.contains('on') ? null : btn.dataset.emoji;
+        if (emoji) {
+          // A short pop on the click itself, not after the server answers.
+          btn.classList.remove('pop');
+          void btn.offsetWidth; // restart the animation
+          btn.classList.add('pop');
+          btn.addEventListener('animationend', function () { btn.classList.remove('pop'); }, { once: true });
+        }
         var now = await api('PUT', '/api/clips/' + clipRow.dataset.clipId + '/reaction', { emoji: emoji });
         box.querySelectorAll('[data-action=react]').forEach(function (b) {
           var on = now.mine === b.dataset.emoji;

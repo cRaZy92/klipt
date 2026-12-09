@@ -392,6 +392,12 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .rx:disabled { cursor: default; color: var(--text-muted); }
 .rx .e { font-size: 20px; line-height: 1; }
 .rx .n:empty { display: none; }
+.rx { position: relative; }
+.rx.pop .e { animation: rx-pop .45s var(--ease-out); }
+.rx.pop::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; border: 2px solid var(--accent); animation: rx-ring .5s ease-out forwards; pointer-events: none; }
+@keyframes rx-pop { 0% { transform: scale(1); } 30% { transform: scale(1.55) rotate(-12deg) translateY(-3px); } 55% { transform: scale(.9) rotate(6deg); } 80% { transform: scale(1.08) rotate(-2deg); } 100% { transform: none; } }
+@keyframes rx-ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
+@media (prefers-reduced-motion: reduce) { .rx.pop .e, .rx.pop::after { animation: none; } }
 .reactors { margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 .top-rx { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-weight: 600; }
 .link-btn { font: inherit; font-weight: 600; padding: 0; margin-left: 8px; border: 0; background: none; color: var(--accent-text); cursor: pointer; }

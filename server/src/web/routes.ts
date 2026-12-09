@@ -19,6 +19,7 @@ import { HomePage } from './pages/home.js';
 import { listReferrals, referrerOf, REF_COOKIE } from '../referrals/routes.js';
 import { ResetPage } from './pages/reset.js';
 import { displayNameOf, getClip, mayOpenHidden, listUpNext, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type ClipSort, type Scope } from '../clips/repo.js';
+import { listReactors, visitorIdOf } from '../clips/reactions.js';
 import { AdminPage, TranscodeSection } from './pages/admin.js';
 import { FeedPage } from './pages/feed.js';
 import { GetAppPage } from './pages/getApp.js';
@@ -196,13 +197,14 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   // Public: the id is the secret (link-only clips are shareable too).
   app.get('/c/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const found = /^[A-Za-z0-9_-]{12}$/.test(id) ? await getClip(db, id, req.user?.id) : null;
+    const found = /^[A-Za-z0-9_-]{12}$/.test(id) ? await getClip(db, id, req.user?.id, req.user ? null : visitorIdOf(req)) : null;
     if (!found || !mayOpenHidden(found.clip, req.user)) {
       return html(reply, NotFoundPage({ user: req.user, message: "This clip doesn't exist or was deleted." }) as string, 404);
     }
     const canDelete = !!req.user && (req.user.id === found.clip.userId || req.user.isAdmin);
     const clip = toClip(found, config.baseUrl);
     const viewers = req.user?.id === found.clip.userId ? (await listViewers(db, clip.id)).map((v) => v.displayName) : undefined;
+    const reactors = req.user?.id === found.clip.userId ? await listReactors(db, clip.id, found.clip.userId, config.baseUrl) : undefined;
     const plan = clip.kind === 'clip' ? embedPlan(clip) : null;
     // Without a small copy the full video goes in the embed only when Discord can fetch it in time:
     // it gives up on a huge one (an upload still being compressed) and then shows no embed at all.
@@ -213,7 +215,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
           ? { url: clip.videoUrl, width: clip.width, height: clip.height }
           : null;
     const upNext = clip.kind === 'clip' ? (await listUpNext(db, found.clip)).map((c) => toClip(c, config.baseUrl)) : [];
-    return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, upNext }) as string);
+    return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, upNext, reactors }) as string);
   });
 
   // What Discord reads for the author line of a video embed (see shareOembed).

@@ -1,4 +1,4 @@
-import type { Clip } from '@klipt/shared';
+import { REACTION_EMOJIS, type Clip, type ClipReactor } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout, LogoMark } from '../layout.js';
@@ -96,6 +96,36 @@ function Icon(props: { d: string }): JSX.Element {
 }
 
 /** Who's in the clip, and for the owner who watched it, with tagging right where the names are. */
+/** "My honest reaction": one emoji per person; the owner sees who reacted instead of picking. */
+function Reactions(props: { clip: Clip; reactors?: ClipReactor[] }): JSX.Element {
+  const { clip, reactors } = props;
+  const reactions = clip.reactions;
+  if (!reactions) return '';
+  const owner = !!reactors;
+  const who = (r: ClipReactor) =>
+    [r.users.map((u) => e(u.displayName)).join(', '), r.visitors > 0 ? `${r.visitors} ${r.visitors === 1 ? 'visitor' : 'visitors'}` : '']
+      .filter(Boolean)
+      .join(' · ');
+  return (
+    <section class="reactions" aria-label="My honest reaction">
+      <h2>My honest reaction</h2>
+      <div class="rx-row">
+        {REACTION_EMOJIS.map((emoji) => {
+          const on = reactions.mine === emoji;
+          const n = reactions.counts[emoji] ?? 0;
+          return (
+            <button type="button" class={on ? 'rx on' : 'rx'} data-action="react" data-emoji={emoji} aria-pressed={String(on)} {...(owner ? { disabled: true } : {})}>
+              <span class="e">{emoji}</span>
+              <span class="n">{n > 0 ? String(n) : ''}</span>
+            </button>
+          );
+        }).join('')}
+      </div>
+      {reactors && reactors.length > 0 ? <ul class="reactors">{reactors.map((r) => `<li>${r.emoji} ${who(r)}</li>`).join('')}</ul> : ''}
+    </section>
+  );
+}
+
 function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
   const { clip, viewers } = props;
   const owner = !!viewers;
@@ -202,6 +232,8 @@ export function SharePage(props: {
   viewers?: string[];
   /** Offered when the video ends: other Public clips of the same uploader (see listUpNext). */
   upNext?: Clip[];
+  /** Who reacted; only given to the owner. */
+  reactors?: ClipReactor[];
 }): JSX.Element {
   const { clip } = props;
   const isOwner = !!props.user && props.user.username === clip.owner.username;
@@ -245,6 +277,7 @@ export function SharePage(props: {
             </span>
           </a>
           <People clip={clip} viewers={props.viewers} />
+          <Reactions clip={clip} reactors={props.reactors} />
           <div class="share-main">
             <button type="button" class="btn primary" data-action="copy" data-url={e(clip.shareUrl)}>
               <Icon d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />

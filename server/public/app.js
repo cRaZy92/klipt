@@ -308,6 +308,16 @@
         if (!confirm('Sign out this session?')) return;
         await api('DELETE', '/api/auth/sessions/' + s.dataset.sessionId);
         s.remove();
+      } else if (action === 'react') {
+        var box = btn.closest('.reactions');
+        var emoji = btn.classList.contains('on') ? null : btn.dataset.emoji;
+        var now = await api('PUT', '/api/clips/' + clipRow.dataset.clipId + '/reaction', { emoji: emoji });
+        box.querySelectorAll('[data-action=react]').forEach(function (b) {
+          var on = now.mine === b.dataset.emoji;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+          b.querySelector('.n').textContent = now.counts[b.dataset.emoji] ? String(now.counts[b.dataset.emoji]) : '';
+        });
       } else if (action === 'favorite') {
         var on = btn.getAttribute('aria-pressed') !== 'true';
         await api(on ? 'PUT' : 'DELETE', '/api/clips/' + clipRow.dataset.clipId + '/favorite');

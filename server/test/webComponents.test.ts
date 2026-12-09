@@ -41,3 +41,16 @@ describe('game icons on the website', () => {
     expect(html).toContain('class="person-link card-avatar"');
   });
 });
+
+describe('top reaction on cards', () => {
+  it('shows the most picked emoji with its count', async () => {
+    const html = String(await ClipCard({ item: { ...item(null, null), reactions: { counts: { '🔥': 3, '😂': 1 }, mine: null } } }));
+    expect(html).toContain('class="top-rx"');
+    expect(html).toContain('🔥 3');
+  });
+
+  it('shows nothing when nobody reacted', async () => {
+    expect(String(await ClipCard({ item: { ...item(null, null), reactions: { counts: {}, mine: null } } }))).not.toContain('top-rx');
+    expect(String(await ClipCard({ item: item(null, null) }))).not.toContain('top-rx');
+  });
+});

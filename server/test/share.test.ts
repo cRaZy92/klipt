@@ -203,3 +203,36 @@ describe('up next on a share page', () => {
     expect(loggedIn).not.toContain('href="/signup');
   });
 });
+
+describe('My honest reaction on the share page', () => {
+  const buttons = (body: string) => [...body.matchAll(/data-action="react" data-emoji="([^"]+)"/g)].map((m) => m[1]);
+
+  it('offers the six emojis to a logged-out visitor and remembers their pick', async () => {
+    const u = await createUser(t.db, { username: 'alice' });
+    await addClip(u.id, 'reactclip001');
+    let res = await get('/c/reactclip001');
+    expect(res.body).toContain('aria-label="My honest reaction"');
+    expect(buttons(res.body)).toEqual(['💀', '😂', '🔥', '😳', '🗿', '😐']);
+    expect(res.body).not.toContain('aria-pressed="true"');
+    const put = await t.app.inject({ method: 'PUT', url: '/api/clips/reactclip001/reaction', payload: { emoji: '💀' } });
+    const cookie = String([put.headers['set-cookie']].flat()[0]).split(';')[0]!;
+    res = await t.app.inject({ url: '/c/reactclip001', headers: { cookie } });
+    expect(res.body).toMatch(/class="rx on" data-action="react" data-emoji="💀" aria-pressed="true"/);
+    expect(res.body).toMatch(/<span class="n">1<\/span>/);
+  });
+
+  it('shows the owner who reacted, with the buttons turned off', async () => {
+    const owner = await createUser(t.db, { username: 'alice' });
+    const bob = await createUser(t.db, { username: 'bob' });
+    await addClip(owner.id, 'reactclip002');
+    await t.app.inject({ method: 'PUT', url: '/api/clips/reactclip002/reaction', headers: (await sessionFor(t.db, bob.id)).headers, payload: { emoji: '😂' } });
+    await t.app.inject({ method: 'PUT', url: '/api/clips/reactclip002/reaction', payload: { emoji: '😂' } });
+    const mine = await t.app.inject({ url: '/c/reactclip002', headers: (await sessionFor(t.db, owner.id)).headers });
+    expect(mine.body).toMatch(/data-emoji="💀" aria-pressed="false" disabled/);
+    expect(mine.body).toContain('<ul class="reactors">');
+    expect(mine.body).toContain('<li>😂 bob · 1 visitor</li>');
+    const theirs = await t.app.inject({ url: '/c/reactclip002', headers: (await sessionFor(t.db, bob.id)).headers });
+    expect(theirs.body).not.toContain('class="reactors"');
+    expect(theirs.body).not.toMatch(/data-emoji="💀"[^>]*disabled/);
+  });
+});

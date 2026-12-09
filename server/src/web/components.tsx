@@ -1,5 +1,5 @@
 import { MIN_AGE } from './pages/legal.js';
-import type { GameCount } from '@klipt/shared';
+import { topReaction, type GameCount } from '@klipt/shared';
 import type { ClipWithOwner } from '../clips/repo.js';
 import { thumbnailUrl } from '../clips/routes.js';
 
@@ -125,6 +125,7 @@ export function profileHref(username: string): string {
 export function ClipCard(props: { item: ClipWithOwner }): JSX.Element {
   const { clip, owner, views } = props.item;
   const profile = profileHref(owner.username);
+  const top = props.item.reactions ? topReaction(props.item.reactions.counts) : null;
   return (
     <div class="card">
       <div class="thumb">
@@ -155,6 +156,7 @@ export function ClipCard(props: { item: ClipWithOwner }): JSX.Element {
           <div class="meta">
             <ClipWhen clip={clip} />
             {views > 0 ? <span data-role="views">{viewsLabel(views)}</span> : ''}
+            {top ? <span class="top-rx">{`${top.emoji} ${top.count}`}</span> : ''}
           </div>
         </div>
       </div>

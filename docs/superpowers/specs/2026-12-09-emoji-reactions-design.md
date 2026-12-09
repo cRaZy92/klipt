@@ -10,8 +10,11 @@ visitors on a share link.
 
 ## What it is
 
-- Under the video on the website share page and in the app's clip player there is a line headed
-  **My honest reaction**, followed by a fixed row: **💀 😂 🔥 😳 🗿 😐** (owner removed 🤡).
+- A box headed **My honest reaction** with a fixed row: **💀 😂 🔥 😳 🗿 😐** (owner removed 🤡).
+  On the website share page it sits in the side panel (`share-info`), under the uploader and above
+  Copy link; in the app's clip player it is a strip under the video. Emojis are round pill buttons;
+  the picked one has the accent outline and accent-soft fill. Look approved by the owner from the
+  mockup canvas https://claude.ai/artifact/JH49U9EpWSTw218mdJcGbo (2026-12-09).
 - **One reaction per person** (owner's choice A). Clicking an emoji picks it and highlights it.
   Clicking another moves the vote. Clicking yours again takes it back. Each emoji shows its count,
   and an emoji with no votes shows no number.
@@ -57,7 +60,7 @@ visitors on a share link.
 
 ## Website
 
-- Share page: the reaction row under the player and the "who reacted" list for the owner. The page
+- Share page: the reaction box in the side panel and the "who reacted" list for the owner. The page
   works without the app.js enhancement showing counts. app.js handles the clicks and updates the
   counts in place.
 - Clip cards show the top emoji next to the views.

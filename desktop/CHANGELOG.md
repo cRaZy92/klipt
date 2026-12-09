@@ -10,6 +10,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- React to clips: pick your honest reaction (💀 😂 🔥 😳 🗿 😐) under any clip, in the app or on
+  its web page. Visitors without an account can react too. On your own clips you see who reacted.
 - Make GIFs for reactions: trim a clip to at most 10 seconds and press GIF in the editor. Klipt
   makes a small GIF without sound and gives you its link. Pasted into Discord, the link shows
   just the GIF, and its ☆ keeps it in your Discord GIF favourites. All your GIFs are on the new

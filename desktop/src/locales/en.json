@@ -1125,6 +1125,12 @@
   "player.preparingLinkTitle": "The link works in a few minutes, once its Discord preview is made",
   "player.prev": "Previous clip",
   "player.prevKey": "Previous clip (←)",
+  "player.reaction": "My honest reaction",
+  "player.reactionFailed": "Couldn't save your reaction",
+  "player.reactors.visitors": {
+    "one": "{count} visitor",
+    "other": "{count} visitors"
+  },
   "player.replay": "Replay",
   "player.report": "Report…",
   "player.seek": "Seek",

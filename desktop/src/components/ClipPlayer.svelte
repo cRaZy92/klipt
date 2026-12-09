@@ -15,6 +15,9 @@
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import PlayerBar from "./PlayerBar.svelte";
+  import ReactionRow from "./ReactionRow.svelte";
+  import { pick } from "../lib/reactions";
+  import type { ClipReactions, ClipReactor, ReactionEmoji } from "@klipt/shared";
 
   // Plays a clip from the server (the Feed, or your uploads in My clips) over the page, with
   // Klipt's own controls. With `onnavigate`, ← / → and the header arrows move to `prev` / `next`,
@@ -70,6 +73,40 @@
       })
       .catch(() => {});
   });
+
+  // "My honest reaction": yours to pick on others' clips; on your own, who reacted.
+  let reactions = $state<ClipReactions | null>(null);
+  let reactors = $state<ClipReactor[]>([]);
+  $effect(() => {
+    const id = clipId;
+    reactions = clip.reactions ?? null;
+    reactors = [];
+    if (!own) return;
+    api
+      .clipReactors(id)
+      .then((list) => {
+        if (clip.id === id) reactors = list;
+      })
+      .catch(() => {});
+  });
+  async function react(emoji: ReactionEmoji) {
+    if (!reactions) return;
+    const id = clip.id;
+    const before = reactions;
+    reactions = pick(before, emoji);
+    try {
+      const now = await api.setReaction(id, reactions.mine);
+      if (clip.id === id) reactions = now;
+    } catch (e) {
+      if (clip.id === id) reactions = before;
+      toast(t("player.reactionFailed"), "error");
+    }
+  }
+  function reactorLine(r: ClipReactor): string {
+    const parts = [r.users.map((u) => nameOf(u)).join(", ")];
+    if (r.visitors > 0) parts.push(t("player.reactors.visitors", { count: r.visitors }));
+    return `${r.emoji} ${parts.filter(Boolean).join(" · ")}`;
+  }
 
   let video = $state<HTMLVideoElement>();
   let ended = $state(false);
@@ -313,6 +350,9 @@
           {#if viewers}
             <div class="seen-by">{viewers.length > 0 ? t("player.seenBy", { names: viewers.join(", ") }) : t("player.noViewers")}</div>
           {/if}
+          {#each reactors as r (r.emoji)}
+            <div class="seen-by">{reactorLine(r)}</div>
+          {/each}
         </div>
         <div class="tools">
           {#if onnavigate}
@@ -427,6 +467,9 @@
         </div>
       {/if}
     </div>
+    {#if reactions && !fullscreen}
+      <ReactionRow {reactions} readonly={mine} onpick={react} />
+    {/if}
   </div>
 </div>
 

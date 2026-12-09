@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TopReaction from "./TopReaction.svelte";
   import { t } from "../lib/i18n.svelte";
   import GameIcon from "./GameIcon.svelte";
   import type { MyUpload, Visibility } from "../lib/api";
@@ -179,6 +180,9 @@
       {#if upload.views > 0}
         <span aria-hidden="true">·</span>
         <span class="when">{viewsLabel(upload.views)}</span>
+      {/if}
+      {#if upload.reactions}
+        <TopReaction counts={upload.reactions.counts} />
       {/if}
     </p>
     <LabelPills ids={upload.labels ?? []} />

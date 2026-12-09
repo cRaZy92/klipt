@@ -2,7 +2,7 @@
 // `{ code, message }`; the UI branches on `code` but only ever shows `message`.
 
 import { t } from "./i18n.svelte";
-import type { Label, Looks, MyAchievements } from "@klipt/shared";
+import type { ClipReactions, ClipReactor, Label, Looks, MyAchievements, ReactionEmoji } from "@klipt/shared";
 import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -30,6 +30,7 @@ export type Sort = "newestFirst" | "oldestFirst";
 
 /** One of your labels for sorting clips ("used", "needs edit"). */
 export type { Label, LabelColor } from "@klipt/shared";
+export type { ClipReactions, ClipReactor, ReactionEmoji } from "@klipt/shared";
 
 /** A part removed in the editor, in ms into the video file. */
 export interface CutRange {
@@ -594,6 +595,8 @@ export interface FeedClip {
   labels?: string[];
   /** An admin hid it after a report: only its owner and admins see it. */
   hidden?: boolean;
+  /** "My honest reaction" counts and your own pick. Missing from older servers. */
+  reactions?: ClipReactions;
   /** The server is still compressing it (it plays meanwhile): waiting its turn, or being
    * compressed. Null when done; missing from older servers. */
   processing?: "queued" | "running" | null;
@@ -970,6 +973,10 @@ export const api = {
   recordView: (id: string) => invoke<void>("record_view", { id }),
   /** Friends who watched your upload, first viewer first. */
   clipViewers: (id: string) => invoke<ClipViewer[]>("clip_viewers", { id }),
+  /** Sets your reaction on a server clip (null takes it back); gives back the new counts. */
+  setReaction: (id: string, emoji: ReactionEmoji | null) => invoke<ClipReactions>("set_reaction", { id, emoji }),
+  /** Who reacted to your upload, per emoji. */
+  clipReactors: (id: string) => invoke<ClipReactor[]>("clip_reactors", { id }),
   copyText: (text: string) => invoke<void>("copy_text_to_clipboard", { text }),
   /** Opens the Klipt website in the browser; `path` like `/me`. */
   /** Downloads and installs the waiting update, then restarts Klipt. */

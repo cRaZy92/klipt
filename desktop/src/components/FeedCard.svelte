@@ -6,6 +6,7 @@
   import { me } from "../lib/me.svelte";
   import { openProfile, userHover } from "../lib/profiles.svelte";
   import Avatar from "./Avatar.svelte";
+  import TopReaction from "./TopReaction.svelte";
   import Icon from "./Icon.svelte";
   import ProcessingPill from "./ProcessingPill.svelte";
 
@@ -118,6 +119,9 @@
           {#if clip.views > 0}
             <span aria-hidden="true">·</span>
             <span>{viewsLabel(clip.views)}</span>
+          {/if}
+          {#if clip.reactions}
+            <TopReaction counts={clip.reactions.counts} />
           {/if}
         </div>
       </div>

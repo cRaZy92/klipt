@@ -302,6 +302,23 @@ pub async fn clip_viewers(app: AppHandle, id: String) -> Result<serde_json::Valu
     client.get_json(&saved.token, &format!("/api/clips/{id}/viewers"), &[]).await.map_err(|e| failed(&data_dir, &saved, e))
 }
 
+/// Sets your "My honest reaction" on clip `id` (`emoji` null takes it back): the server's new `ClipReactions`.
+#[tauri::command]
+pub async fn set_reaction(app: AppHandle, id: String, emoji: Option<String>) -> Result<Value> {
+    let id = checked_id(&id)?;
+    let (saved, client, data_dir) = login(&app, LIST_TIMEOUT)?;
+    let body = serde_json::json!({ "emoji": emoji });
+    client.put_json(&saved.token, &format!("/api/clips/{id}/reaction"), &body).await.map_err(|e| failed(&data_dir, &saved, e))
+}
+
+/// Who reacted to your upload `id`, per emoji: the server's `ClipReactor[]`.
+#[tauri::command]
+pub async fn clip_reactors(app: AppHandle, id: String) -> Result<Value> {
+    let id = checked_id(&id)?;
+    let (saved, client, data_dir) = login(&app, LIST_TIMEOUT)?;
+    client.get_json(&saved.token, &format!("/api/clips/{id}/reactors"), &[]).await.map_err(|e| failed(&data_dir, &saved, e))
+}
+
 /// Your albums on the server, most recently changed first (the server's `AlbumSummary[]`); with
 /// `clip`, each says whether it holds that clip (`hasClip`).
 #[tauri::command]

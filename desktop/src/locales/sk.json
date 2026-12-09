@@ -1168,6 +1168,13 @@
   "player.preparingLinkTitle": "Odkaz začne fungovať o pár minút, keď sa pripraví náhľad pre Discord",
   "player.prev": "Predchádzajúci klip",
   "player.prevKey": "Predchádzajúci klip (←)",
+  "player.reaction": "Moja úprimná reakcia",
+  "player.reactionFailed": "Reakciu sa nepodarilo uložiť",
+  "player.reactors.visitors": {
+    "one": "{count} návštevník",
+    "few": "{count} návštevníci",
+    "other": "{count} návštevníkov"
+  },
   "player.replay": "Prehrať znova",
   "player.report": "Nahlásiť…",
   "player.seek": "Posun",

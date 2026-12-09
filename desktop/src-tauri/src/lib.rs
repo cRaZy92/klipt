@@ -228,6 +228,8 @@ pub fn run() {
             move_clips::cancel_move_clips,
             server_clips::record_view,
             server_clips::set_server_favorite,
+            server_clips::set_reaction,
+            server_clips::clip_reactors,
             server_clips::list_albums,
             server_clips::create_album,
             server_clips::set_album_clip,

@@ -97,6 +97,11 @@ export function PrivacyPage(props: { user: AuthUser | null; operator: Operator; 
               <td>Legal obligation (EU Digital Services Act, Art. 6(1)(c)); legitimate interest in a safe service</td>
             </tr>
             <tr>
+              <td>Reactions: which clip you reacted to, with which emoji and when; without an account, a random id in place of your name</td>
+              <td>To count reactions and keep them to one per person; the clip's owner sees who reacted</td>
+              <td>Legitimate interest</td>
+            </tr>
+            <tr>
               <td>Server logs: your IP address, the page or API address requested and the time</td>
               <td>Security (for example limiting password guessing) and fixing faults</td>
               <td>Legitimate interest</td>
@@ -108,9 +113,11 @@ export function PrivacyPage(props: { user: AuthUser | null; operator: Operator; 
           call. Only upload clips the people in them are fine with.
         </p>
         <p>
-          There are no ads, no analytics and no tracking. The site sets two cookies, both needed for it to work: your
-          login (<code>klipt_session</code>, 30 days) and, when you open a friend's referral link, which link it was
-          (<code>klipt_ref</code>, 14 days). Neither is used for anything else, so there's no cookie banner.
+          There are no ads, no analytics and no tracking. The site sets three cookies, all needed for it to work: your
+          login (<code>klipt_session</code>, 30 days); when you open a friend's referral link, which link it was
+          (<code>klipt_ref</code>, 14 days); and when you react to a clip without an account, a random id that keeps it
+          to one reaction per browser (<code>klipt_rx</code>, 1 year). None is used for anything else, so there's no
+          cookie banner.
         </p>
 
         <h2>Who else sees it</h2>

@@ -48,7 +48,7 @@ function labelsExpr(userId: string | null | undefined): SQL<string[] | null> {
 
 /**
  * A clip's reactions: counts per emoji (leaving out users its owner blocked, or who blocked the
- * owner) and the reaction of `userId`, or of the logged-out browser `visitorId`.
+ * owner, except the viewer themselves) and the reaction of `userId`, or of the logged-out browser `visitorId`.
  */
 function reactionsExpr(userId: string | null | undefined, visitorId?: string | null): SQL<ClipReactions> {
   const mine = userId
@@ -56,10 +56,12 @@ function reactionsExpr(userId: string | null | undefined, visitorId?: string | n
     : visitorId
       ? sql`(select cr.emoji from ${clipReactions} cr where cr.clip_id = ${clips.id} and cr.visitor_id = ${visitorId})`
       : sql`null::text`;
+  // Your own reaction always counts for you, so a block isn't given away by a missing +1.
+  const self = userId ? sql`cr.user_id = ${userId}` : sql`false`;
   return sql<ClipReactions>`jsonb_build_object(
     'counts', coalesce((select jsonb_object_agg(r.emoji, r.n) from (
       select cr.emoji, count(*)::int as n from ${clipReactions} cr
-      where cr.clip_id = ${clips.id} and (cr.user_id is null or not ${blockedEitherWay(sql`${clips.userId}`, sql`cr.user_id`)})
+      where cr.clip_id = ${clips.id} and (cr.user_id is null or ${self} or not ${blockedEitherWay(sql`${clips.userId}`, sql`cr.user_id`)})
       group by cr.emoji) r), '{}'::jsonb),
     'mine', ${mine})`;
 }

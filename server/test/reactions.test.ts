@@ -145,3 +145,18 @@ describe('setting a reaction', () => {
     expect(data.reactions).toEqual([{ clipId: CLIP, emoji: '💀', createdAt: expect.any(String) }]);
   });
 });
+
+describe('reaction follow-ups', () => {
+  it('names the reaction cookie in the privacy policy', async () => {
+    const body = (await t.app.inject({ url: '/privacy' })).body;
+    expect(body).toContain('klipt_rx');
+    expect(body).not.toContain('sets two cookies');
+  });
+
+  it("doesn't let a blocked user notice the block from their own reaction", async () => {
+    await blockUser(t.db, ids.bob, ids.alice);
+    const res = await react(CLIP, '💀', alice);
+    expect(res.json()).toEqual({ counts: { '💀': 1 }, mine: '💀' });
+    expect((await getReactions(CLIP, bob)).counts).toEqual({});
+  });
+});

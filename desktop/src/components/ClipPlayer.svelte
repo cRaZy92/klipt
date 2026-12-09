@@ -81,7 +81,8 @@
     const id = clipId;
     reactions = clip.reactions ?? null;
     reactors = [];
-    if (!own) return;
+    // Yours however it was opened (My clips, or the Feed).
+    if (!(own || isMe(clip.owner.username))) return;
     api
       .clipReactors(id)
       .then((list) => {

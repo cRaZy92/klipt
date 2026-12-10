@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.14.0 — 2026-12-11
+
+### New
+
 - Settings save by themselves a moment after you change something, like the editor: the
   header shows "Saving…" and "✓ Saved". No more Save changes button, and "Discard changes?"
   only asks when something can't be saved.

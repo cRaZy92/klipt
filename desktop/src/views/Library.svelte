@@ -14,9 +14,10 @@
   import { combinable, MAX_COMBINE } from "../lib/combine";
   import { keepShown, selectClick } from "../lib/selection";
   import { isBusy, uploadInTurn, uploads as uploadJobs } from "../lib/uploads.svelte";
-  import { WHERE, bulkLabelState, gameChips, gameCounts, labelCounts, labelsOf, matchesPlace, mergeClips, NO_LABELS, visibleClips, type LabelFilter, type MediaKind, type Place } from "../lib/myClips";
+  import { WHERE, bulkLabelState, gameCounts, labelsOf, libraryView, matchesPlace, mergeClips, NO_LABELS, type LabelFilter, type MediaKind, type Place } from "../lib/myClips";
   import { labels, loadLabels } from "../lib/labels.svelte";
   import { stickyTop } from "../lib/stickyTop";
+  import { keepUnchanged } from "../lib/keepUnchanged";
   import { nearEnd, REVEAL_PAGE, takeGroups } from "../lib/reveal";
   import { toast } from "../lib/toasts.svelte";
   import ClipCard from "../components/ClipCard.svelte";
@@ -56,9 +57,11 @@
 
   // My clips = the clips on this PC plus your uploads on the server (myClips.ts merges them).
   // Back from the editor (or another tab): start from what was shown, then refresh it.
-  let local = $state<ClipView[]>([]);
+  // Raw (not deeply reactive): every field of a thousand clips tracked one by one made each
+  // filter, sort and reload slow. They're only ever replaced, never changed in place.
+  let local = $state.raw<ClipView[]>([]);
   /** Your uploads; null when logged out (or not loaded yet). */
-  let uploads = $state<MyUpload[] | null>(null);
+  let uploads = $state.raw<MyUpload[] | null>(null);
   let uploadsError = $state<string | null>(null);
   let place = $state<Place>("all");
   let game = $state<string | null>(null);
@@ -116,14 +119,16 @@
   /** The game chips: their counts follow every other filter (myClips.ts). */
   /** Ids of your labels: a clip's other ids (a label deleted meanwhile) don't count. */
   const knownLabels = $derived(labels.list.map((l) => l.id));
-  const games = $derived(gameChips(items, place, game, search, media, labelFilter, knownLabels));
+  /** The cards, the game chips and the Labels row's counts, filtered in one go (myClips.ts). */
+  const view = $derived(libraryView(items, place, game, sort, search, media, labelFilter, knownLabels));
+  const games = $derived(view.games);
   /** The "All games" chip's count: what would show with no game picked, every other filter applied. */
-  const allGamesCount = $derived(visibleClips(items, place, null, sort, search, media, labelFilter, knownLabels).length);
+  const allGamesCount = $derived(view.allGamesCount);
   /** Every game with a clip in this place: the "Set game" suggestions, and whether the game filter still has anything. */
   const placeGames = $derived(gameCounts(items.filter((i) => matchesPlace(i, place))));
-  const visible = $derived(visibleClips(items, place, game, sort, search, media, labelFilter, knownLabels));
+  const visible = $derived(view.visible);
   /** The Labels row's counts follow every other filter. */
-  const labelTally = $derived(labelCounts(visibleClips(items, place, game, sort, search, media), knownLabels));
+  const labelTally = $derived(view.labelTally);
   const labelFiltered = $derived(labelFilter.only.length > 0 || labelFilter.hide.length > 0 || labelFilter.none);
   $effect(() => {
     // A deleted label leaves the filter too (else it would hide everything, unseen).
@@ -244,7 +249,7 @@
     try {
       const list = await api.listClips({ game: null, sort: "newestFirst" });
       if (mine !== localRequest) return;
-      local = list;
+      local = keepUnchanged(local, list, (c) => c.id);
       loadError = null;
     } catch (e) {
       if (mine === localRequest) loadError = errorMessage(e);
@@ -258,7 +263,7 @@
     try {
       const list = await api.myUploads();
       if (mine !== uploadsRequest) return;
-      uploads = list;
+      uploads = list && keepUnchanged(uploads, list, (u) => u.id);
       uploadsError = null;
       // Listing the uploads synced the labels too.
       if (list) void loadLabels();

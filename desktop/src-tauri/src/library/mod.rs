@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-pub use db::{Library, ServerFields};
+pub use db::{Library, ServerFields, UncheckedClip};
 
 /// A video clip or a screenshot (a PNG): both live in the library.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

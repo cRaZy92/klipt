@@ -211,6 +211,20 @@ pub struct Library {
     thumbs_dir: PathBuf,
 }
 
+/// A clip from `Library::list_unchecked`, its files not looked at yet.
+pub struct UncheckedClip {
+    clip: Clip,
+    thumb: PathBuf,
+}
+
+impl UncheckedClip {
+    /// Looks on disk for the clip's video and thumbnail.
+    pub fn check(self) -> ClipView {
+        let UncheckedClip { clip, thumb } = self;
+        ClipView { file_missing: !clip.path.is_file(), thumb_path: thumb.is_file().then_some(thumb), clip }
+    }
+}
+
 impl Library {
     /// Opens (or creates) the database and brings its schema up to date.
     pub fn open(path: &Path) -> Result<Library> {
@@ -319,6 +333,13 @@ impl Library {
     }
 
     pub fn list(&self, filter: &ListFilter) -> Result<Vec<ClipView>> {
+        Ok(self.list_unchecked(filter)?.into_iter().map(UncheckedClip::check).collect())
+    }
+
+    /// The clips, without looking at their files yet: `UncheckedClip::check` does that, after
+    /// the library's lock is let go (on a big library or a sleeping drive, looking at every file
+    /// took long enough to hold up saving a clip meanwhile).
+    pub fn list_unchecked(&self, filter: &ListFilter) -> Result<Vec<UncheckedClip>> {
         let order = match filter.sort {
             Sort::NewestFirst => "created_at DESC, rowid DESC",
             Sort::OldestFirst => "created_at ASC, rowid ASC",
@@ -327,13 +348,7 @@ impl Library {
             .conn
             .prepare(&format!("SELECT {COLUMNS} FROM clips WHERE ?1 IS NULL OR game_name = ?1 ORDER BY {order}"))?;
         let clips = stmt.query_map([&filter.game], row_to_clip)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(clips
-            .into_iter()
-            .map(|clip| {
-                let thumb = self.thumb_path(&clip.id);
-                ClipView { file_missing: !clip.path.is_file(), thumb_path: thumb.is_file().then_some(thumb), clip }
-            })
-            .collect())
+        Ok(clips.into_iter().map(|clip| UncheckedClip { thumb: self.thumb_path(&clip.id), clip }).collect())
     }
 
     /// Games that have clips, most clips first.

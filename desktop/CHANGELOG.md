@@ -21,6 +21,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- My clips stays quick with a big library: searching, filtering, starring and coming back from
+  the editor no longer slow down with a thousand clips.
+
 ## 1.13.0 — 2026-12-09
 
 ### New

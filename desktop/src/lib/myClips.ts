@@ -33,6 +33,15 @@ export type MyClip =
   | { kind: "local"; key: string; clip: ClipView; at: number; game: string | null; steamAppId: number | null }
   | { kind: "online"; key: string; upload: MyUpload; at: number; game: string | null; steamAppId: number | null };
 
+// The same starred copy of a clip each time the lists are merged, so its card isn't redrawn.
+const starredCopies = new WeakMap<ClipView, ClipView>();
+
+function starred(clip: ClipView): ClipView {
+  let copy = starredCopies.get(clip);
+  if (!copy) starredCopies.set(clip, (copy = { ...clip, favorite: true }));
+  return copy;
+}
+
 /**
  * One entry per clip. A local clip uploaded as one of `uploads` is that upload, shown as the
  * local clip; an upload whose local file is gone shows as the online clip instead (it can still
@@ -46,7 +55,7 @@ export function mergeClips(local: ClipView[], uploads: MyUpload[]): MyClip[] {
     if (upload && clip.fileMissing) continue; // shown as the online clip below
     if (upload) online.delete(upload.id);
     // Starred here or on the server (e.g. on the website): either counts.
-    const shown = upload?.favorite && !clip.favorite ? { ...clip, favorite: true } : clip;
+    const shown = upload?.favorite && !clip.favorite ? starred(clip) : clip;
     items.push({ kind: "local", key: `l:${clip.id}`, clip: shown, at: clip.createdAt, game: clip.gameName, steamAppId: clip.steamAppId });
   }
   for (const upload of online.values()) {
@@ -91,12 +100,39 @@ function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+/** The words of a search, folded; none for a blank one. */
+function searchWords(search: string): string[] {
+  return fold(search).split(/\s+/).filter(Boolean);
+}
+
+function matchesWords(haystack: string[], words: string[]): boolean {
+  return words.every((w) => haystack.some((f) => f.includes(w)));
+}
+
 /** Every word of `search` appears in one of `fields` (case and accents ignored); blank matches all. */
 export function matchesSearch(fields: (string | null | undefined)[], search: string): boolean {
-  const words = fold(search).split(/\s+/).filter(Boolean);
+  const words = searchWords(search);
   if (words.length === 0) return true;
-  const haystack = fields.filter(Boolean).map((f) => fold(f!));
-  return words.every((w) => haystack.some((f) => f.includes(w)));
+  return matchesWords(
+    fields.filter(Boolean).map((f) => fold(f!)),
+    words,
+  );
+}
+
+// A clip's title and game, folded, by the clip or upload they're from: typing a search reads
+// them for every clip on each key, and folding a thousand titles each time made typing lag.
+const foldedFields = new WeakMap<object, { title: string; game: string | null | undefined; folded: string[] }>();
+
+function itemMatchesWords(item: MyClip, words: string[]): boolean {
+  if (words.length === 0) return true;
+  const source = item.kind === "local" ? item.clip : item.upload;
+  const title = titleOf(item);
+  let cached = foldedFields.get(source);
+  if (!cached || cached.title !== title || cached.game !== item.game) {
+    cached = { title, game: item.game, folded: [title, item.game].filter(Boolean).map((f) => fold(f!)) };
+    foldedFields.set(source, cached);
+  }
+  return matchesWords(cached.folded, words);
 }
 
 function titleOf(item: MyClip): string {
@@ -146,6 +182,11 @@ export function bulkLabelState(items: MyClip[], id: string): "all" | "some" | "n
   return n === 0 ? "none" : n === items.length ? "all" : "some";
 }
 
+function sortClips(items: MyClip[], sort: Sort): MyClip[] {
+  const dir = sort === "newestFirst" ? -1 : 1;
+  return items.sort((a, b) => dir * (a.at - b.at) || a.key.localeCompare(b.key));
+}
+
 /** The clips to show: in `place`, of `game` (null: any), matching `search` and `labels`, in `sort` order. */
 export function visibleClips(
   items: MyClip[],
@@ -157,17 +198,63 @@ export function visibleClips(
   labels: LabelFilter = NO_LABELS,
   knownLabels?: string[],
 ): MyClip[] {
-  const dir = sort === "newestFirst" ? -1 : 1;
-  return items
-    .filter(
+  const words = searchWords(search);
+  return sortClips(
+    items.filter(
       (i) =>
         matchesPlace(i, place) &&
         (game === null || i.game === game) &&
         (media === "all" || mediaKindOf(i) === media) &&
         matchesLabels(i, labels, knownLabels) &&
-        matchesSearch([titleOf(i), i.game], search),
-    )
-    .sort((a, b) => dir * (a.at - b.at) || a.key.localeCompare(b.key));
+        itemMatchesWords(i, words),
+    ),
+    sort,
+  );
+}
+
+/** Everything My clips shows for its filters, worked out in one go (see `libraryView`). */
+export interface LibraryView {
+  /** The cards, in order. */
+  visible: MyClip[];
+  /** The game chips (`gameChips`). */
+  games: GameCount[];
+  /** The "All games" chip's count: what would show with no game picked. */
+  allGamesCount: number;
+  /** The Labels row's counts: every filter but the labels one. */
+  labelTally: { perLabel: Map<string, number>; none: number };
+}
+
+/**
+ * The same as `visibleClips`, `gameChips` and `labelCounts` for one set of filters, but filtering
+ * the list once instead of once for each: with a thousand clips every filter change, key typed in
+ * the search or clip starred ran all of them again.
+ */
+export function libraryView(
+  items: MyClip[],
+  place: Place,
+  game: string | null,
+  sort: Sort,
+  search: string,
+  media: MediaKind,
+  labels: LabelFilter,
+  knownLabels: string[],
+): LibraryView {
+  const words = searchWords(search);
+  const base = items.filter(
+    (i) => matchesPlace(i, place) && (media === "all" || mediaKindOf(i) === media) && itemMatchesWords(i, words),
+  );
+  const labelled = base.filter((i) => matchesLabels(i, labels, knownLabels));
+  const ofGame = (i: MyClip) => game === null || i.game === game;
+  const games = gameCounts(labelled);
+  if (game !== null && !games.some((c) => c.name === game)) {
+    games.push({ name: game, steamAppId: items.find((i) => i.game === game)?.steamAppId ?? null, count: 0 });
+  }
+  return {
+    visible: sortClips(labelled.filter(ofGame), sort),
+    games,
+    allGamesCount: labelled.length,
+    labelTally: labelCounts(base.filter(ofGame), knownLabels),
+  };
 }
 
 /** Clips per game among `items`, most first (the game chips). Unknown games aren't a chip. */

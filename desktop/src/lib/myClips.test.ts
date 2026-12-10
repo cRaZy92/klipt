@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClipView, MyUpload } from "./api";
-import { bulkLabelState, gameChips, gameCounts, isUploaded, labelCounts, labelsOf, matchesSearch, mergeClips, NO_LABELS, visibleClips, whereOf } from "./myClips";
+import { bulkLabelState, gameChips, gameCounts, isUploaded, labelCounts, labelsOf, libraryView, matchesSearch, mergeClips, NO_LABELS, visibleClips, whereOf } from "./myClips";
 
 function local(id: string, at: number, extra: Partial<ClipView> = {}): ClipView {
   return {
@@ -202,5 +202,52 @@ describe("labels", () => {
     expect(bulkLabelState(pick("l:used", "l:both"), "U")).toBe("all");
     expect(bulkLabelState(pick("l:used", "l:plain"), "U")).toBe("some");
     expect(bulkLabelState(pick("l:plain"), "U")).toBe("none");
+  });
+});
+
+describe("libraryView", () => {
+  const items = mergeClips(
+    [
+      local("a", 5, { gameName: "Deadlock", labels: ["U"], favorite: true }),
+      local("Útek", 4, { gameName: "CS2", labels: ["E"] }),
+      local("shot", 3, { gameName: "CS2", kind: "screenshot" }),
+      local("up", 2, { serverClipId: "S1", shareUrl: "https://k/c/S1", gameName: null }),
+    ],
+    [upload("S1", 2), upload("S2", 1, { gameName: "WARDOGS", labels: ["U"] })],
+  );
+  const known = ["U", "E"];
+
+  it("gives what visibleClips, gameChips and labelCounts give for the same filters", () => {
+    const places = ["all", "localOnly", "both", "online", "favorites"] as const;
+    const filters = [NO_LABELS, { only: ["U"], hide: [], none: false }, { only: [], hide: ["E"], none: false }, { only: [], hide: [], none: true }];
+    for (const place of places)
+      for (const game of [null, "CS2", "Gone"])
+        for (const sort of ["newestFirst", "oldestFirst"] as const)
+          for (const search of ["", "utek", "s"])
+            for (const media of ["all", "clip", "screenshot"] as const)
+              for (const labels of filters) {
+                const view = libraryView(items, place, game, sort, search, media, labels, known);
+                expect(view.visible).toEqual(visibleClips(items, place, game, sort, search, media, labels, known));
+                expect(view.games).toEqual(gameChips(items, place, game, search, media, labels, known));
+                expect(view.allGamesCount).toBe(visibleClips(items, place, null, sort, search, media, labels, known).length);
+                expect(view.labelTally).toEqual(labelCounts(visibleClips(items, place, game, sort, search, media), known));
+              }
+  });
+
+  it("finds a clip renamed since the last search", () => {
+    const clip = local("x", 1, { title: "Before" });
+    expect(libraryView(mergeClips([clip], []), "all", null, "newestFirst", "before", "all", NO_LABELS, []).visible).toHaveLength(1);
+    const renamed = mergeClips([{ ...clip, title: "After" }], []);
+    expect(libraryView(renamed, "all", null, "newestFirst", "after", "all", NO_LABELS, []).visible).toHaveLength(1);
+    expect(libraryView(renamed, "all", null, "newestFirst", "before", "all", NO_LABELS, []).visible).toHaveLength(0);
+  });
+
+  it("merging again keeps a server-starred clip the same object", () => {
+    const clips = [local("a", 1, { serverClipId: "S1", shareUrl: "https://k/c/S1" })];
+    const ups = [upload("S1", 1, { favorite: true })];
+    const first = mergeClips(clips, ups)[0];
+    const second = mergeClips(clips, ups)[0];
+    expect(first.kind === "local" && second.kind === "local" && first.clip === second.clip).toBe(true);
+    expect(first.kind === "local" && first.clip.favorite).toBe(true);
   });
 });

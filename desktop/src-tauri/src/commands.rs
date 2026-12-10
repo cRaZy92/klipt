@@ -639,7 +639,12 @@ pub async fn get_full_recording(app: AppHandle) -> Option<i64> {
 /// sleeping drive: off the main thread.
 #[tauri::command]
 pub async fn list_clips(app: AppHandle, filter: Option<ListFilter>) -> Result<Vec<ClipView>> {
-    off_main(move || lock(&app.state::<AppState>().library).list(&filter.unwrap_or_default())).await?
+    off_main(move || -> Result<Vec<ClipView>> {
+        // The lock only for the database: looking at the files doesn't need it.
+        let clips = lock(&app.state::<AppState>().library).list_unchecked(&filter.unwrap_or_default())?;
+        Ok(clips.into_iter().map(crate::library::UncheckedClip::check).collect())
+    })
+    .await?
 }
 
 #[tauri::command]

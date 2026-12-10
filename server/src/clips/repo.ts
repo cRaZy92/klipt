@@ -157,7 +157,8 @@ function scopeCondition(viewer: AuthUser | null, scope: Scope, username?: string
   if (scope === 'mine') return viewer ? eq(clips.userId, viewer.id) : sql`false`;
   if (scope === 'feed') {
     if (!viewer) return sql`false`;
-    return or(eq(clips.userId, viewer.id), and(sql`${clips.visibility} <> 'link'`, friendsExpr(viewer.id, clips.userId)))!;
+    // Yours and your friends' clips, never link-only ones (yours stay in My clips).
+    return and(sql`${clips.visibility} <> 'link'`, or(eq(clips.userId, viewer.id), friendsExpr(viewer.id, clips.userId)))!;
   }
   const key = (username ?? '').toLowerCase();
   const isSelf = !!viewer && key === viewer.username.toLowerCase();

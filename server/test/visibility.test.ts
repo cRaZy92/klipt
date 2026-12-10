@@ -43,12 +43,12 @@ const all = (user: string, levels: Vis[] = LEVELS) => levels.map((v) => clipId(u
 
 describe('who sees what', () => {
   it("feed shows own and friends' non-link clips only", async () => {
-    expect(await ids('me', 'scope=feed')).toEqual([...all('me'), ...all('friend', ['friends', 'public'])].sort());
+    expect(await ids('me', 'scope=feed')).toEqual([...all('me', ['friends', 'public']), ...all('friend', ['friends', 'public'])].sort());
   });
 
   it('pending grants nothing', async () => {
     expect(await ids('me', 'scope=feed')).not.toContain(clipId('pending', 'friends'));
-    expect(await ids('pending', 'scope=feed')).toEqual(all('pending').sort());
+    expect(await ids('pending', 'scope=feed')).toEqual(all('pending', ['friends', 'public']).sort());
     expect(await ids('pending', 'scope=user&username=me')).toEqual([clipId('me', 'public')]);
   });
 
@@ -63,7 +63,7 @@ describe('who sees what', () => {
   });
 
   it('stranger sees nothing', async () => {
-    expect(await ids('stranger', 'scope=feed')).toEqual(all('stranger').sort());
+    expect(await ids('stranger', 'scope=feed')).toEqual(all('stranger', ['friends', 'public']).sort());
     expect(await ids('stranger', 'scope=user&username=me&q=me')).toEqual([clipId('me', 'public')]);
     const games = (await t.app.inject({ url: '/api/games?scope=user&username=me', headers: h.stranger })).json() as { gameName: string }[];
     expect(games.map((g) => g.gameName)).toEqual(['me-game-public']);

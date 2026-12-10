@@ -21,6 +21,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Clips you upload as link only no longer show in your own Feed. They're in My clips, and only
+  people you send the link to can watch them.
 - My clips stays quick with a big library: searching, filtering, starring, selecting and coming
   back from the editor no longer slow down with a thousand clips, even after scrolling to the
   end, and it no longer reloads all your clips every few seconds while an upload is processed.

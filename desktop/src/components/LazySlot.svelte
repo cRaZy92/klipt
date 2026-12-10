@@ -27,9 +27,12 @@
 </div>
 
 <style>
-  /* The card inside fills the cell, as when it was the grid's own child. */
+  /* The card inside fills the cell, as when it was the grid's own child. Its one column must be
+     allowed to shrink: an implicit (auto) column grows to the card's min-content width, wider than
+     the cell, and the card then spills over its neighbour. */
   .lazy-slot {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 

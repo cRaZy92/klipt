@@ -7,7 +7,7 @@
   import { api, errorMessage, on, onWindowHidden, type ClipView, type EditInput, type EditorData, type GameCount, type Gif, type Visibility } from "../lib/api";
   import { nextVisibilityToast, toVisibility, VISIBILITY } from "../lib/visibility";
   import type { RemoveWhere } from "../lib/removal";
-  import { AudioEngine, FINE_PEAK_BUCKETS } from "../lib/audioEngine";
+  import { AudioEngine, FINE_PEAK_BUCKETS, previewSampleRate } from "../lib/audioEngine";
   import { followView, fullView, inView, peakWindow, viewScale, zoomView, type TimeView } from "../lib/timelineView";
   import {
     cutSeekAhead,
@@ -713,9 +713,14 @@
     const tracks = audioTracks(d);
     let failed: string[];
     try {
-      failed = await engine.load(tracks, (loaded, total) => {
-        if (!closed) audioLoad = { loaded, total };
-      });
+      failed = await engine.load(
+        tracks,
+        (loaded, total) => {
+          if (!closed) audioLoad = { loaded, total };
+        },
+        // A long recording is decoded at a lower rate, so all its tracks fit in memory.
+        previewSampleRate(d.durationMs, tracks.length),
+      );
     } catch {
       // No sound at all (e.g. Web Audio isn't available): the video still plays, silently.
       if (closed) return;

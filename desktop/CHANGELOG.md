@@ -24,6 +24,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - My clips stays quick with a big library: searching, filtering, starring, selecting and coming
   back from the editor no longer slow down with a thousand clips, even after scrolling to the
   end, and it no longer reloads all your clips every few seconds while an upload is processed.
+- Opening a long full recording in the editor no longer risks running out of memory: its sound
+  is loaded at a lower quality for the preview when it would be too big (uploads and exports
+  keep the full quality).
 
 ## 1.13.0 — 2026-12-09
 

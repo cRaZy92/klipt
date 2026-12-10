@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AudioEngine } from "./audioEngine";
+import { AudioEngine, DECODED_AUDIO_BUDGET, previewSampleRate } from "./audioEngine";
 
 const skip = [
   { start: 0, end: 2000 },
@@ -90,6 +90,18 @@ describe("AudioEngine", () => {
     await engine.load([{ key: "game", url: "game" }, { key: "mic", url: "mic" }], (l, t) => seen.push([l, t]));
     expect(seen.at(-1)).toEqual([7, 7]);
     expect(seen.every(([l, t]) => t === null || l <= t)).toBe(true);
+  });
+
+  it("makes its context at the sample rate asked for", async () => {
+    stubFetch();
+    const f = fakeContext();
+    const rates: (number | undefined)[] = [];
+    const engine = new AudioEngine((rate) => {
+      rates.push(rate);
+      return f.ctx as unknown as AudioContext;
+    });
+    await engine.load([{ key: "game", url: "game" }], undefined, 22_050);
+    expect(rates).toEqual([22_050]);
   });
 
   it("schedules one source per track per segment", async () => {
@@ -220,5 +232,29 @@ describe("peaks", () => {
   it("is null for a key that is not loaded", async () => {
     const { engine } = await loaded();
     expect(engine.peaks("nope", 2)).toBeNull();
+  });
+});
+
+describe("previewSampleRate", () => {
+  const minutes = (m: number) => m * 60_000;
+
+  it("keeps the device's rate while the tracks fit", () => {
+    expect(previewSampleRate(minutes(2), 3)).toBeUndefined();
+    expect(previewSampleRate(minutes(10), 2)).toBeUndefined();
+  });
+
+  it("lowers the rate for a long recording so its tracks fit the budget", () => {
+    const rate = previewSampleRate(minutes(60), 2)!;
+    expect(rate).toBeLessThan(48_000);
+    expect(minutes(60) / 1000 * 2 * 2 * 4 * rate).toBeLessThanOrEqual(DECODED_AUDIO_BUDGET);
+  });
+
+  it("never goes below what Web Audio accepts", () => {
+    expect(previewSampleRate(minutes(24 * 60), 6)).toBe(8000);
+  });
+
+  it("ignores a missing length", () => {
+    expect(previewSampleRate(0, 2)).toBeUndefined();
+    expect(previewSampleRate(NaN, 2)).toBeUndefined();
   });
 });

@@ -593,9 +593,14 @@ pub fn forget_login(app: &AppHandle) -> Result<()> {
 
 /// The presses saved with clip `id` and how the input display lays them out; None if it has none.
 #[tauri::command]
-pub fn clip_inputs(state: State<'_, AppState>, id: String) -> Option<crate::inputs::ClipInputs> {
-    let path = lock(&state.library).inputs_path(&id);
-    crate::inputs::clip_inputs(&path)
+/// Reading and parsing a long recording's presses takes a while: off the main thread, which
+/// draws the window.
+pub async fn clip_inputs(app: AppHandle, id: String) -> Result<Option<crate::inputs::ClipInputs>> {
+    off_main(move || {
+        let path = lock(&app.state::<AppState>().library).inputs_path(&id);
+        crate::inputs::clip_inputs(&path)
+    })
+    .await
 }
 
 #[tauri::command]

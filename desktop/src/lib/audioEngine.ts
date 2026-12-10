@@ -12,6 +12,39 @@ export const FINE_PEAK_BUCKETS = 2 ** 18;
 
 const LEAD_S = AUDIO_LEAD_MS / 1000;
 
+/**
+ * The most memory the decoded tracks may take together. Web Audio holds every track whole, as
+ * 32-bit samples per channel: about 23 MB a minute per stereo track at 48 kHz, so an hour-long
+ * full recording with game and mic needed close to 3 GB and could take the app down.
+ */
+export const DECODED_AUDIO_BUDGET = 768 * 1024 * 1024;
+/** The lowest rate Web Audio is sure to accept. */
+const MIN_SAMPLE_RATE = 8000;
+
+/**
+ * The sample rate to decode `tracks` tracks of `durationMs` at, to stay within
+ * DECODED_AUDIO_BUDGET (counting them as stereo); undefined, the device's own rate, when that fits
+ * anyway. Only the editor's preview sounds duller: uploads and exports use the file's sound.
+ */
+export function previewSampleRate(durationMs: number, tracks: number): number | undefined {
+  const seconds = durationMs / 1000;
+  if (!(seconds > 0) || tracks <= 0) return undefined;
+  const rate = Math.floor(DECODED_AUDIO_BUDGET / (seconds * tracks * 2 * 4));
+  return rate >= 48_000 ? undefined : Math.max(MIN_SAMPLE_RATE, rate);
+}
+
+/** A context at `sampleRate` when given and accepted, else at the device's rate. */
+function defaultContext(sampleRate?: number): AudioContext {
+  if (sampleRate) {
+    try {
+      return new AudioContext({ sampleRate });
+    } catch {
+      // Refused: the device's rate it is.
+    }
+  }
+  return new AudioContext();
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -27,11 +60,12 @@ export class AudioEngine {
   private startedAt = 0;
   playing = false;
 
-  constructor(private makeContext: () => AudioContext = () => new AudioContext()) {}
+  constructor(private makeContext: (sampleRate?: number) => AudioContext = defaultContext) {}
 
-  private context(): AudioContext {
+  /** The context, made at `sampleRate` (see `previewSampleRate`) the first time. */
+  private context(sampleRate?: number): AudioContext {
     if (!this.ctx) {
-      this.ctx = this.makeContext();
+      this.ctx = this.makeContext(sampleRate);
       this.master = this.ctx.createGain();
       this.master.connect(this.ctx.destination);
     }
@@ -42,8 +76,9 @@ export class AudioEngine {
   async load(
     tracks: { key: string; url: string }[],
     onProgress?: (loaded: number, total: number | null) => void,
+    sampleRate?: number,
   ): Promise<string[]> {
-    const ctx = this.context();
+    const ctx = this.context(sampleRate);
     // Bytes read and expected per track; the total is unknown until every size is.
     const loaded = tracks.map(() => 0);
     const sizes: (number | null)[] = tracks.map(() => null);

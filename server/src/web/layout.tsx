@@ -80,13 +80,16 @@ export function Layout(props: {
           <meta name="theme-color" content="#0b0a10" />
           <title>{e(title)} · Klipt</title>
           <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="" />
+          <link rel="icon" href="/favicon.ico" sizes="32x32" />
+          <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+          <link rel="apple-touch-icon" href="/static/icon-512.png" />
           <link rel="stylesheet" href="/static/app.css" />
           {user ? looksStyle(user) : ''}
           {props.head ?? ''}
         </head>
         <body>
           <header class="topbar">
-            <a class="brand" href="/" aria-label="Klipt, go to the feed">
+            <a class="brand" href="/" aria-label={user ? 'Klipt, go to the feed' : 'Klipt, go to the home page'}>
               <LogoMark />
               <span>Klipt</span>
             </a>

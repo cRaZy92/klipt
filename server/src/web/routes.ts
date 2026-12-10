@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
@@ -71,6 +72,12 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     cacheControl: true,
     maxAge: '5m',
   });
+
+  // Browsers ask for it at the root whatever the page says.
+  const favicon = await readFile(join(publicDir(), 'favicon.ico'));
+  app.get('/favicon.ico', async (_req, reply) =>
+    reply.header('content-type', 'image/x-icon').header('cache-control', 'public, max-age=86400').send(favicon),
+  );
 
   // Game chip art: a redirect to the game's Steam header image. Logged-in only, like the chips,
   // so strangers can't make the server query Steam.

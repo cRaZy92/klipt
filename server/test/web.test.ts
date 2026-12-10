@@ -221,6 +221,13 @@ describe('web pages', () => {
     expect(body).toContain('data-action-change="visibility"');
   });
 
+  it('serves a favicon and links it from every page', async () => {
+    const res = await get('/favicon.ico');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('image/x-icon');
+    expect((await get('/login')).body).toContain('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>');
+  });
+
   it('admin page is admin only', async () => {
     const a = await mk('alice');
     const adm = await mk('boss', true);

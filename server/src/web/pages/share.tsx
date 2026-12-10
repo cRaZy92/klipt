@@ -95,7 +95,6 @@ function Icon(props: { d: string }): JSX.Element {
   );
 }
 
-/** Who's in the clip, and for the owner who watched it, with tagging right where the names are. */
 /** "My honest reaction": one emoji per person; the owner sees who reacted instead of picking. */
 function Reactions(props: { clip: Clip; reactors?: ClipReactor[] }): JSX.Element {
   const { clip, reactors } = props;
@@ -126,6 +125,7 @@ function Reactions(props: { clip: Clip; reactors?: ClipReactor[] }): JSX.Element
   );
 }
 
+/** Who's in the clip, and for the owner who watched it, with tagging right where the names are. */
 function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
   const { clip, viewers } = props;
   const owner = !!viewers;

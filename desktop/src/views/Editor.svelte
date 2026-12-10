@@ -1199,7 +1199,6 @@
     selectedPart = null;
   }
 
-  /** Blurs a part of the picture from the playhead, picked. */
   /** The input display on or off (a new one starts bottom left, medium). */
   function toggleInputs() {
     if (editLocked || !clipInputs) return;
@@ -1218,6 +1217,7 @@
     if (inputDisplay && !editLocked) inputDisplay = nudge(inputDisplay, steps);
   }
 
+  /** Blurs a part of the picture from the playhead, picked. */
   function blurHere() {
     if (editLocked) return;
     const next = addBlurAt(blurs, position, trim);

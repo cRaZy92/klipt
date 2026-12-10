@@ -38,10 +38,6 @@ export interface CutRange {
   endMs: number;
 }
 
-/**
- * A zoom set in the editor: during startMs..endMs (ms into the video file) the picture eases into
- * `zoom`× and back out. `x` and `y` (0–1) place the zoomed area within the slack.
- */
 /** A subtitle typed in the editor: `text` (one line) shows during `startMs..endMs` (ms into the file). */
 export interface SubtitleRange {
   startMs: number;
@@ -61,6 +57,10 @@ export interface AudioRange {
   level: number;
 }
 
+/**
+ * A zoom set in the editor: during startMs..endMs (ms into the video file) the picture eases into
+ * `zoom`× and back out. `x` and `y` (0–1) place the zoomed area within the slack.
+ */
 export interface ZoomRange {
   startMs: number;
   endMs: number;
@@ -689,7 +689,6 @@ export interface ClipViewer {
   viewedAt: string;
 }
 
-/** One of your uploads on the server, for My clips. */
 /** How much server storage your own uploads use. */
 export interface MyStorage {
   clips: number;
@@ -699,6 +698,7 @@ export interface MyStorage {
   bytes: number;
 }
 
+/** One of your uploads on the server, for My clips. */
 export interface MyUpload extends FeedClip {
   visibility: Visibility;
 }
@@ -900,9 +900,9 @@ export const api = {
   importDrop: () => invoke<boolean>("import_drop"),
   /** Stops checking, or stops the import (the file being converted is dropped). */
   cancelImport: () => invoke<void>("cancel_import"),
-  /** Stars or unstars a server clip (yours or a friend's); kept on the server. */
   /** A local URL that plays a server clip through the app's read-ahead cache (starts much faster). */
   playerVideoUrl: (url: string) => invoke<string>("player_video_url", { url }),
+  /** Stars or unstars a server clip (yours or a friend's); kept on the server. */
   setServerFavorite: (id: string, favorite: boolean) => invoke<void>("set_server_favorite", { id, favorite }),
   /** The feed's games, or (with `username`) that person's. */
   feedGames: (username: string | null = null) => invoke<FeedGame[]>("feed_games", { username }),
@@ -1002,7 +1002,6 @@ export const api = {
   /** Who reacted to your upload, per emoji. */
   clipReactors: (id: string) => invoke<ClipReactor[]>("clip_reactors", { id }),
   copyText: (text: string) => invoke<void>("copy_text_to_clipboard", { text }),
-  /** Opens the Klipt website in the browser; `path` like `/me`. */
   /** Downloads and installs the waiting update, then restarts Klipt. */
   installUpdate: () => invoke<void>("install_update"),
   /** Checks for a newer Klipt now; a found one also shows the update banner. */

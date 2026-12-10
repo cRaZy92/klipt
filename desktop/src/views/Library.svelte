@@ -117,11 +117,11 @@
   const items = $derived(mergeClips(local, uploads ?? []));
   /** A local clip's uploaded copy, by server id: its card plays that copy and shows its compression. */
   const uploadById = $derived(new Map((uploads ?? []).map((u) => [u.id, u])));
-  /** The game chips: their counts follow every other filter (myClips.ts). */
   /** Ids of your labels: a clip's other ids (a label deleted meanwhile) don't count. */
   const knownLabels = $derived(labels.list.map((l) => l.id));
   /** The cards, the game chips and the Labels row's counts, filtered in one go (myClips.ts). */
   const view = $derived(libraryView(items, place, game, sort, search, media, labelFilter, knownLabels));
+  /** The game chips: their counts follow every other filter (myClips.ts). */
   const games = $derived(view.games);
   /** The "All games" chip's count: what would show with no game picked, every other filter applied. */
   const allGamesCount = $derived(view.allGamesCount);

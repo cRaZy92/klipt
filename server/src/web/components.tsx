@@ -304,7 +304,6 @@ export function ClipGrid(props: { items: ClipWithOwner[]; empty: string }): JSX.
   return <div class="grid">{props.items.map((item) => <ClipCard item={item} />)}</div>;
 }
 
-/** Asks why a clip or a profile is being reported; `data-action="report-open"` opens it. */
 /** The sign-up forms' "I agree" box: the terms, the privacy policy and the minimum age. */
 export function TermsCheckbox(): JSX.Element {
   return (
@@ -318,7 +317,9 @@ export function TermsCheckbox(): JSX.Element {
   );
 }
 
-/** `loggedOut`: a visitor without an account (clips only), who may leave a way to be answered. */
+/**
+ * Asks why a clip or a profile is being reported; `data-action="report-open"` opens it.
+ * `loggedOut`: a visitor without an account (clips only), who may leave a way to be answered. */
 export function ReportDialog(props: { clipId?: string; username?: string; loggedOut?: boolean }): JSX.Element {
   const what = props.clipId ? 'this clip' : 'this profile';
   return (

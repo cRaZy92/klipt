@@ -270,10 +270,11 @@ export function feedBase(withMe: boolean, kind: KindFilter, favorites = false): 
 }
 
 /** The feed's filters: "I'm in it" (clips you're tagged in), your favorites, and clips or screenshots only. */
-export function FeedFilters(props: { withMe: boolean; kind: KindFilter; favorites?: boolean }): JSX.Element {
+export function FeedFilters(props: { withMe: boolean; kind: KindFilter; favorites?: boolean; game?: string; search?: string }): JSX.Element {
   const fav = !!props.favorites;
+  // The game and the search stay when another filter is switched.
   const chip = (label: string, active: boolean, to: string, title?: string) => (
-    <a class={`chip${active ? ' active' : ''}`} href={e(to)} title={title ?? ''}>
+    <a class={`chip${active ? ' active' : ''}`} href={e(href(to, { game: props.game, q: props.search }))} title={title ?? ''}>
       {label}
     </a>
   );

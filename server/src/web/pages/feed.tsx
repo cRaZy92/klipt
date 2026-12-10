@@ -22,7 +22,7 @@ export function FeedPage(props: {
         <h1>Feed</h1>
         <SearchBox basePath="/" search={props.search} game={props.game} withMe={props.withMe} kind={props.kind} favorites={props.favorites} />
       </div>
-      <FeedFilters withMe={!!props.withMe} kind={props.kind} favorites={props.favorites} />
+      <FeedFilters withMe={!!props.withMe} kind={props.kind} favorites={props.favorites} game={props.game} search={props.search} />
       <GameFilter games={props.games} active={props.game} basePath={base} search={props.search} />
       <ClipGrid
         items={props.items}

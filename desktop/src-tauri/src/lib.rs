@@ -275,6 +275,7 @@ pub fn run() {
             site::list_notices,
             site::open_legal,
             site::export_account,
+            site::download_all_clips,
             site::delete_account,
             site::accept_invite,
             site::set_upload_tags,

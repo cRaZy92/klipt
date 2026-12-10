@@ -959,6 +959,8 @@ export const api = {
   listNotices: () => invoke<UserNotice[]>("list_notices"),
   /** Saves everything the server stores about you to a .json file the user picked. */
   exportAccount: (path: string) => invoke<void>("export_account", { path }),
+  /** Saves everything you uploaded as one zip at `path` (shown in Jobs while it downloads). */
+  downloadAllClips: (path: string) => invoke<void>("download_all_clips", { path }),
   /** Deletes your account on the server for good and forgets the login here. */
   deleteAccount: (password: string) => invoke<void>("delete_account", { password }),
   /** Sets a new password with a recovery code and logs in. */

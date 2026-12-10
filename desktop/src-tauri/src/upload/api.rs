@@ -225,6 +225,19 @@ impl ApiClient {
     }
 
     pub fn with_timeout(base_url: &str, timeout: Duration) -> Result<ApiClient, ApiError> {
+        ApiClient::build(base_url, |b| b.connect_timeout(Duration::from_secs(15).min(timeout)).timeout(timeout))
+    }
+
+    /// For a download of any length (all your clips as one zip): no limit on the whole transfer,
+    /// only on the server going quiet for `quiet`.
+    pub fn for_long_download(base_url: &str, quiet: Duration) -> Result<ApiClient, ApiError> {
+        ApiClient::build(base_url, |b| b.connect_timeout(Duration::from_secs(15).min(quiet)).read_timeout(quiet))
+    }
+
+    fn build(
+        base_url: &str,
+        timeouts: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+    ) -> Result<ApiClient, ApiError> {
         // rustls needs a crypto provider; `ring` avoids a C toolchain on Windows. Already
         // installed is fine.
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -237,12 +250,7 @@ impl ApiClient {
         // 'feed' instead, see the server's compat/legacyVisibility.ts).
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert("x-klipt-api", reqwest::header::HeaderValue::from_static("2"));
-        let http = reqwest::Client::builder()
-            .default_headers(headers)
-            .connect_timeout(Duration::from_secs(15).min(timeout))
-            .timeout(timeout)
-            .build()
-            .map_err(network)?;
+        let http = timeouts(reqwest::Client::builder().default_headers(headers)).build().map_err(network)?;
         Ok(ApiClient { base, http })
     }
 
@@ -432,6 +440,16 @@ impl ApiClient {
     }
 
     /// Starts downloading `url`, which must be on this server; the caller reads the body.
+    /// An authenticated GET of a file from an API path (all your clips as a zip), to read in chunks.
+    pub async fn get_file(&self, token: &str, path: &str) -> Result<Response, ApiError> {
+        let resp = self.http.get(self.url(path)).bearer_auth(token).send().await.map_err(network)?;
+        if resp.status().is_success() {
+            Ok(resp)
+        } else {
+            Err(error_from(resp).await)
+        }
+    }
+
     pub async fn get_media(&self, url: &str) -> Result<Response, ApiError> {
         if !self.same_origin(url) {
             return Err(ApiError::Network("the video isn't on this server".into()));

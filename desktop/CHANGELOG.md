@@ -15,6 +15,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   name and link the name to his account: every clip you tagged him in shows up as his, under
   "I'm in it". Or send him an invite link made for him there, and it happens on its own when he
   signs up.
+- Download all your clips at once: Settings → Account → Your data → Download zip saves
+  everything you uploaded (clips, screenshots and GIFs, each in its own folder) as one zip file,
+  as a backup or to take them elsewhere. It's on the website's Account page too.
 
 ### Fixed
 

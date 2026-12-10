@@ -296,6 +296,23 @@
     }
   }
 
+  let zipping = $state(false);
+
+  async function downloadAllClips() {
+    zipping = true;
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      const path = await saveDialog({ defaultPath: `klipt-${account.username}-clips-${day}.zip`, filters: [{ name: t("settings.allClips.zipFile"), extensions: ["zip"] }] });
+      if (!path) return;
+      await api.downloadAllClips(path);
+      toast(t("settings.allClips.saved"), "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      zipping = false;
+    }
+  }
+
   async function deleteAccount(e: SubmitEvent) {
     e.preventDefault();
     if (!deletePassword || !deleteSure) return;
@@ -1402,6 +1419,23 @@
         <button class="btn btn-ghost" onclick={() => api.openLegal(account.serverUrl, "privacy").catch((e) => toast(errorMessage(e), "error"))}>{t("settings.data.privacy")}</button>
         <button class="btn btn-ghost" onclick={() => api.openLegal(account.serverUrl, "terms").catch((e) => toast(errorMessage(e), "error"))}>{t("settings.data.terms")}</button>
       </div>
+    </section>
+
+    <section>
+      <h2>{t("settings.allClips.title")}</h2>
+      {#if storage && !storage.clips && !storage.gifs}
+        <p class="intro muted">{t("settings.allClips.none")}</p>
+      {:else}
+        <p class="intro muted">
+          {t("settings.allClips.intro")}
+          {#if storage}({[t("common.clipCount", { count: storage.clips }), storage.gifs ? t("settings.gifCount", { count: storage.gifs }) : null, formatSize(storage.bytes)].filter(Boolean).join(" · ")}){/if}
+        </p>
+        <div class="help-actions">
+          <button class="btn" onclick={downloadAllClips} disabled={zipping}>
+            {#if zipping}<span class="spinner"></span>{:else}<Icon name="download" size={16} />{/if} {t("settings.allClips.download")}
+          </button>
+        </div>
+      {/if}
     </section>
 
     <section class="danger-zone">

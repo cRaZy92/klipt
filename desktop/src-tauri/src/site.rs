@@ -163,6 +163,63 @@ pub async fn export_account(app: AppHandle, path: String) -> Result<()> {
     Ok(())
 }
 
+/// Saves everything you uploaded (clips, screenshots, GIFs) as one zip at `path`, a .zip file the
+/// user picked. Shown in Jobs with its progress; written to `<path>.part` first, so a cut-off
+/// download never looks like a finished one.
+#[tauri::command]
+pub async fn download_all_clips(app: AppHandle, path: String) -> Result<()> {
+    use std::io::Write;
+    let dest = std::path::PathBuf::from(path);
+    if dest.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() != Some("zip") {
+        return Err(AppError::InvalidInput("Save it as a .zip file.".into()));
+    }
+    let data_dir = app.state::<crate::state::AppState>().data_dir.clone();
+    let saved = crate::upload::auth::load(&data_dir).ok_or(AppError::Unauthorized)?;
+    let client = ApiClient::for_long_download(&saved.server_url, Duration::from_secs(120))?;
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Download, &name, None);
+    job.step(&crate::i18n::t("job.downloading"), 0.0, 1.0, true);
+    let mut resp = match client.get_file(&saved.token, "/api/me/clips.zip").await {
+        Ok(resp) => resp,
+        Err(e) => {
+            let e = site_error(&data_dir, &saved, e);
+            job.failed(e.user_message());
+            return Err(e);
+        }
+    };
+    let total = resp.content_length().unwrap_or(0);
+    let mut part = dest.clone().into_os_string();
+    part.push(".part");
+    let part = std::path::PathBuf::from(part);
+    let written = async {
+        let mut file = std::fs::File::create(&part)?;
+        let mut done = 0u64;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| AppError::Network(e.without_url().to_string()))? {
+            file.write_all(&chunk)?;
+            done += chunk.len() as u64;
+            job.bytes(done, total.max(done));
+        }
+        if total > 0 && done != total {
+            return Err(AppError::Network("the download was cut off".into()));
+        }
+        file.sync_all()?;
+        std::fs::rename(&part, &dest)?;
+        Ok::<(), AppError>(())
+    }
+    .await;
+    match written {
+        Ok(()) => {
+            job.done(Some(crate::i18n::tf("job.savedAs", &[("name", &name)])));
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            job.failed(e.user_message());
+            Err(e)
+        }
+    }
+}
+
 /// Deletes your account on the server for good, then forgets the login here (the clips on this
 /// PC stay). The window goes back to the login screen.
 #[tauri::command]

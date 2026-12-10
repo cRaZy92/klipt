@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -32,11 +32,12 @@ import {
 import { authRateLimit, requireUser, SESSION_COOKIE } from '../auth/plugin.js';
 import { verifyPassword } from '../auth/passwords.js';
 import { removeClip } from '../clips/routes.js';
-import { removeGif, toGif } from '../gifs/routes.js';
+import { gifsDir, removeGif, toGif } from '../gifs/routes.js';
 import { mediaFileName } from '../clips/files.js';
 import { removeTusFiles } from '../uploads/tus.js';
 import { avatarUrl } from './ref.js';
 import { listNotices } from './notices.js';
+import { zipSize, zipStream, type ZipEntry } from './zip.js';
 
 const deleteBody = z.object({ password: z.string().min(1).max(1024) });
 
@@ -246,6 +247,52 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
   };
 }
 
+/** Characters Windows, macOS or Linux won't take in a file name. */
+const UNSAFE_NAME = /[\u0000-\u001f\u007f/\\:*?"<>|]/g;
+
+/**
+ * The files of everything a user uploaded, in folders: Clips/, Screenshots/ and GIFs/, oldest
+ * first, each named "<date> <title>.<ext>" (a number added when two would clash). Files missing on
+ * disk are left out.
+ */
+export async function clipArchiveEntries(db: Db, dataDir: string, userId: string): Promise<ZipEntry[]> {
+  const [ownClips, ownGifs] = await Promise.all([
+    db.select().from(clips).where(eq(clips.userId, userId)),
+    db.select().from(gifs).where(eq(gifs.userId, userId)),
+  ]);
+  const items = [
+    ...ownClips.map((c) => ({
+      id: c.id,
+      folder: c.kind === 'screenshot' ? 'Screenshots' : 'Clips',
+      title: c.title,
+      ext: c.kind === 'screenshot' ? 'png' : 'mp4',
+      path: join(dataDir, 'clips', mediaFileName(c)),
+      when: c.recordedAt ?? c.createdAt,
+    })),
+    ...ownGifs.map((g) => ({ id: g.id, folder: 'GIFs', title: g.title, ext: 'gif', path: join(gifsDir(dataDir), `${g.id}.gif`), when: g.createdAt })),
+  ];
+  const order = ['Clips', 'Screenshots', 'GIFs'];
+  items.sort((a, b) => order.indexOf(a.folder) - order.indexOf(b.folder) || a.when.getTime() - b.when.getTime() || a.id.localeCompare(b.id));
+  const taken = new Set<string>();
+  const entries: ZipEntry[] = [];
+  for (const item of items) {
+    const info = await stat(item.path).catch(() => null);
+    if (!info?.isFile()) continue;
+    const day = item.when.toISOString().slice(0, 10);
+    const title = item.title.replace(UNSAFE_NAME, '_').replace(/[. ]+$/, '').trim().slice(0, 100) || 'Untitled';
+    const base = `${item.folder}/${day} ${title}`;
+    let name = `${base}.${item.ext}`;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n}).${item.ext}`;
+    taken.add(name.toLowerCase());
+    entries.push({ name, path: item.path, size: info.size, modified: item.when });
+  }
+  return entries;
+}
+
+/** Zips being downloaded per user: a few at a time, so one account can't tie up the disk. */
+const zipping = new Map<string, number>();
+const MAX_ZIPS_PER_USER = 2;
+
 export async function accountRoutes(app: FastifyInstance): Promise<void> {
   const { db, config } = app;
 
@@ -273,6 +320,40 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       .header('content-disposition', `attachment; filename="${name}"`)
       .header('cache-control', 'private, no-store')
       .send(JSON.stringify(data, null, 2));
+  });
+
+  // Every clip, screenshot and GIF you uploaded, as one zip (a backup, or to take them elsewhere).
+  app.get('/api/me/clips.zip', { preHandler: requireUser }, async (req, reply) => {
+    const userId = req.user!.id;
+    const running = zipping.get(userId) ?? 0;
+    if (running >= MAX_ZIPS_PER_USER) {
+      return reply.code(429).send({ error: 'busy', message: 'Your clips are already downloading. Wait for that to finish.' });
+    }
+    const entries = await clipArchiveEntries(db, config.dataDir, userId);
+    if (!entries.length) return reply.code(404).send({ error: 'no_clips', message: "You haven't uploaded any clips yet." });
+    zipping.set(userId, running + 1);
+    const done = () => {
+      const left = (zipping.get(userId) ?? 1) - 1;
+      if (left > 0) zipping.set(userId, left);
+      else zipping.delete(userId);
+    };
+    const stream = zipStream(entries);
+    let released = false;
+    const release = () => {
+      if (!released) (released = true), done();
+    };
+    stream.once('close', release);
+    stream.once('error', (err) => {
+      release();
+      req.log.warn({ err }, 'clips zip stopped');
+    });
+    const name = `klipt-${req.user!.username}-clips-${new Date().toISOString().slice(0, 10)}.zip`;
+    return reply
+      .header('content-type', 'application/zip')
+      .header('content-length', String(zipSize(entries)))
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .header('cache-control', 'private, no-store')
+      .send(stream);
   });
 
   // What admins did about your clips or account, and why. Listing marks them seen.

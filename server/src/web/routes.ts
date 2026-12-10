@@ -280,7 +280,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/account', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
-    const [infos, devices, achievements, codesLeft, blocked, notices, lastAdmin] = await Promise.all([
+    const [infos, devices, achievements, codesLeft, blocked, notices, lastAdmin, storage] = await Promise.all([
       listSessions(db, user),
       db.select({ id: sessions.id, appVersion: sessions.appVersion, os: sessions.os }).from(sessions).where(eq(sessions.userId, user.id)),
       myAchievements(db, user.id),
@@ -288,12 +288,13 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
       listBlocked(db, user.id),
       listNotices(db, user.id),
       isLastAdmin(db, user.id),
+      getUserStorage(db, user.id),
     ]);
     const list = infos.map((s) => {
       const d = devices.find((x) => x.id === s.id);
       return { ...s, appVersion: d?.appVersion ?? null, os: d?.os ?? null };
     });
-    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked, codesLeft, blocked, notices, lastAdmin }) as string);
+    return html(reply, AccountPage({ user, sessions: list, unlocked: achievements.unlocked, codesLeft, blocked, notices, lastAdmin, storage }) as string);
   });
 
   // Forgot the password: a recovery code from sign-up sets a new one.

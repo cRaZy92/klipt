@@ -1,8 +1,8 @@
-import type { SessionInfo, UserNotice } from '@klipt/shared';
+import type { MyStorage, SessionInfo, UserNotice } from '@klipt/shared';
 import { noticeText } from '../../users/notices.js';
 import type { UserRefRow } from '../../users/ref.js';
 import type { AuthUser } from '../../auth/sessions.js';
-import { relativeDate } from '../components.js';
+import { formatSize, relativeDate } from '../components.js';
 import { esc as e } from '../escape.js';
 import { ACCENTS, ACHIEVEMENTS, BANNERS, FRAMES, THEMES, type CosmeticId } from '@klipt/shared';
 import { avatarUrl } from '../../users/ref.js';
@@ -35,6 +35,14 @@ export interface AccountSession extends SessionInfo {
   os: string | null;
 }
 
+/** "12 clips and screenshots, 3 GIFs" */
+function uploadsLabel(s: MyStorage): string {
+  const parts = [];
+  if (s.clips) parts.push(s.clips === 1 ? '1 clip or screenshot' : `${s.clips} clips and screenshots`);
+  if (s.gifs) parts.push(s.gifs === 1 ? '1 GIF' : `${s.gifs} GIFs`);
+  return parts.join(', ');
+}
+
 /** Your name, password, signed-in devices, and a way to send a problem or an idea to the admin. */
 export function AccountPage(props: {
   user: AuthUser;
@@ -47,6 +55,8 @@ export function AccountPage(props: {
   notices: UserNotice[];
   /** Whether you're the only admin (who can't delete their account). */
   lastAdmin: boolean;
+  /** What you uploaded: the size of "Download all my clips". */
+  storage: MyStorage;
 }): JSX.Element {
   const { user } = props;
   const unlocked = new Set<string>(props.unlocked);
@@ -324,6 +334,21 @@ export function AccountPage(props: {
                   </p>
                 </div>
                 <a class="btn" href="/api/me/export" download="">Download my data</a>
+              </div>
+              <div class="panel setting" id="all-clips">
+                <div>
+                  <h3>Download all my clips</h3>
+                  <p class="muted">
+                    {props.storage.clips || props.storage.gifs
+                      ? `Everything you uploaded as one zip file: ${uploadsLabel(props.storage)}, ${formatSize(props.storage.bytes)}. Clips, screenshots and GIFs get their own folders.`
+                      : "You haven't uploaded any clips yet."}
+                  </p>
+                </div>
+                {props.storage.clips || props.storage.gifs ? (
+                  <a class="btn" href="/api/me/clips.zip" download="">Download zip</a>
+                ) : (
+                  ''
+                )}
               </div>
               <div class="panel danger-zone" id="delete-account">
                 <h3>Delete account</h3>

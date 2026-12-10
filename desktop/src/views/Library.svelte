@@ -32,6 +32,7 @@
   import ImageViewer from "../components/ImageViewer.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import Keys from "../components/Keys.svelte";
+  import LazySlot from "../components/LazySlot.svelte";
   import Modal from "../components/Modal.svelte";
   import SearchInput from "../components/SearchInput.svelte";
   import OnlineClipCard from "../components/OnlineClipCard.svelte";
@@ -267,9 +268,8 @@
       uploadsError = null;
       // Listing the uploads synced the labels too.
       if (list) void loadLabels();
-      // Linked local clips may have changed: unlinked (deleted elsewhere) or edited elsewhere.
-      // Also picks up edits made on the website, copied into linked local clips by myUploads.
-      if (list && local.some((c) => c.serverClipId)) void loadLocal();
+      // Edits and deletes made elsewhere that it copied into clips on this PC arrive as
+      // `local-clips-synced`.
     } catch (e) {
       if (mine === uploadsRequest) uploadsError = errorMessage(e);
     }
@@ -292,6 +292,7 @@
       }),
       on("upload-done", load),
       on("clips-moved", load),
+      on("local-clips-synced", () => void loadLocal()),
       on("clips-redated", load),
       on("thumbnail-changed", ({ id }) => (thumbVersion = { ...thumbVersion, [id]: Date.now() })),
       on("clips-cleaned", ({ deleted }) => {
@@ -791,56 +792,58 @@
           <h2 class="group-label">{group.label}</h2>
           <div class="clip-grid">
             {#each group.items as item, i (item.key)}
-              {#if item.kind === "local"}
-                {@const clip = item.clip}
-                {@const served = clip.serverClipId ? uploadById.get(clip.serverClipId) : undefined}
-                <ClipCard
-                  {clip}
-                  {now}
-                  index={i}
-                  onupload={() => (uploading = clip)}
-                  onedit={clip.kind === "screenshot" ? undefined : onedit ? () => onedit(clip) : undefined}
-                  onview={clip.kind === "screenshot" ? () => (viewing = clip) : undefined}
-                  onplay={served ? () => (playing = { upload: served, localId: clip.id }) : undefined}
-                  processing={served?.processing}
-                  onrename={() => (renaming = { kind: "local", id: clip.id, value: clip.title })}
-                  onsetgame={() => (tagging = { clips: [clip], value: clip.gameName ?? "", skipped: 0 })}
-                  onremove={() => askRemove([{ clip, served: served ?? null }], [])}
-                  selected={selected.has(item.key)}
-                  selecting={selected.size > 0}
-                  onselect={(e) => toggleSelect(item.key, e)}
-                  onfavorite={() => toggleFavorite(clip)}
-                  {cleanupDeletesFavorites}
-                  thumbVersion={thumbVersion[clip.id] ?? clip.thumbnailMs ?? 0}
-                  onshowfolder={() => act(() => api.showInFolder(clip.id))}
-                  oncopy={() => copyLink(clip)}
-                  onvisibility={clip.serverClipId ? (v) => setLocalVisibility(clip, v) : undefined}
-                  onalbum={clip.serverClipId ? () => (albuming = { ids: [clip.serverClipId!], skipped: 0 }) : undefined}
-                  onlabels={() => (labeling = [item.key])}
-                />
-              {:else}
-                {@const upload = item.upload}
-                <OnlineClipCard
-                  {upload}
-                  {now}
-                  index={i}
-                  downloading={downloading.has(upload.id)}
-                  onplay={() => (playing = { upload, localId: null })}
-                  oncopy={() => act(() => api.copyText(upload.shareUrl), t("common.linkCopied"))}
-                  onopenweb={() => act(() => api.openWebsite(upload.shareUrl))}
-                  onrename={() => (renaming = { kind: "online", id: upload.id, value: upload.title })}
-                  onvisibility={(v) => setVisibility(upload, v)}
-                  ondownload={() => download(upload)}
-                  ondelete={() => (deletingOnline = upload)}
-                  onfavorite={upload.favorite === undefined ? undefined : () => toggleOnlineFavorite(upload)}
-                  onalbum={() => (albuming = { ids: [upload.id], skipped: 0 })}
-                  onlabels={upload.labels === undefined ? undefined : () => (labeling = [item.key])}
-                  onthumbnail={upload.kind === "screenshot" ? undefined : () => changeThumbnail(upload)}
-                  selected={selected.has(item.key)}
-                  selecting={selected.size > 0}
-                  onselect={(e) => toggleSelect(item.key, e)}
-                />
-              {/if}
+              <LazySlot>
+                {#if item.kind === "local"}
+                  {@const clip = item.clip}
+                  {@const served = clip.serverClipId ? uploadById.get(clip.serverClipId) : undefined}
+                  <ClipCard
+                    {clip}
+                    {now}
+                    index={i}
+                    onupload={() => (uploading = clip)}
+                    onedit={clip.kind === "screenshot" ? undefined : onedit ? () => onedit(clip) : undefined}
+                    onview={clip.kind === "screenshot" ? () => (viewing = clip) : undefined}
+                    onplay={served ? () => (playing = { upload: served, localId: clip.id }) : undefined}
+                    processing={served?.processing}
+                    onrename={() => (renaming = { kind: "local", id: clip.id, value: clip.title })}
+                    onsetgame={() => (tagging = { clips: [clip], value: clip.gameName ?? "", skipped: 0 })}
+                    onremove={() => askRemove([{ clip, served: served ?? null }], [])}
+                    selected={selected.has(item.key)}
+                    selecting={selected.size > 0}
+                    onselect={(e) => toggleSelect(item.key, e)}
+                    onfavorite={() => toggleFavorite(clip)}
+                    {cleanupDeletesFavorites}
+                    thumbVersion={thumbVersion[clip.id] ?? clip.thumbnailMs ?? 0}
+                    onshowfolder={() => act(() => api.showInFolder(clip.id))}
+                    oncopy={() => copyLink(clip)}
+                    onvisibility={clip.serverClipId ? (v) => setLocalVisibility(clip, v) : undefined}
+                    onalbum={clip.serverClipId ? () => (albuming = { ids: [clip.serverClipId!], skipped: 0 }) : undefined}
+                    onlabels={() => (labeling = [item.key])}
+                  />
+                {:else}
+                  {@const upload = item.upload}
+                  <OnlineClipCard
+                    {upload}
+                    {now}
+                    index={i}
+                    downloading={downloading.has(upload.id)}
+                    onplay={() => (playing = { upload, localId: null })}
+                    oncopy={() => act(() => api.copyText(upload.shareUrl), t("common.linkCopied"))}
+                    onopenweb={() => act(() => api.openWebsite(upload.shareUrl))}
+                    onrename={() => (renaming = { kind: "online", id: upload.id, value: upload.title })}
+                    onvisibility={(v) => setVisibility(upload, v)}
+                    ondownload={() => download(upload)}
+                    ondelete={() => (deletingOnline = upload)}
+                    onfavorite={upload.favorite === undefined ? undefined : () => toggleOnlineFavorite(upload)}
+                    onalbum={() => (albuming = { ids: [upload.id], skipped: 0 })}
+                    onlabels={upload.labels === undefined ? undefined : () => (labeling = [item.key])}
+                    onthumbnail={upload.kind === "screenshot" ? undefined : () => changeThumbnail(upload)}
+                    selected={selected.has(item.key)}
+                    selecting={selected.size > 0}
+                    onselect={(e) => toggleSelect(item.key, e)}
+                  />
+                {/if}
+              </LazySlot>
             {/each}
           </div>
         </section>

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::{clean_title, clear_auth_if_current, keep_own_media};
 use crate::errors::{AppError, Result};
@@ -15,6 +15,10 @@ use crate::state::AppState;
 use crate::upload::api::ApiClient;
 use crate::upload::auth::{self, Auth};
 use crate::upload::Visibility;
+
+/// Listing your uploads changed clips on this PC (an edit or delete made elsewhere): My clips
+/// reloads them. Only then: reloading a thousand clips after every listing made it lag.
+pub const LOCAL_CLIPS_SYNCED: &str = "local-clips-synced";
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 /// A video can be large and the connection slow.
@@ -56,6 +60,7 @@ pub async fn my_uploads(app: AppHandle) -> Result<Option<Vec<Value>>> {
         Err(AppError::Unauthorized) => return Ok(None),
         Err(e) => return Err(e),
     };
+    let changes_before = library_changes(&app);
     push_pending_with(&app, &client, &saved).await;
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
@@ -80,7 +85,17 @@ pub async fn my_uploads(app: AppHandle) -> Result<Option<Vec<Value>>> {
         let confirmed = forget_deleted_uploads(&app, &client, &saved, &items).await;
         *crate::commands::lock(&app.state::<AppState>().confirmed_uploads) = confirmed;
     }
+    // Also counts other writes meanwhile (a clip saved): a reload too many is harmless.
+    if library_changes(&app) != changes_before {
+        if let Err(e) = app.emit(LOCAL_CLIPS_SYNCED, ()) {
+            crate::elog!("klipt: can't announce synced clips: {e}");
+        }
+    }
     Ok(Some(items))
+}
+
+fn library_changes(app: &AppHandle) -> u64 {
+    crate::commands::lock(&app.state::<AppState>().library).total_changes()
 }
 
 /// Local clips whose server copy was deleted elsewhere (another PC, the website) count as not

@@ -1090,6 +1090,8 @@ export interface Events {
   "combine-progress": number;
   /** Moving the clips folder ended: clips have new paths. */
   "clips-moved": null;
+  /** Listing your uploads changed clips on this PC (edited or deleted elsewhere). */
+  "local-clips-synced": null;
   /** Imported clips got their real recording dates (a one-time repair). */
   "clips-redated": null;
   /** The whole Jobs list, after any change. */

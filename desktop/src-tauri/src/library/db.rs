@@ -332,6 +332,11 @@ impl Library {
             .ok_or_else(|| AppError::ClipNotFound(id.into()))
     }
 
+    /// Rows changed in the library since it was opened: when it moved, something was written.
+    pub fn total_changes(&self) -> u64 {
+        self.conn.total_changes()
+    }
+
     pub fn list(&self, filter: &ListFilter) -> Result<Vec<ClipView>> {
         Ok(self.list_unchecked(filter)?.into_iter().map(UncheckedClip::check).collect())
     }

@@ -21,8 +21,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
-- My clips stays quick with a big library: searching, filtering, starring and coming back from
-  the editor no longer slow down with a thousand clips.
+- My clips stays quick with a big library: searching, filtering, starring, selecting and coming
+  back from the editor no longer slow down with a thousand clips, even after scrolling to the
+  end, and it no longer reloads all your clips every few seconds while an upload is processed.
 
 ## 1.13.0 — 2026-12-09
 

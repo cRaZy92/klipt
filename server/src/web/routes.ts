@@ -165,7 +165,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     if (!req.user) {
       const referrer = await referrerOf(db, req.cookies[REF_COOKIE]);
       const referralInvalid = (req.query as { ref?: unknown }).ref === 'invalid';
-      return html(reply, HomePage({ referrer: referrer?.displayName ?? null, referralInvalid }) as string);
+      return html(reply, HomePage({ referrer: referrer?.displayName ?? null, referralInvalid, baseUrl: config.baseUrl }) as string);
     }
     const data = await load(req, 'feed');
     return html(reply, FeedPage({ user: req.user!, ...data }) as string);

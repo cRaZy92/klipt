@@ -12,11 +12,19 @@ describe('showcase page', () => {
   it('logged out: the showcase, with sign-up and the download', async () => {
     const res = await t.app.inject({ url: '/' });
     expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('Clips without bullshit.');
+    expect(res.body).toContain('Game clips for you and your friends');
     expect(res.body).toContain('href="/signup"');
     expect(res.body).toContain('href="/get-app/windows"');
     expect(res.body).toContain('/static/showcase/hero.mp4');
     expect(res.body).not.toContain('invited you');
+  });
+
+  it('logged out: a link preview for Discord, and a note for phones in place of the download', async () => {
+    const res = await t.app.inject({ url: '/' });
+    expect(res.body).toContain('<meta property="og:image" content="http://localhost/static/showcase/hero.jpg" />');
+    expect(res.body).toContain('<meta property="og:url" content="http://localhost/" />');
+    expect(res.body).toContain('class="btn primary big pc-only" href="/get-app/windows"');
+    expect(res.body).toContain('class="muted home-small phone-only"');
   });
 
   it('logged in: the feed', async () => {
@@ -24,7 +32,7 @@ describe('showcase page', () => {
     const { cookie } = await sessionFor(t.db, u.id);
     const res = await t.app.inject({ url: '/', headers: { cookie } });
     expect(res.statusCode).toBe(200);
-    expect(res.body).not.toContain('Clips without bullshit.');
+    expect(res.body).not.toContain('Game clips for you and your friends');
   });
 
   it('with an active referral cookie: says who invited you', async () => {

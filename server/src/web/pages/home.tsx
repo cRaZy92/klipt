@@ -1,38 +1,28 @@
 import { esc as e } from '../escape.js';
-import { Layout, LogoMark } from '../layout.js';
+import { Layout } from '../layout.js';
 import { LINUX_INSTALL } from './getApp.js';
 
-/** What the page shows. Images live in `server/public/showcase/`. */
+/** Each picture in `server/public/showcase/` is cropped to what its text is about. */
 const PILLARS = [
   {
-    id: 'record',
-    tag: 'Record',
-    title: 'Your last 30 seconds, on a key',
-    body: 'Klipt records in the background. Press Alt+` after a great moment and it keeps it. Screenshots and full recordings too, and it knows which game you were playing.',
-  },
-  {
     id: 'edit',
-    tag: 'Edit',
-    title: 'A real editor, not a trim slider',
-    body: 'Trim, cut out the boring middle, zoom in on the kill, add subtitles, blur a name, pick the thumbnail. Combine clips into one.',
+    title: 'Edit before you share',
+    body: 'Trim, cut out the middle, zoom in, blur a name, add subtitles, turn down voice chat. Or combine several clips into one.',
   },
   {
     id: 'share',
-    tag: 'Share',
-    title: 'One link that plays in Discord',
-    body: 'Upload and paste. The clip plays right in the chat. Keep it link only, show it to friends, or make it public.',
+    title: 'A link that plays in Discord',
+    body: 'Paste it and the clip plays in the chat. Keep it link only, show it to friends, or make it public.',
   },
   {
     id: 'friends',
-    tag: 'Friends',
-    title: 'A feed of just your friends',
-    body: 'See what your friends clipped, tag them in yours, and put the best ones in albums. Send a link to bring someone in.',
+    title: "Your friends' clips in one feed",
+    body: "Tag who's in a clip and keep the best ones in albums. An invite link makes someone your friend when they sign up.",
   },
   {
     id: 'looks',
-    tag: 'Make it yours',
-    title: 'Badges worth chasing',
-    body: 'A profile picture, banners, frames and themes, unlocked by 32 achievements.',
+    title: 'Your profile',
+    body: 'A picture, a banner and a frame. Achievements unlock more of them.',
   },
 ] as const;
 
@@ -52,12 +42,32 @@ export const COMPARISON: { what: string; klipt: string; medal: string | null }[]
 
 const VIDEO_POSTER = '/static/showcase/hero.jpg';
 const VIDEO = '/static/showcase/hero.mp4';
+export const HOME_TITLE = 'Game clips for you and your friends';
+const HOME_DESCRIPTION = 'Klipt records your game in the background and keeps the last 30 seconds on a key. Trim it, upload it, and the link plays in Discord.';
 
-/** klipt.adamko.tech for visitors who aren't logged in. */
-export function HomePage(props: { referrer: string | null; referralInvalid: boolean }): JSX.Element {
+/** What a link to the home page shows in Discord and elsewhere. */
+function homeHead(baseUrl: string): string {
+  const meta = (attr: string, key: string, value: string) => `<meta ${attr}="${key}" content="${e(value)}" />`;
+  return [
+    meta('name', 'description', HOME_DESCRIPTION),
+    meta('property', 'og:site_name', 'Klipt'),
+    meta('property', 'og:type', 'website'),
+    meta('property', 'og:title', `Klipt: ${HOME_TITLE.toLowerCase()}`),
+    meta('property', 'og:description', HOME_DESCRIPTION),
+    meta('property', 'og:url', `${baseUrl}/`),
+    meta('property', 'og:image', `${baseUrl}${VIDEO_POSTER}`),
+    meta('property', 'og:image:width', '1280'),
+    meta('property', 'og:image:height', '720'),
+    meta('name', 'twitter:card', 'summary_large_image'),
+    meta('name', 'theme-color', '#7c5cff'),
+  ].join('\n');
+}
+
+/** The site's front page for visitors who aren't logged in. */
+export function HomePage(props: { referrer: string | null; referralInvalid: boolean; baseUrl: string }): JSX.Element {
   const withMedal = COMPARISON.some((r) => r.medal !== null);
   return (
-    <Layout title="Clips without bullshit" user={null}>
+    <Layout title={HOME_TITLE} user={null} head={homeHead(props.baseUrl)}>
       <div class="home">
         {props.referrer ? (
           <p class="home-banner">
@@ -71,19 +81,19 @@ export function HomePage(props: { referrer: string | null; referralInvalid: bool
 
         <section class="home-hero">
           <div class="home-hero-text">
-            <p class="home-kicker">Free · Windows and Linux</p>
-            <h1>Clips without bullshit.</h1>
+            <h1>{HOME_TITLE}</h1>
             <p class="home-lead">
-              Records your games in the background, saves the last 30 seconds on a key, edits and shares with one link.
-              No ads, no watermark, no paywall.
+              Klipt records your game in the background. Press <kbd>Alt</kbd>+<kbd>`</kbd> and it keeps the last 30
+              seconds. Trim it, upload it, and paste the link in Discord, where it plays. Free, with no ads and no watermark.
             </p>
             <div class="home-cta">
-              <a class="btn primary big" href="/get-app/windows">Download for Windows</a>
-              <a class="btn big" href="/signup">Create an account</a>
+              <a class="btn primary big pc-only" href="/get-app/windows">Download for Windows</a>
+              <a class="btn big signup-cta" href="/signup">Create an account</a>
             </div>
-            <p class="muted home-small">
-              On Arch Linux? <a href="#download">There's a package</a>.
+            <p class="muted home-small pc-only">
+              Windows 10 and 11, or <a href="#linux">Arch Linux</a>.
             </p>
+            <p class="muted home-small phone-only">The app runs on Windows and Linux PCs. Make an account now and install it on your PC later.</p>
           </div>
           <div class="home-hero-video">
             <span class="bracket left" aria-hidden="true"></span>
@@ -92,12 +102,11 @@ export function HomePage(props: { referrer: string | null; referralInvalid: bool
           </div>
         </section>
 
-        <section class="home-pillars" id="features" aria-label="Features">
+        <section class="home-pillars" aria-label="Features">
           {PILLARS.map((p, i) => (
-            <article class={`home-pillar${i === 0 ? ' wide' : ''}`}>
-              <img src={`/static/showcase/${p.id}.webp`} alt="" loading="lazy" width="1600" height="1000" />
+            <article class={`home-pillar home-pillar-${p.id}${i === 0 ? ' wide' : ''}`}>
+              <img src={`/static/showcase/${p.id}.webp`} alt="" loading="lazy" />
               <div class="home-pillar-text">
-                <p class="home-tag">{p.tag}</p>
                 <h2>{p.title}</h2>
                 <p class="muted">{p.body}</p>
               </div>
@@ -127,31 +136,19 @@ export function HomePage(props: { referrer: string | null; referralInvalid: bool
           </table>
         </section>
 
-        <section class="home-download" id="download">
-          <LogoMark size={52} />
-          <h2>Get Klipt</h2>
-          <p class="muted">Free. Make an account, install the app, log in. That's it.</p>
-          <div class="home-cta">
-            <a class="btn primary big" href="/get-app/windows">Download for Windows</a>
-            <a class="btn big" href="/signup">Create an account</a>
-          </div>
-          <details class="linux">
-            <summary>On Arch Linux?</summary>
-            <p>Run this in a terminal. It builds and installs the Klipt package, and asks for your password once:</p>
-            <p class="copy-line">
-              <code>{e(LINUX_INSTALL)}</code>
-              <button type="button" class="btn small" data-action="copy" data-url={e(LINUX_INSTALL)}>
-                Copy
-              </button>
-            </p>
-          </details>
+        <section class="home-linux" id="linux" aria-labelledby="linux-title">
+          <h2 id="linux-title">On Arch Linux</h2>
+          <p class="muted">This builds and installs the Klipt package, and asks for your password once:</p>
+          <p class="copy-line">
+            <code>{e(LINUX_INSTALL)}</code>
+            <button type="button" class="btn small" data-action="copy" data-url={e(LINUX_INSTALL)}>
+              Copy
+            </button>
+          </p>
+          <p class="muted">
+            Klipt is open source: <a href="https://github.com/cRaZy92/klipt">github.com/cRaZy92/klipt</a>.
+          </p>
         </section>
-
-        <footer class="home-footer muted">
-          <a href="https://github.com/cRaZy92/klipt">Open source on GitHub</a>
-          <span aria-hidden="true">·</span>
-          <a href="/login">Log in</a>
-        </footer>
       </div>
     </Layout>
   );

@@ -905,13 +905,9 @@ a.ph-stat:hover span { color: var(--gold); }
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: clamp(28px, 5vw, 64px); align-items: center; padding-top: clamp(24px, 5vw, 64px);
 }
-.home-kicker {
-  margin: 0 0 14px; color: var(--accent-text);
-  font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
-}
 .home-hero h1 {
   margin: 0 0 18px;
-  font-size: clamp(2.6rem, 1.6rem + 4.4vw, 5rem); line-height: .98; letter-spacing: -0.045em; font-weight: 800;
+  font-size: clamp(2.4rem, 1.5rem + 3.2vw, 4rem); line-height: 1; letter-spacing: -0.045em; font-weight: 800;
   text-wrap: balance;
 }
 .home-lead { font-size: clamp(1.02rem, .95rem + .35vw, 1.2rem); color: var(--text-muted); max-width: 34rem; margin-bottom: 26px; }
@@ -919,6 +915,14 @@ a.ph-stat:hover span { color: var(--gold); }
 .btn.big { height: 3rem; padding: 0 1.4rem; font-size: 1rem; border-radius: var(--radius); }
 .home-small { margin-top: 14px; font-size: .9rem; }
 .home-small a { color: var(--accent-text); }
+.home-lead kbd { font-size: .85em; }
+/* Phones can't run the app: they get the account first and a note instead of the download. */
+.phone-only { display: none; }
+@media (max-width: 640px), (pointer: coarse) {
+  .pc-only { display: none; }
+  .phone-only { display: block; }
+  .home-cta .signup-cta { background: var(--accent); border-color: transparent; color: #fff; }
+}
 
 /* The hero clip sits between the app icon's clip brackets. */
 .home-hero-video { position: relative; padding: 0 22px; }
@@ -941,12 +945,13 @@ a.ph-stat:hover span { color: var(--gold); }
   background: linear-gradient(180deg, var(--surface), var(--bg-2));
 }
 .home-pillar.wide { grid-column: 1 / -1; flex-direction: row; align-items: center; }
-.home-pillar img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-2); }
+.home-pillar img { display: block; width: 100%; height: auto; background: var(--surface-2); }
+.home-pillar-share img, .home-pillar-friends img { aspect-ratio: 16 / 7; object-fit: cover; object-position: top left; }
+.home-pillar-looks { grid-column: 1 / -1; }
 .home-pillar.wide img { width: 58%; flex: none; }
 .home-pillar-text { padding: 22px 24px 26px; }
 .home-pillar.wide .home-pillar-text { padding: 28px 36px; }
-.home-pillar h2 { margin: 4px 0 8px; font-size: clamp(1.2rem, 1rem + .7vw, 1.6rem); }
-.home-tag { margin: 0; color: var(--accent-text); font-size: .75rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.home-pillar h2 { margin: 0 0 8px; font-size: clamp(1.2rem, 1rem + .7vw, 1.6rem); }
 
 .home-compare { justify-self: center; width: min(100%, 640px); text-align: center; }
 .home-compare h2 { margin: 0 0 18px; font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); }
@@ -956,20 +961,10 @@ a.ph-stat:hover span { color: var(--gold); }
 .home-compare tbody th { font-weight: 500; }
 .home-compare td.yes { color: var(--success); font-weight: 600; }
 
-.home-download {
-  display: grid; justify-items: center; text-align: center; gap: 6px;
-  padding: clamp(32px, 6vw, 56px) 20px;
-  border: 1px solid var(--border); border-radius: var(--radius-lg);
-  background:
-    radial-gradient(40rem 20rem at 50% -20%, var(--accent-soft), transparent 70%),
-    var(--surface);
-}
-.home-download h2 { margin: 10px 0 0; font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.4rem); }
-.home-download .home-cta { justify-content: center; margin: 10px 0 6px; }
-.home-download details { max-width: 100%; text-align: left; }
-.home-download code { overflow-wrap: anywhere; }
-.home-footer { display: flex; justify-content: center; gap: 10px; font-size: .9rem; margin-top: -40px; }
-.home-footer a { color: inherit; }
+.home-linux { justify-self: center; width: min(100%, 760px); }
+.home-linux h2 { margin: 0 0 6px; font-size: 1.25rem; }
+.home-linux code { overflow-wrap: anywhere; }
+
 
 @media (max-width: 860px) {
   .home-hero { grid-template-columns: 1fr; }

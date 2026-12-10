@@ -1,7 +1,7 @@
 <script lang="ts">
   import Select from "../components/Select.svelte";
   import { chooseLanguage, LANGUAGES, languageSetting, t, formatNumber } from "../lib/i18n.svelte";
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { cached, refresh } from "../lib/cache";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import {
@@ -84,13 +84,13 @@
     hotkeyStatus: HotkeyStatus;
     /** After a save: the new settings and, if the shortcut was rebound, how the system shows it. */
     onsaved: (settings: Settings, result: SettingsSaved) => void;
-    /** Log out (the app asks about unsaved changes first). */
+    /** Log out (the app asks first when a change couldn't be saved). */
     onlogout: () => void;
     /** The account changed (a new display name). */
     onaccount: (account: Account) => void;
     /** Open the Appearance screen (colours, themes, frames and banners). */
     onappearance: () => void;
-    /** Whether there are unsaved changes, for the app's "Discard changes?" guard. */
+    /** A change that can't be saved (a field to fix, or a failed save), for the app's "Discard changes?" guard. */
     dirty?: boolean;
   } = $props();
 
@@ -110,7 +110,7 @@
     { value: "custom", label: t("settings.qualityCustom") },
   ]);
 
-  // Settings → General: the language applies and saves at once (not with Save changes).
+  // Settings → General: the language applies and saves at once, through its own command.
   function pickLanguage(value: string) {
     chooseLanguage(value, api.setLanguage).catch((e) => toast(errorMessage(e), "error"));
   }
@@ -156,10 +156,37 @@
   let captureHint = $state<string | null>(null);
   let captureBox = $state<HTMLDivElement>();
 
+  // Changes save by themselves a moment after the last one, and at once when the screen is left.
+  // The server address isn't edited here (logging in changes it).
+  const pending = $derived(!sameSettings({ ...draft, serverUrl: settings.serverUrl }, settings));
+  const invalid = $derived(validateSettings(draft).length > 0);
+  /** The last save failed for a reason other than a field (shown with Try again). */
+  let saveFailed = $state(false);
+  /** "Saved" shows for a moment after a save. */
+  let justSaved = $state(false);
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let savedTimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
-    // The server address isn't edited here (logging in changes it).
-    dirty = !sameSettings({ ...draft, serverUrl: settings.serverUrl }, settings);
+    dirty = pending && (invalid || saveFailed);
   });
+  $effect(() => {
+    if (!pending) return;
+    $state.snapshot(draft);
+    untrack(() => {
+      saveFailed = false;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushSave, 800);
+    });
+  });
+  function flushSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    if (pending && !saving && !saveFailed) void save();
+  }
+  $effect(() => {
+    if (!active) untrack(flushSave);
+  });
+  onDestroy(flushSave);
 
   const ramMb = $derived(estimateRamMb(bitrateKbps(draft), draft.bufferSeconds || 0));
   /** How far along its track the buffer slider is, 0–100. */
@@ -461,14 +488,20 @@
     setErrors(Object.fromEntries(errors.map((e) => [e.field, e.message])));
     if (errors.length > 0) return;
     saving = true;
+    saveFailed = false;
     hotkeyProblem = null;
     const oldFolder = settings.outputDir;
+    const sent = $state.snapshot(draft);
     try {
-      const result = await api.setSettings($state.snapshot(draft));
+      const result = await api.setSettings(sent);
       onsaved(result.settings, result);
-      draft = { ...result.settings };
+      // A change made while this one was saving stays, and saves next.
+      if (sameSettings($state.snapshot(draft), sent)) draft = { ...result.settings };
       setErrors({});
-      toast(result.recorderRestarted ? t("settings.restarted") : t("settings.saved"), "success");
+      justSaved = true;
+      if (savedTimer) clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => (justSaved = false), 2000);
+      if (result.recorderRestarted) toast(t("settings.restarted"), "success");
       if (result.settings.outputDir !== oldFolder) void offerMove(oldFolder);
     } catch (e) {
       const code = errorCode(e);
@@ -480,6 +513,7 @@
         toast(hotkeyProblem, "error");
         draft.hotkey = settings.hotkey;
       } else {
+        saveFailed = true;
         toast(errorMessage(e), "error");
       }
     } finally {
@@ -487,9 +521,9 @@
     }
   }
 
-  function discard() {
-    draft = { ...settings };
-    setErrors({});
+  function retrySave() {
+    saveFailed = false;
+    flushSave();
   }
 
   async function startCapture(target: "hotkey" | "screenshotHotkey" | "recordHotkey" = "hotkey") {
@@ -690,14 +724,15 @@
 <div class="settings">
   <header class="bar">
     <h1>{t("settings.title")}</h1>
-    {#if dirty}
-      <span class="unsaved">{t("settings.unsaved")}</span>
-      <div class="actions">
-        <button class="btn" onclick={discard} disabled={saving}>{t("common.discard")}</button>
-        <button class="btn btn-primary" onclick={save} disabled={saving}>
-          {#if saving}<span class="spinner"></span> {t("common.saving")}{:else}{t("settings.saveChanges")}{/if}
-        </button>
-      </div>
+    {#if saving}
+      <span class="save-status" role="status"><span class="spinner"></span> {t("common.saving")}</span>
+    {:else if pending && saveFailed}
+      <span class="save-status failed" role="status">{t("settings.notSaved")}</span>
+      <button class="btn" onclick={retrySave}>{t("common.tryAgain")}</button>
+    {:else if pending && invalid}
+      <span class="save-status failed" role="status">{t("settings.fixToSave")}</span>
+    {:else if justSaved}
+      <span class="save-status" role="status">✓ {t("settings.saved")}</span>
     {/if}
   </header>
 
@@ -1620,21 +1655,19 @@
     line-height: 1.1;
   }
 
-  .unsaved {
-    padding: 0.2rem 0.65rem;
-    border-radius: 999px;
-    background: var(--warning-soft);
-    color: var(--warning);
-    font-size: 0.8rem;
-    font-weight: 650;
+  .save-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
     animation: rise 0.25s var(--ease-out);
   }
 
-  .actions {
-    display: flex;
-    gap: 0.5rem;
-    margin-left: auto;
-    animation: rise 0.25s var(--ease-out);
+  .save-status.failed {
+    color: var(--warning);
   }
 
   .body {

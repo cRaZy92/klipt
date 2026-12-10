@@ -10,6 +10,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Settings save by themselves a moment after you change something, like the editor: the
+  header shows "Saving…" and "✓ Saved". No more Save changes button, and "Discard changes?"
+  only asks when something can't be saved.
 - Tag people who aren't on Klipt: in "Who's in this clip?", type any name, like Erik. The clip
   shows "With Erik" right away. When Erik joins and you're friends, open Friends → Tagged by
   name and link the name to his account: every clip you tagged him in shows up as his, under

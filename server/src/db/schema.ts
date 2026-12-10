@@ -117,6 +117,8 @@ export const invites = pgTable('invites', {
   usedBy: uuid('used_by').references(() => users.id, { onDelete: 'set null' }),
   usedAt: ts('used_at'),
   revokedAt: ts('revoked_at'),
+  /** A link made for someone tagged by name (`tagGuests`): whoever uses it takes over those tags. */
+  guestId: uuid('guest_id').references(() => tagGuests.id, { onDelete: 'set null' }),
 });
 
 export const uploads = pgTable(
@@ -238,6 +240,34 @@ export const clipTags = pgTable(
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.clipId, t.userId] }), index('clip_tags_user_idx').on(t.userId)],
+);
+
+/**
+ * Someone a user tagged by name who has no account (yet): "with Erik". Belongs to the user who
+ * tagged them; linking it to an account (or Erik signing up through an invite made for it) turns
+ * every such tag into a real one (`clipTags`) and the guest goes away.
+ */
+export const tagGuests = pgTable(
+  'tag_guests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** `name` lowercased: one guest per name for each owner. */
+    nameKey: text('name_key').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('tag_guests_owner_name_idx').on(t.ownerId, t.nameKey)],
+);
+
+/** Guests (`tagGuests`) in a clip, next to the friends in `clipTags`. */
+export const clipGuestTags = pgTable(
+  'clip_guest_tags',
+  {
+    clipId: text('clip_id').notNull().references(() => clips.id, { onDelete: 'cascade' }),
+    guestId: uuid('guest_id').notNull().references(() => tagGuests.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.clipId, t.guestId] }), index('clip_guest_tags_guest_idx').on(t.guestId)],
 );
 
 /** Clips a user starred: any clip they can open (their own, friends', link-only ones they have the link to). */

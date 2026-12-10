@@ -1,12 +1,14 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { nanoid } from 'nanoid';
+import { z } from 'zod';
 import type { Referral } from '@klipt/shared';
 import { requireUser } from '../auth/plugin.js';
 import { activeInvite } from '../admin/queries.js';
 import type { Db } from '../db/client.js';
-import { invites, users } from '../db/schema.js';
+import { invites, tagGuests, users } from '../db/schema.js';
 import { makeFriends } from '../friends/repo.js';
+import { getGuest, linkGuest } from '../guests/repo.js';
 import { blockedEitherWay } from '../safety/blocks.js';
 import { displayNameOf } from '../users/ref.js';
 import { ReferralPage } from '../web/pages/referral.js';
@@ -24,18 +26,20 @@ const usable = (code: string) =>
   and(eq(invites.code, code), activeInvite(), inArray(invites.createdBy, sql`(select ${users.id} from ${users} where ${users.disabledAt} is null)`))!;
 
 /**
- * Uses `code` for `userId` and makes them friends with its sender, in `tx`. Returns the sender, or
- * null when the code doesn't work (then nothing changes). Never the user's own code.
+ * Uses `code` for `userId` and makes them friends with its sender, in `tx`. A link made for someone
+ * the sender tagged by name also hands those tags to `userId`. Returns the sender, or null when the
+ * code doesn't work (then nothing changes). Never the user's own code.
  */
-export async function claimReferral(tx: Pick<Db, 'update' | 'insert'>, code: string, userId: string): Promise<string | null> {
+export async function claimReferral(tx: Pick<Db, 'select' | 'update' | 'insert' | 'delete'>, code: string, userId: string): Promise<string | null> {
   if (!CODE.test(code)) return null;
   const [claimed] = await tx
     .update(invites)
     .set({ usedAt: new Date(), usedBy: userId })
     .where(and(usable(code), sql`${invites.createdBy} <> ${userId}::uuid`, sql`not ${blockedEitherWay(userId, invites.createdBy)}`))
-    .returning({ createdBy: invites.createdBy });
+    .returning({ createdBy: invites.createdBy, guestId: invites.guestId });
   if (!claimed) return null;
   await makeFriends(tx, claimed.createdBy, userId);
+  if (claimed.guestId) await linkGuest(tx, claimed.guestId, userId);
   return claimed.createdBy;
 }
 
@@ -53,11 +57,17 @@ export async function referrerOf(db: Db, code: string | undefined): Promise<{ id
 /** `userId`'s links that still work, oldest first. */
 export async function listReferrals(db: Db, userId: string, baseUrl: string): Promise<Referral[]> {
   const rows = await db
-    .select()
+    .select({ code: invites.code, expiresAt: invites.expiresAt, guestName: tagGuests.name })
     .from(invites)
+    .leftJoin(tagGuests, eq(tagGuests.id, invites.guestId))
     .where(and(eq(invites.createdBy, userId), activeInvite()))
     .orderBy(asc(invites.createdAt));
-  return rows.map((r) => ({ code: r.code, url: referralUrl(baseUrl, r.code), expiresAt: r.expiresAt.toISOString() }));
+  return rows.map((r) => ({
+    code: r.code,
+    url: referralUrl(baseUrl, r.code),
+    expiresAt: r.expiresAt.toISOString(),
+    ...(r.guestName ? { guestName: r.guestName } : {}),
+  }));
 }
 
 export function clearRefCookie(reply: FastifyReply, secure: boolean): void {
@@ -72,10 +82,17 @@ export async function referralRoutes(app: FastifyInstance): Promise<void> {
     expiresAt: r.expiresAt.toISOString(),
   });
 
-  app.post('/api/referrals', { preHandler: requireUser }, async (req): Promise<Referral> => {
+  /** `guestId`: a link for someone you tagged by name; whoever signs up with it takes over those tags. */
+  const makeBody = z.object({ guestId: z.string().uuid().optional() }).strict();
+
+  app.post('/api/referrals', { preHandler: requireUser }, async (req, reply) => {
+    const body = makeBody.safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' });
+    const guestId = body.data.guestId ?? null;
+    if (guestId && !(await getGuest(db, req.user!.id, guestId))) return reply.code(404).send({ error: 'not_found' });
     const [row] = await db
       .insert(invites)
-      .values({ code: nanoid(16), createdBy: req.user!.id, expiresAt: new Date(Date.now() + REFERRAL_DAYS * 24 * 60 * 60 * 1000) })
+      .values({ code: nanoid(16), createdBy: req.user!.id, guestId, expiresAt: new Date(Date.now() + REFERRAL_DAYS * 24 * 60 * 60 * 1000) })
       .returning();
     return toReferral(row!);
   });

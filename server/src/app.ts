@@ -17,6 +17,7 @@ import { accountRoutes } from './users/account.js';
 import { friendRoutes } from './friends/routes.js';
 import { registerLegacyVisibility } from './compat/legacyVisibility.js';
 import { referralRoutes } from './referrals/routes.js';
+import { guestRoutes } from './guests/routes.js';
 import { achievementRoutes } from './achievements/routes.js';
 import { webRoutes } from './web/routes.js';
 import { gameRoutes } from './games/routes.js';
@@ -126,6 +127,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await accountRoutes(app);
   await friendRoutes(app);
   await referralRoutes(app);
+  await guestRoutes(app);
   await achievementRoutes(app);
   await albumRoutes(app);
   await gameRoutes(app);

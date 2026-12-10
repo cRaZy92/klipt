@@ -13,6 +13,7 @@ import {
   clipReactions,
   labels,
   clips,
+  clipGuestTags,
   clipTags,
   clipViews,
   feedback,
@@ -26,6 +27,7 @@ import {
   userBlocks,
   userNotices,
   users,
+  tagGuests,
 } from '../db/schema.js';
 import { authRateLimit, requireUser, SESSION_COOKIE } from '../auth/plugin.js';
 import { verifyPassword } from '../auth/passwords.js';
@@ -101,6 +103,7 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     myGifs,
     myLabels,
     myReactions,
+    myGuests,
   ] = await Promise.all([
     db.select().from(sessions).where(eq(sessions.userId, userId)),
     db.select().from(friendships).where(or(eq(friendships.userA, userId), eq(friendships.userB, userId))),
@@ -118,7 +121,10 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     db.select().from(gifs).where(eq(gifs.userId, userId)),
     db.select().from(labels).where(eq(labels.userId, userId)),
     db.select().from(clipReactions).where(eq(clipReactions.userId, userId)),
+    db.select().from(tagGuests).where(eq(tagGuests.ownerId, userId)),
   ]);
+  const guestIds = myGuests.map((g) => g.id);
+  const guestTags = guestIds.length ? await db.select().from(clipGuestTags).where(inArray(clipGuestTags.guestId, guestIds)) : [];
   const labelIds = myLabels.map((l) => l.id);
   const onClips = labelIds.length ? await db.select().from(clipLabels).where(inArray(clipLabels.labelId, labelIds)) : [];
   const albumIds = myAlbums.map((a) => a.id);
@@ -189,6 +195,11 @@ export async function exportAccount(db: Db, userId: string, baseUrl: string): Pr
     }),
     clipsYouWatched: views.map((v) => ({ clipId: v.clipId, watchedAt: iso(v.viewedAt) })),
     clipsYouAreTaggedIn: tags.map((t) => t.clipId),
+    peopleNotOnKliptYouTagged: myGuests.map((g) => ({
+      name: g.name,
+      createdAt: iso(g.createdAt),
+      clipIds: guestTags.filter((t) => t.guestId === g.id).map((t) => t.clipId),
+    })),
     favorites: favorites.map((f) => ({ clipId: f.clipId, starredAt: iso(f.createdAt) })),
     reactions: myReactions.map((r) => ({ clipId: r.clipId, emoji: r.emoji, createdAt: iso(r.createdAt) })),
     labels: myLabels.map((l) => ({

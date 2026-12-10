@@ -1189,3 +1189,8 @@ a.ph-stat:hover span { color: var(--gold); }
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch::after, .account-nav a { transition: none; }
 }
+
+/* People tagged by name who aren't on Klipt: the share page shows just the name; Friends links it. */
+.share-people .guest { color: var(--text); border-bottom: 1px dashed var(--border-strong); cursor: help; }
+.guest-row .guest-link { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.guest-row .guest-link .error { flex-basis: 100%; margin: 0; }

@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, typ
 import type { ClipReactions, GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
-import { clipFavorites, clipLabels, clipReactions, clipTags, clipViews, clips, gifs, labels, users } from '../db/schema.js';
+import { clipFavorites, clipGuestTags, clipLabels, clipReactions, clipTags, clipViews, clips, gifs, labels, tagGuests, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
 import { friendsExpr, listFriendRows } from '../friends/repo.js';
 import { blockedEitherWay } from '../safety/blocks.js';
@@ -18,6 +18,8 @@ export interface ClipWithOwner {
   tagged: string[];
   /** Their display names, in the same order. */
   taggedNames: string[];
+  /** People in the clip who aren't on Klipt, by name. */
+  taggedGuests: string[];
   /** Starred by the viewer. */
   favorite: boolean;
   /** The owner's labels on it, oldest label first; only when the viewer is the owner. */
@@ -33,6 +35,9 @@ const ownerExpr = userRefColumns;
 const taggedExpr = sql<string[]>`coalesce((select array_agg(tu.username order by tu.username_key) from ${clipTags} ct join ${users} tu on tu.id = ct.user_id where ct.clip_id = ${clips.id}), '{}')`;
 /** Their display names, in the same order. */
 const taggedNamesExpr = sql<string[]>`coalesce((select array_agg(coalesce(nullif(tu.display_name, ''), tu.username) order by tu.username_key) from ${clipTags} ct join ${users} tu on tu.id = ct.user_id where ct.clip_id = ${clips.id}), '{}')`;
+
+/** The names of the people not on Klipt tagged in a clip, alphabetically. */
+const taggedGuestsExpr = sql<string[]>`coalesce((select array_agg(tg.name order by tg.name_key) from ${clipGuestTags} cg join ${tagGuests} tg on tg.id = cg.guest_id where cg.clip_id = ${clips.id}), '{}')`;
 
 /** Whether `userId` starred the clip (false for a logged-out viewer). */
 function favoriteExpr(userId: string | null | undefined): SQL<boolean> {
@@ -228,14 +233,14 @@ export async function listClips(
     : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
     : [desc(clips.createdAt), desc(clips.id)];
   const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id), reactions: reactionsExpr(viewer?.id) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id), reactions: reactionsExpr(viewer?.id) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(and(...conds))
     .orderBy(...order)
     .limit(limit + 1)
     .offset(offset);
-  const items = rows.slice(0, limit).map((r) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], favorite: !!r.favorite }));
+  const items = rows.slice(0, limit).map((r) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], taggedGuests: r.taggedGuests ?? [], favorite: !!r.favorite }));
   const last = items[items.length - 1];
   const more = rows.length > limit && last;
   const nextCursor =
@@ -371,11 +376,11 @@ export async function listFriendRefs(db: Db, userId: string): Promise<UserRefRow
  */
 export async function getClip(db: Db, id: string, viewerId?: string | null, visitorId?: string | null): Promise<ClipWithOwner | null> {
   const [row] = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
     .where(eq(clips.id, id));
-  return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], favorite: !!row.favorite } : null;
+  return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], taggedGuests: row.taggedGuests ?? [], favorite: !!row.favorite } : null;
 }
 
 /** How many clips a share page offers to play next, at most. */
@@ -403,7 +408,7 @@ export async function listUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' 
     )
     .orderBy(sql`(${clips.gameName} is not distinct from ${current.gameName}) desc`, sql`random()`)
     .limit(limit);
-  return rows.map((row) => ({ ...row, views: Number(row.views), tagged: [], taggedNames: [], favorite: false }));
+  return rows.map((row) => ({ ...row, views: Number(row.views), tagged: [], taggedNames: [], taggedGuests: [], favorite: false }));
 }
 
 /**
@@ -417,7 +422,7 @@ export async function listFavoritesOf(
   limit: number,
 ): Promise<{ items: ClipWithOwner[]; lastStarredAt: Date | null }> {
   const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, favorite: favoriteExpr(viewer?.id), reactions: reactionsExpr(viewer?.id), starredAt: clipFavorites.createdAt })
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewer?.id), reactions: reactionsExpr(viewer?.id), starredAt: clipFavorites.createdAt })
     .from(clipFavorites)
     .innerJoin(clips, eq(clips.id, clipFavorites.clipId))
     .innerJoin(users, eq(users.id, clips.userId))
@@ -425,7 +430,7 @@ export async function listFavoritesOf(
     .orderBy(desc(clipFavorites.createdAt), desc(clips.id))
     .limit(limit);
   return {
-    items: rows.map(({ starredAt: _, ...r }) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], favorite: !!r.favorite })),
+    items: rows.map(({ starredAt: _, ...r }) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], taggedGuests: r.taggedGuests ?? [], favorite: !!r.favorite })),
     lastStarredAt: rows[0]?.starredAt ?? null,
   };
 }

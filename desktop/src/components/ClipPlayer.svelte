@@ -241,9 +241,11 @@
   let dialog = $state<"report" | "tag" | "delete" | null>(null);
   const mine = $derived(own || isMe(clip.owner.username));
   /** Tags saved from here, until the list behind the player reloads. */
-  let retagged = $state<{ id: string; tagged: string[]; taggedNames: string[] } | null>(null);
+  let retagged = $state<{ id: string; tagged: string[]; taggedNames: string[]; taggedGuests: string[] } | null>(null);
   const tagged = $derived(retagged?.id === clip.id ? retagged.tagged : (clip.tagged ?? []));
   const taggedNames = $derived(retagged?.id === clip.id ? retagged.taggedNames : clip.taggedNames);
+  /** People in it who aren't on Klipt: just their names. */
+  const taggedGuests = $derived(retagged?.id === clip.id ? retagged.taggedGuests : (clip.taggedGuests ?? []));
   /** Hidden by an admin from here (the clip itself says so once the list reloads). */
   let hiddenNow = $state<Record<string, boolean>>({});
   const hidden = $derived(hiddenNow[clip.id] ?? !!clip.hidden);
@@ -338,11 +340,12 @@
               <span>{viewsLabel(clip.views)}</span>
             {/if}
           </div>
-          {#if tagged.length}
+          {#if tagged.length || taggedGuests.length}
             <div class="seen-by">
               {t("player.with")}
               {#each tagged as u, i (u)}{#if i > 0},{/if}
-                <button class="who-link tagged" use:userHover={u} onclick={() => openProfile(u)}>{taggedNames?.[i] ?? u}</button>{/each}
+                <button class="who-link tagged" use:userHover={u} onclick={() => openProfile(u)}>{taggedNames?.[i] ?? u}</button>{/each}{#each taggedGuests as g, i (g)}{#if i > 0 || tagged.length},{/if}
+                <span class="guest" title={t("player.guestTitle")}>{g}</span>{/each}
             </div>
           {/if}
           {#if hidden}
@@ -482,9 +485,9 @@
   <ReportDialog target={{ clipId: clip.id }} onclose={() => (dialog = null)} />
 {:else if dialog === "tag"}
   <TagFriendsDialog
-    clip={{ ...clip, tagged }}
+    clip={{ ...clip, tagged, taggedGuests }}
     onclose={() => (dialog = null)}
-    onsaved={(c) => (retagged = { id: clip.id, tagged: c.tagged ?? [], taggedNames: c.taggedNames ?? c.tagged ?? [] })}
+    onsaved={(c) => (retagged = { id: clip.id, tagged: c.tagged ?? [], taggedNames: c.taggedNames ?? c.tagged ?? [], taggedGuests: c.taggedGuests ?? [] })}
   />
 {:else if dialog === "delete"}
   <Modal title={t("albums.deleteTitle", { title: clip.title })} onclose={() => (dialog = null)}>
@@ -579,6 +582,12 @@
   .who {
     color: var(--text);
     font-weight: 600;
+  }
+
+  /* Someone not on Klipt: a name, no profile to open. */
+  .guest {
+    color: var(--text);
+    cursor: help;
   }
 
   .game {

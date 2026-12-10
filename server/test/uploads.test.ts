@@ -55,9 +55,11 @@ describe('uploads and finalize', () => {
     const bad = await finalize(uploadId, { tagged: ['ghost'] });
     expect(bad.statusCode).toBe(400);
     expect(bad.json()).toMatchObject({ error: 'unknown_user' });
-    const res = await finalize(uploadId, { tagged: ['Bob'] });
+    expect((await finalize(uploadId, { guests: [''] })).json()).toMatchObject({ error: 'invalid_guest_name' });
+    const res = await finalize(uploadId, { tagged: ['Bob'], guests: ['Erik'] });
     expect(res.statusCode).toBe(201);
     expect(res.json().tagged).toEqual(['bob']);
+    expect(res.json().taggedGuests).toEqual(['Erik']);
   });
 
   it("finalize puts the clip in your albums; someone else's, a full or a missing one is skipped", async () => {
@@ -391,7 +393,7 @@ describe('replacing a clip with a new upload', () => {
     await befriendAll(t.db);
     const b = await sessionFor(t.db, bob.id, 'web');
     const first = await tusUpload(t.app, token, fixture);
-    const original = (await finalize(first.uploadId, { tagged: ['bob'], visibility: 'link' })).json();
+    const original = (await finalize(first.uploadId, { tagged: ['bob'], guests: ['Erik'], visibility: 'link' })).json();
     await t.app.inject({ method: 'POST', url: `/api/clips/${original.id}/view`, headers: b.headers });
     await t.app.inject({ method: 'PUT', url: `/api/clips/${original.id}/favorite`, headers });
 
@@ -407,6 +409,7 @@ describe('replacing a clip with a new upload', () => {
       views: 1,
       favorite: true,
       tagged: ['bob'],
+      taggedGuests: ['Erik'],
       createdAt: original.createdAt,
     });
     expect(replaced.videoUrl).toBe(`http://localhost/media/${original.id}.v2.mp4`);

@@ -1,5 +1,6 @@
 import type { Referral, UserRef } from '@klipt/shared';
 import type { AuthUser } from '../../auth/sessions.js';
+import type { GuestRow } from '../../guests/repo.js';
 import { esc as e } from '../escape.js';
 import { Avatar, Layout } from '../layout.js';
 
@@ -33,6 +34,8 @@ export function FriendsPage(props: {
   incoming: UserRef[];
   outgoing: UserRef[];
   referrals: Referral[];
+  /** People you tagged by name who aren't on Klipt. */
+  guests: (GuestRow & { inviteUrl: string | null })[];
   notice: 'own' | 'invalid' | null;
 }): JSX.Element {
   return (
@@ -70,7 +73,10 @@ export function FriendsPage(props: {
               <li class="row" data-code={e(r.code)}>
                 <div class="row-main">
                   <code class="url">{e(r.url)}</code>
-                  <div class="meta"><span>Works until {until(r.expiresAt)}</span></div>
+                  <div class="meta">
+                    {r.guestName ? <span>For {e(r.guestName)} · </span> : ''}
+                    <span>Works until {until(r.expiresAt)}</span>
+                  </div>
                 </div>
                 <button type="button" class="btn small" data-action="copy" data-url={e(r.url)}>Copy</button>
                 <button type="button" class="btn small danger" data-action="revoke-referral">Revoke</button>
@@ -96,6 +102,49 @@ export function FriendsPage(props: {
             ))}
           </ul>
         </section>
+
+        {props.guests.length > 0 ? (
+          <section class="panel" data-section="guests">
+            <h2>Tagged by name</h2>
+            <p class="muted">
+              People you tagged who aren't on Klipt. Send one an invite link made for them, or once they've joined and you're friends,
+              link the name to their account: the clips then show up as theirs.
+            </p>
+            <ul class="rows plain">
+              {props.guests.map((g) => (
+                <li class="row guest-row" data-guest-id={e(g.id)} data-guest-name={e(g.name)}>
+                  <div class="row-main">
+                    <strong>{e(g.name)}</strong>
+                    <div class="meta">
+                      <span>{g.clips === 1 ? 'In 1 clip' : `In ${g.clips} clips`}</span>
+                      {g.inviteExpiresAt ? <span> · Invite link works until {until(g.inviteExpiresAt.toISOString())}</span> : ''}
+                    </div>
+                  </div>
+                  {props.friends.length > 0 ? (
+                    <form class="guest-link" data-form="link-guest">
+                      <select class="select small" name="username" aria-label={`Link ${e(g.name)} to a friend's account`} required>
+                        <option value="">Link to…</option>
+                        {props.friends.map((f) => `<option value="${e(f.username)}">${e(f.displayName)}${f.displayName !== f.username ? ` (@${e(f.username)})` : ''}</option>`).join('')}
+                      </select>
+                      <button class="btn small" type="submit">Link</button>
+                      <p class="error" role="alert" hidden></p>
+                    </form>
+                  ) : (
+                    ''
+                  )}
+                  {g.inviteUrl ? (
+                    <button type="button" class="btn small" data-action="copy" data-url={e(g.inviteUrl)}>Copy invite</button>
+                  ) : (
+                    <button type="button" class="btn small" data-action="guest-invite">Invite</button>
+                  )}
+                  <button type="button" class="btn small danger" data-action="guest-remove">Remove</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          ''
+        )}
 
         {props.outgoing.length > 0 ? (
           <section class="panel" data-section="outgoing">

@@ -32,6 +32,8 @@
 
   var MESSAGES = {
     unknown_user: "Klipt doesn't know that name, or they aren't your friend yet.",
+    invalid_guest_name: 'Names of people not on Klipt are up to 40 characters.',
+    guest_name_taken: 'You already tagged someone by that name.',
     self: "You can't add yourself.",
     invalid_referral: 'That link was already used or expired. Ask for a new one.',
     invalid_credentials: 'Wrong username or password.',
@@ -217,6 +219,13 @@
         setTimeout(function () { location.reload(); }, 800);
         return;
       }
+      if (kind === 'link-guest') {
+        var guestRow = form.closest('[data-guest-id]');
+        var linked = await api('POST', '/api/guests/' + guestRow.dataset.guestId + '/link', { username: data.username });
+        toast(guestRow.dataset.guestName + (linked.clips === 1 ? "'s clip is" : "'s clips are") + ' now on their account');
+        setTimeout(function () { location.reload(); }, 800);
+        return;
+      }
       if (kind === 'album') {
         var made = await api('POST', '/api/albums', { title: data.title });
         location.assign('/a/' + encodeURIComponent(made.id));
@@ -263,6 +272,16 @@
         if (action === 'friend-remove' && btn.textContent.trim() === 'Unfriend' && !confirm('Unfriend ' + btn.dataset.username + '?')) return;
         await api(action === 'friend-add' ? 'POST' : 'DELETE', '/api/friends/' + encodeURIComponent(btn.dataset.username));
         location.reload();
+      } else if (action === 'guest-invite') {
+        var g = btn.closest('[data-guest-id]');
+        var invite = await api('POST', '/api/referrals', { guestId: g.dataset.guestId });
+        await copy(invite.url);
+        setTimeout(function () { location.reload(); }, 800);
+      } else if (action === 'guest-remove') {
+        var gr = btn.closest('[data-guest-id]');
+        if (!confirm('Take ' + gr.dataset.guestName + ' off all your clips?')) return;
+        await api('DELETE', '/api/guests/' + gr.dataset.guestId);
+        location.reload();
       } else if (action === 'accept-referral') {
         var accepted = await api('POST', '/api/referrals/' + encodeURIComponent(btn.dataset.code) + '/accept');
         location.assign('/u/' + encodeURIComponent(accepted.username));
@@ -289,10 +308,26 @@
         btn.dataset.title = next;
         toast('Renamed');
       } else if (action === 'tag') {
-        var names = prompt('Who is in this clip? Usernames, separated by commas.', btn.dataset.tagged);
+        var names = prompt('Who is in this clip? Friends\' usernames, or names of people not on Klipt, separated by commas.', btn.dataset.tagged);
         if (names === null) return;
         var list = names.split(',').map(function (n) { return n.trim(); }).filter(Boolean);
-        await api('PATCH', '/api/clips/' + clipRow.dataset.clipId, { tagged: list });
+        // A friend's username (or their unique display name) tags them; any other name tags
+        // someone not on Klipt, which can be linked to their account once they join.
+        var friends = await api('GET', '/api/users');
+        var tagged = [];
+        var guests = [];
+        list.forEach(function (n) {
+          var key = n.toLowerCase();
+          var byName = friends.filter(function (f) { return f.username.toLowerCase() === key; });
+          var byShown = friends.filter(function (f) { return (f.displayName || '').toLowerCase() === key; });
+          var hit = byName[0] || (byShown.length === 1 ? byShown[0] : null);
+          if (hit) tagged.push(hit.username); else guests.push(n);
+        });
+        var known = (btn.dataset.tagged || '').split(',').map(function (n) { return n.trim().toLowerCase(); });
+        var fresh = guests.filter(function (n) { return known.indexOf(n.toLowerCase()) < 0; });
+        if (fresh.length > 0 && !confirm(fresh.join(', ') + (fresh.length === 1 ? " isn't" : " aren't") +
+            ' one of your friends on Klipt. Tag by name anyway? Once they join, link the name to their account on the Friends page.')) return;
+        await api('PATCH', '/api/clips/' + clipRow.dataset.clipId, { tagged: tagged, guests: guests });
         location.reload();
       } else if (action === 'delete') {
         if (!confirm('Delete this clip? This cannot be undone.')) return;

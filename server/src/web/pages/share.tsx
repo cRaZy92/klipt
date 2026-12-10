@@ -129,23 +129,29 @@ function Reactions(props: { clip: Clip; reactors?: ClipReactor[] }): JSX.Element
 function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
   const { clip, viewers } = props;
   const owner = !!viewers;
+  const guests = clip.taggedGuests ?? [];
   const tag = (label: string) => (
-    <button type="button" class="link-btn" data-action="tag" data-tagged={e(clip.tagged.join(', '))}>
+    <button type="button" class="link-btn" data-action="tag" data-tagged={e([...clip.tagged, ...guests].join(', '))}>
       {label}
     </button>
   );
-  if (clip.tagged.length === 0 && !owner) return '';
+  const people = [
+    ...clip.tagged.map((name, i) => `<a href="/u/${encodeURIComponent(name)}">${e(clip.taggedNames[i] ?? name)}</a>`),
+    // Not on Klipt (yet): just the name.
+    ...guests.map((name) => `<span class="guest" title="Not on Klipt yet">${e(name)}</span>`),
+  ];
+  if (people.length === 0 && !owner) return '';
   return (
     <div class="share-people">
-      {clip.tagged.length > 0 ? (
+      {people.length > 0 ? (
         <p class="meta">
           <span data-role="tagged">
-            With {clip.tagged.map((name, i) => `${i > 0 ? ', ' : ''}<a href="/u/${encodeURIComponent(name)}">${e(clip.taggedNames[i] ?? name)}</a>`).join('')}
+            With {people.join(', ')}
           </span>
           {owner ? tag('Edit') : ''}
         </p>
       ) : (
-        <p class="meta">{tag('Tag friends in this clip')}</p>
+        <p class="meta">{tag("Tag who's in this clip")}</p>
       )}
       {viewers ? (
         <p class="meta seen-by" data-role="seen-by">

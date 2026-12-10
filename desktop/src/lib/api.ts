@@ -354,6 +354,18 @@ export interface Referral {
   code: string;
   url: string;
   expiresAt: string;
+  /** Made for someone tagged by name: whoever signs up with it takes over those tags. */
+  guestName?: string;
+}
+
+/** Someone you tagged by name who isn't on Klipt; link them to their account once they join. */
+export interface TagGuest {
+  id: string;
+  name: string;
+  /** Your clips they're tagged in. */
+  clips: number;
+  /** A working invite link made for them. */
+  invite: Referral | null;
 }
 
 export interface Account {
@@ -586,6 +598,8 @@ export interface FeedClip {
   tagged?: string[];
   /** Their display names, in the same order (newer servers). */
   taggedNames?: string[];
+  /** People in it who aren't on Klipt (yet), by name. Missing from older servers. */
+  taggedGuests?: string[];
   /** A video clip or a screenshot; missing from older servers (a clip). For a screenshot
    * `videoUrl` is the picture. */
   kind?: "clip" | "screenshot";
@@ -920,8 +934,16 @@ export const api = {
   revokeSession: (id: string) => invoke<void>("revoke_session", { id }),
   /** Becomes friends with whoever sent the invite link (or its code). */
   acceptInvite: (link: string) => invoke<{ username: string }>("accept_invite", { link }),
-  /** Replaces the friends tagged in your uploaded clip. */
-  setUploadTags: (id: string, tagged: string[]) => invoke<FeedClip>("set_upload_tags", { id, tagged }),
+  /** Replaces the friends tagged in your uploaded clip, and with `guests` the people in it who aren't on Klipt. */
+  setUploadTags: (id: string, tagged: string[], guests?: string[]) => invoke<FeedClip>("set_upload_tags", { id, tagged, guests }),
+  /** People you tagged by name who aren't on Klipt (servers without it: an error). */
+  listGuests: () => invoke<TagGuest[]>("list_guests"),
+  /** Turns every tag of a name into a tag of your friend `username`; returns how many clips changed. */
+  linkGuest: (id: string, username: string) => invoke<{ clips: number }>("link_guest", { id, username }),
+  /** Takes a name off all your clips. */
+  removeGuest: (id: string) => invoke<void>("remove_guest", { id }),
+  /** An invite link for someone tagged by name: signing up with it hands them the tags. */
+  inviteGuest: (id: string) => invoke<Referral>("invite_guest", { id }),
   /** Makes an account and logs in; the recovery codes are shown once. */
   signUp: (serverUrl: string, username: string, password: string, invite: string, acceptTerms: boolean) =>
     invoke<{ account: Account; recoveryCodes: string[]; inviteFailed: boolean }>("sign_up", {

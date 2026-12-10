@@ -35,12 +35,13 @@ import {
   UnknownUserError,
   type ClipWithOwner,
 } from './repo.js';
+import { cleanGuestNames, InvalidGuestNameError, setGuestTags } from '../guests/repo.js';
 
 type ClipRow = typeof clips.$inferSelect;
 
 /** Maps a clip row to its API shape. Shared by every clip endpoint. */
 export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
-  const { clip: row, owner, views, tagged, taggedNames, favorite, labels, reactions } = item;
+  const { clip: row, owner, views, tagged, taggedNames, taggedGuests, favorite, labels, reactions } = item;
   return {
     id: row.id,
     title: row.title,
@@ -54,6 +55,7 @@ export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
     views,
     tagged,
     taggedNames,
+    taggedGuests,
     favorite,
     kind: row.kind,
     processing: processingOf(row),
@@ -148,6 +150,9 @@ export const recordedAtInput = z
     return new Date(ms);
   });
 
+/** Names of people in a clip who aren't on Klipt (checked by `cleanGuestNames`). */
+const guestsInput = z.array(z.string().max(200)).max(20);
+
 const finalizeBody = z.object({
   uploadId: z.string().min(1).max(128),
   title: z.string().trim().min(1).max(100),
@@ -158,9 +163,11 @@ const finalizeBody = z.object({
   thumbnailMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).nullish(),
   /** Friends in the clip, by username. */
   tagged: z.array(z.string().max(64)).max(20).optional(),
+  /** People in the clip who aren't on Klipt, by name. */
+  guests: guestsInput.optional(),
   /**
    * One of your video clips whose video this upload replaces: same link, views, stars and post
-   * date. Its tags stay unless `tagged` is sent.
+   * date. Its tags stay unless `tagged` (friends) or `guests` (the others) is sent.
    */
   replaces: z.string().regex(/^[A-Za-z0-9_-]{12}$/).optional(),
   /**
@@ -222,6 +229,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
       gameName: z.string().trim().min(1).max(100).nullable(),
       steamAppId: z.number().int().positive().nullable(),
       tagged: z.array(z.string().max(64)).max(20),
+      /** People in the clip who aren't on Klipt, by name; replaces the earlier ones. */
+      guests: guestsInput,
       /** When the clip was recorded (the app sends it for clips uploaded before it did); null clears it. */
       recordedAt: recordedAtInput.nullable(),
     })
@@ -230,6 +239,8 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
 
   const unknownUser = (reply: FastifyReply, err: UnknownUserError) =>
     reply.code(400).send({ error: 'unknown_user', message: err.message });
+  const invalidGuest = (reply: FastifyReply, err: InvalidGuestNameError) =>
+    reply.code(400).send({ error: 'invalid_guest_name', message: err.message });
 
   app.get('/api/users', { preHandler: requireUser }, async (req) => (await listFriendRefs(db, req.user!.id)).map((u) => toUserRef(u, config.baseUrl)));
 
@@ -303,18 +314,28 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     if (found.clip.userId !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
     const body = patchBody.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: 'invalid_request' });
-    const { tagged, ...fields } = body.data;
-    if (tagged !== undefined) {
-      let ids: string[];
-      try {
-        ids = await resolveTags(db, found.clip.userId, tagged);
-      } catch (err) {
-        if (err instanceof UnknownUserError) return unknownUser(reply, err);
-        throw err;
-      }
-      await db.transaction((tx) => setTags(tx, found.clip.id, ids));
-      await touch(app, [found.clip.userId, ...ids]);
+    const { tagged, guests, ...fields } = body.data;
+    let guestNames: string[] | undefined;
+    try {
+      guestNames = guests === undefined ? undefined : cleanGuestNames(guests);
+    } catch (err) {
+      if (err instanceof InvalidGuestNameError) return invalidGuest(reply, err);
+      throw err;
     }
+    let ids: string[] | undefined;
+    try {
+      ids = tagged === undefined ? undefined : await resolveTags(db, found.clip.userId, tagged);
+    } catch (err) {
+      if (err instanceof UnknownUserError) return unknownUser(reply, err);
+      throw err;
+    }
+    if (ids !== undefined || guestNames !== undefined) {
+      await db.transaction(async (tx) => {
+        if (ids !== undefined) await setTags(tx, found.clip.id, ids);
+        if (guestNames !== undefined) await setGuestTags(tx, found.clip.userId, found.clip.id, guestNames);
+      });
+    }
+    if (ids !== undefined) await touch(app, [found.clip.userId, ...ids]);
     const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     if (Object.keys(patch).length > 0) await db.update(clips).set(patch).where(eq(clips.id, found.clip.id));
     const now = (await getClip(db, found.clip.id, req.user!.id))!;
@@ -457,10 +478,13 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     }
     // Null: a replaced clip keeps its tags.
     let tagIds: string[] | null;
+    let guestNames: string[] | null;
     try {
       tagIds = target && body.tagged === undefined ? null : await resolveTags(db, user.id, body.tagged ?? []);
+      guestNames = target && body.guests === undefined ? null : cleanGuestNames(body.guests ?? []);
     } catch (err) {
       if (err instanceof UnknownUserError) return unknownUser(reply, err);
+      if (err instanceof InvalidGuestNameError) return invalidGuest(reply, err);
       throw err;
     }
 
@@ -584,6 +608,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
           .returning({ id: uploads.id });
         if (tomb.length === 0) throw new AlreadyFinalizedError();
         if (tagIds) await setTags(tx, id, tagIds);
+        if (guestNames) await setGuestTags(tx, user.id, id, guestNames);
         return inserted;
       });
     } catch (err) {
@@ -635,6 +660,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
       views: 0,
       tagged: [],
       taggedNames: [],
+      taggedGuests: [],
       favorite: false,
     };
     return reply.code(201).send(answer(item));

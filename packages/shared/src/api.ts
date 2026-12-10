@@ -224,6 +224,22 @@ export interface Referral {
   code: string;
   url: string;
   expiresAt: string;
+  /** Made for someone you tagged by name: whoever signs up with it takes over those tags. */
+  guestName?: string;
+}
+
+/**
+ * Someone you tagged by name who isn't on Klipt (`GET /api/guests`). Link them to their account
+ * once they join (`POST /api/guests/:id/link`), or send them an invite link made for them
+ * (`POST /api/referrals {guestId}`): either way the clips show up as theirs ("I'm in it").
+ */
+export interface TagGuest {
+  id: string;
+  name: string;
+  /** Your clips they're tagged in. */
+  clips: number;
+  /** A working invite link made for them, if any. */
+  invite: Referral | null;
 }
 
 export interface RegisterRequest {
@@ -332,6 +348,8 @@ export interface FinalizeRequest {
   thumbnailMs?: number | null;
   /** Friends in the clip, by username. */
   tagged?: string[];
+  /** People in the clip who aren't on Klipt, by name. */
+  guests?: string[];
   /** One of your clips whose video this upload replaces (same link). */
   replaces?: string;
   /** `high` (admins only): kept as uploaded, never compressed by the server. */
@@ -354,6 +372,8 @@ export interface Clip {
   tagged: string[];
   /** Their display names, in the same order as `tagged`. */
   taggedNames: string[];
+  /** People in the clip who aren't on Klipt (yet), by the name the owner gave them (alphabetical). */
+  taggedGuests: string[];
   /** You starred it (`PUT`/`DELETE /api/clips/:id/favorite`); list only those with `favorites=1`. */
   favorite: boolean;
   /** Your labels on it, by id (`PUT /api/clips/:id/labels`): only on your own clips. Missing from older servers. */

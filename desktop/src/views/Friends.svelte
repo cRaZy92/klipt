@@ -2,7 +2,7 @@
   import Select from "../components/Select.svelte";
   import { locale, t } from "../lib/i18n.svelte";
   import { loadProfile, openProfile, userHover } from "../lib/profiles.svelte";
-  import { api, errorCode, errorMessage, nameOf, type FeedClip, type FriendList, type Person, type Referral, type UserProfile } from "../lib/api";
+  import { api, errorCode, errorMessage, nameOf, type FeedClip, type FriendList, type Person, type Referral, type TagGuest, type UserProfile } from "../lib/api";
   import { toast } from "../lib/toasts.svelte";
   import { menu } from "../lib/a11y";
   import { formatCount, relativeDate } from "../lib/format";
@@ -39,6 +39,12 @@
 
   let list = $state<FriendList | null>(null);
   let referrals = $state<Referral[]>([]);
+  /** People you tagged by name who aren't on Klipt (empty on an older server). */
+  let guests = $state<TagGuest[]>([]);
+  /** The name being linked to a friend's account, and to whom. */
+  let linking = $state<TagGuest | null>(null);
+  let linkTo = $state("");
+  let confirmRemoveGuest = $state<TagGuest | null>(null);
   let loadError = $state<string | null>(null);
   let busy = $state<Set<string>>(new Set());
   let addName = $state("");
@@ -60,9 +66,10 @@
   async function load() {
     now = Date.now();
     try {
-      const [friends, links] = await Promise.all([api.listFriends(), api.listReferrals()]);
+      const [friends, links, named] = await Promise.all([api.listFriends(), api.listReferrals(), api.listGuests().catch(() => [])]);
       list = friends;
       referrals = links;
+      guests = named;
       loadError = null;
       onrequests(friends.incoming.length);
       void loadActivity();
@@ -215,6 +222,42 @@
   }
 
   const revoke = (r: Referral) => act(r.code, () => api.revokeReferral(r.code), t("friends.linkRevoked"));
+
+  /** An invite link made for someone tagged by name: signing up with it hands them their tags. */
+  async function inviteGuest(g: TagGuest) {
+    busy = new Set([...busy, g.id]);
+    try {
+      const link = g.invite ?? (await api.inviteGuest(g.id));
+      await api.copyText(link.url);
+      toast(t("friends.guestInviteCopied", { name: g.name }), "success");
+      await load();
+    } catch (e) {
+      failed(e);
+    } finally {
+      busy = new Set([...busy].filter((n) => n !== g.id));
+    }
+  }
+
+  function startLink(g: TagGuest) {
+    linking = g;
+    // A friend with that very name is the likely pick.
+    const k = g.name.toLocaleLowerCase();
+    linkTo = friends.find((f) => f.username.toLocaleLowerCase() === k || nameOf(f).toLocaleLowerCase() === k)?.username ?? friends[0]?.username ?? "";
+  }
+
+  function linkGuest() {
+    const g = linking;
+    const username = linkTo;
+    if (!g || !username) return;
+    linking = null;
+    const friend = friends.find((f) => f.username === username);
+    void act(g.id, () => api.linkGuest(g.id, username), t("friends.guestLinked", { name: g.name, friend: friend ? nameOf(friend) : username }));
+  }
+
+  function removeGuest(g: TagGuest) {
+    confirmRemoveGuest = null;
+    void act(g.id, () => api.removeGuest(g.id), t("friends.guestRemoved", { name: g.name }));
+  }
 
   const until = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 
@@ -454,6 +497,33 @@
         {/if}
       </section>
 
+      {#if guests.length > 0}
+        <section class="panel guests">
+          <h2>{t("friends.guestsTitle")} <span class="count">{guests.length}</span></h2>
+          <p class="muted">{t("friends.guestsIntro")}</p>
+          <ul class="links">
+            {#each guests as g (g.id)}
+              <li>
+                <Avatar name={g.name} url={null} size={28} />
+                <span class="link-text">
+                  <strong class="guest-name" title={g.name}>{g.name}</strong>
+                  <small>{t("friends.guestClips", { count: g.clips })}{g.invite ? ` · ${t("friends.guestInvited")}` : ""}</small>
+                </span>
+                <button class="btn btn-sm" disabled={busy.has(g.id) || friends.length === 0} title={friends.length === 0 ? t("friends.guestLinkNoFriends") : t("friends.guestLinkHint", { name: g.name })} onclick={() => startLink(g)}>
+                  <Icon name="user" size={14} /> {t("friends.guestLink")}
+                </button>
+                <button class="btn btn-ghost btn-sm btn-icon" disabled={busy.has(g.id)} onclick={() => inviteGuest(g)} aria-label={t("friends.guestInvite", { name: g.name })} title={t("friends.guestInvite", { name: g.name })}>
+                  <Icon name="link" size={14} />
+                </button>
+                <button class="btn btn-ghost btn-sm btn-icon revoke" disabled={busy.has(g.id)} onclick={() => (confirmRemoveGuest = g)} aria-label={t("friends.guestRemove")} title={t("friends.guestRemove")}>
+                  <Icon name="trash" size={14} />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
       {#if list && list.outgoing.length > 0}
         <section class="panel">
           <h2>{t("friends.waiting")} <span class="count">{list.outgoing.length}</span></h2>
@@ -470,6 +540,31 @@
     </aside>
   </div>
 </section>
+
+{#if linking}
+  {@const g = linking}
+  <Modal title={t("friends.guestLinkTitle", { name: g.name })} onclose={() => (linking = null)}>
+    <p class="muted">{t("friends.guestLinkBody", { name: g.name, count: g.clips })}</p>
+    <div class="link-pick">
+      <Select bind:value={linkTo} options={friends.map((f) => ({ value: f.username, label: nameOf(f) === f.username ? f.username : `${nameOf(f)} (@${f.username})` }))} label={t("friends.guestLinkPick")} />
+    </div>
+    {#snippet footer()}
+      <button class="btn" onclick={() => (linking = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-primary" disabled={!linkTo} onclick={linkGuest}>{t("friends.guestLink")}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if confirmRemoveGuest}
+  {@const g = confirmRemoveGuest}
+  <Modal title={t("friends.guestRemoveTitle", { name: g.name })} onclose={() => (confirmRemoveGuest = null)}>
+    <p class="muted">{t("friends.guestRemoveBody", { count: g.clips })}</p>
+    {#snippet footer()}
+      <button class="btn" onclick={() => (confirmRemoveGuest = null)}>{t("common.cancel")}</button>
+      <button class="btn btn-danger" onclick={() => removeGuest(g)}>{t("friends.guestRemove")}</button>
+    {/snippet}
+  </Modal>
+{/if}
 
 {#if confirmUnfriend}
   {@const p = confirmUnfriend}
@@ -933,6 +1028,18 @@
   }
   .links small.soon {
     color: var(--warning);
+  }
+  .guest-name {
+    overflow: hidden;
+    font-size: 0.9rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .guests .links li {
+    gap: 0.5rem;
+  }
+  .link-pick {
+    margin-top: 0.75rem;
   }
   .revoke:hover:not(:disabled) {
     color: var(--danger-text, var(--danger));

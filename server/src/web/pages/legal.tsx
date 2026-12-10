@@ -72,7 +72,7 @@ export function PrivacyPage(props: { user: AuthUser | null; operator: Operator; 
               <td>Contract</td>
             </tr>
             <tr>
-              <td>Friends and friend requests, referral links, albums, favourites, friends tagged in clips, who watched a clip, blocks, achievements</td>
+              <td>Friends and friend requests, referral links, albums, favourites, friends tagged in clips, names of people not on Klipt you tagged in your clips, who watched a clip, blocks, achievements</td>
               <td>The social features you use</td>
               <td>Contract</td>
             </tr>

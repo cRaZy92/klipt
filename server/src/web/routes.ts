@@ -15,8 +15,9 @@ import { toUserRef, userRefColumns } from '../users/ref.js';
 import { loadProfile } from '../users/profile.js';
 import { listFriendRows } from '../friends/repo.js';
 import { FriendsPage } from './pages/friends.js';
+import { listGuests } from '../guests/repo.js';
 import { HomePage } from './pages/home.js';
-import { listReferrals, referrerOf, REF_COOKIE } from '../referrals/routes.js';
+import { listReferrals, referralUrl, referrerOf, REF_COOKIE } from '../referrals/routes.js';
 import { ResetPage } from './pages/reset.js';
 import { displayNameOf, getClip, mayOpenHidden, listUpNext, getUserStorage, listClips, listGames, listViewers, InvalidCursorError, type ClipSort, type Scope } from '../clips/repo.js';
 import { listReactors, visitorIdOf } from '../clips/reactions.js';
@@ -229,11 +230,11 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/friends', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
-    const [rows, referrals] = await Promise.all([listFriendRows(db, user.id), listReferrals(db, user.id, config.baseUrl)]);
+    const [rows, referrals, guests] = await Promise.all([listFriendRows(db, user.id), listReferrals(db, user.id, config.baseUrl), listGuests(db, user.id)]);
     const refs = (list: typeof rows.friends) => list.map((r) => toUserRef(r, config.baseUrl));
     const ref = (req.query as { ref?: unknown }).ref;
     const notice = ref === 'own' || ref === 'invalid' ? ref : null;
-    return html(reply, FriendsPage({ user, friends: refs(rows.friends), incoming: refs(rows.incoming), outgoing: refs(rows.outgoing), referrals, notice }) as string);
+    return html(reply, FriendsPage({ user, friends: refs(rows.friends), incoming: refs(rows.incoming), outgoing: refs(rows.outgoing), referrals, guests: guests.map((g) => ({ ...g, inviteUrl: g.inviteCode ? referralUrl(config.baseUrl, g.inviteCode) : null })), notice }) as string);
   });
 
   app.get('/albums', async (req, reply) => {

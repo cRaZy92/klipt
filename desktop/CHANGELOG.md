@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Tag people who aren't on Klipt: in "Who's in this clip?", type any name, like Erik. The clip
+  shows "With Erik" right away. When Erik joins and you're friends, open Friends → Tagged by
+  name and link the name to his account: every clip you tagged him in shows up as his, under
+  "I'm in it". Or send him an invite link made for him there, and it happens on its own when he
+  signs up.
+
 ### Fixed
 
 ## 1.13.0 — 2026-12-09

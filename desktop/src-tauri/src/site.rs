@@ -36,6 +36,7 @@ fn refusal(code: &str) -> Option<String> {
         "forbidden" => t("refusal.forbidden"),
         "last_admin" => t("refusal.lastAdmin"),
         "terms_required" => t("refusal.termsRequired"),
+        "invalid_guest_name" => t("refusal.invalidGuestName"),
         _ => return None,
     })
 }
@@ -215,12 +216,64 @@ pub async fn save_text_file(path: String, text: String) -> Result<()> {
     Ok(())
 }
 
-/// Who is in your uploaded clip: replaces its tags (usernames of friends). Returns the clip.
+/// Who is in your uploaded clip: replaces its tags (usernames of friends) and, when `guests` is
+/// sent, the names of people in it who aren't on Klipt. Returns the clip.
 #[tauri::command]
-pub async fn set_upload_tags(app: AppHandle, id: String, tagged: Vec<String>) -> Result<Value> {
+pub async fn set_upload_tags(app: AppHandle, id: String, tagged: Vec<String>, guests: Option<Vec<String>>) -> Result<Value> {
     let id = checked_id(&id)?.to_string();
     let names = tagged.iter().map(|n| checked_username(n).map(String::from)).collect::<Result<Vec<_>>>()?;
-    patch(&app, &format!("/api/clips/{id}"), json!({ "tagged": names })).await
+    let mut body = json!({ "tagged": names });
+    if let Some(guests) = guests {
+        body["guests"] = guest_names(&guests)?.into();
+    }
+    patch(&app, &format!("/api/clips/{id}"), body).await
+}
+
+/// The longest name of someone not on Klipt (the server's limit).
+const GUEST_NAME_MAX: usize = 40;
+
+/// Names of people not on Klipt as the server takes them: trimmed, inner spaces collapsed, 1-40 characters.
+fn guest_names(names: &[String]) -> Result<Vec<String>> {
+    names
+        .iter()
+        .take(20)
+        .map(|n| {
+            let name = n.split_whitespace().collect::<Vec<_>>().join(" ");
+            let len = name.chars().count();
+            if len == 0 || len > GUEST_NAME_MAX {
+                return Err(AppError::Refused(crate::i18n::t("refusal.invalidGuestName")));
+            }
+            Ok(name)
+        })
+        .collect()
+}
+
+/// People you tagged by name who aren't on Klipt: `[{ id, name, clips, invite }]`.
+#[tauri::command]
+pub async fn list_guests(app: AppHandle) -> Result<Value> {
+    get(&app, "/api/guests").await
+}
+
+/// They joined and you're friends: every clip they're tagged in by name tags `username` instead.
+#[tauri::command]
+pub async fn link_guest(app: AppHandle, id: String, username: String) -> Result<Value> {
+    let id = checked_uuid(&id)?.to_string();
+    let username = checked_username(&username)?.to_string();
+    post(&app, &format!("/api/guests/{id}/link"), json!({ "username": username })).await
+}
+
+/// Takes a name off every clip it's in.
+#[tauri::command]
+pub async fn remove_guest(app: AppHandle, id: String) -> Result<()> {
+    let id = checked_uuid(&id)?.to_string();
+    delete(&app, &format!("/api/guests/{id}")).await
+}
+
+/// An invite link made for someone tagged by name: whoever signs up with it takes over the tags.
+#[tauri::command]
+pub async fn invite_guest(app: AppHandle, id: String) -> Result<Value> {
+    let id = checked_uuid(&id)?.to_string();
+    post(&app, "/api/referrals", json!({ "guestId": id })).await
 }
 
 #[derive(Serialize)]
@@ -404,6 +457,15 @@ async fn patch_empty(app: &AppHandle, path: &str, body: Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guest_names_are_trimmed_and_bounded() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(guest_names(&names(&["  Erik ", "Zoe \t Smith"])).unwrap(), names(&["Erik", "Zoe Smith"]));
+        assert!(guest_names(&names(&["   "])).is_err());
+        assert!(guest_names(&names(&[&"é".repeat(41)])).is_err());
+        assert_eq!(guest_names(&names(&[&"é".repeat(40)])).unwrap().len(), 1);
+    }
 
     #[test]
     fn invite_code_from_links_and_codes() {

@@ -148,6 +148,7 @@
   "recorder.unknown": "S nahrávaním sa niečo pokazilo.",
   "refusal.cannotDisableSelf": "Vlastný účet nemôžeš vypnúť.",
   "refusal.forbidden": "Toto môžu robiť len admini.",
+  "refusal.invalidGuestName": "Mená ľudí, ktorí nie sú na Klipte, majú 1 až 40 znakov.",
   "refusal.lastAdmin": "Si jediný admin. Najprv sprav adminom niekoho iného, inak by server nemal kto spravovať.",
   "refusal.termsRequired": "Najprv súhlas s podmienkami a zásadami ochrany súkromia.",
   "refusal.accountDisabled": "{why} Ak si myslíš, že ide o omyl, ozvi sa adminovi (pozri stránku Podmienky na serveri).",

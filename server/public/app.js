@@ -1045,6 +1045,41 @@
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') hide(); });
     window.addEventListener('scroll', function () { if (card) hide(); }, { passive: true });
   })();
+  // ── Game chips: one line, the rest behind "+N more" (a picked game stays in view) ──
+  document.querySelectorAll('.game-chips').forEach(function (row) {
+    var more = row.querySelector('.chip-more');
+    var games = Array.prototype.slice.call(row.querySelectorAll('a.chip')).slice(1);
+    if (!more || games.length === 0) return;
+    row.classList.add('fit');
+    function layout() {
+      if (row.classList.contains('open')) return;
+      games.forEach(function (c) { c.removeAttribute('data-over'); });
+      more.hidden = true;
+      if (row.scrollWidth <= row.clientWidth) return;
+      more.hidden = false;
+      more.textContent = '+' + games.length + ' more';
+      var limit = row.clientWidth - more.offsetWidth - 8;
+      var active = games.filter(function (c) { return c.classList.contains('active'); })[0];
+      var room = limit - (active ? active.offsetWidth + 8 : 0);
+      var hidden = 0;
+      var left = row.getBoundingClientRect().left;
+      games.forEach(function (c) {
+        if (c === active) return;
+        if (c.getBoundingClientRect().right - left > room) { c.setAttribute('data-over', ''); hidden++; }
+      });
+      if (hidden === 0) { more.hidden = true; return; }
+      more.textContent = '+' + hidden + ' more';
+    }
+    more.addEventListener('click', function () {
+      var open = row.classList.toggle('open');
+      more.setAttribute('aria-expanded', String(open));
+      if (open) more.textContent = 'Show less';
+      else layout();
+    });
+    layout();
+    window.addEventListener('resize', layout);
+  });
+
   // ── List tools: a game or an order applies at once; empty fields stay out of the URL ──
   document.addEventListener('change', function (ev) {
     var select = ev.target;

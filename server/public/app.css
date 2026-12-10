@@ -159,6 +159,12 @@ code { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; f
 /* ── Filter chips ──────────────────────────────────────── */
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 .chips + .chips { margin-top: -4px; }
+/* app.js fits the game chips on one line and puts the rest behind "+N more"; open, they wrap. */
+.game-chips.fit { overflow: hidden; }
+.game-chips.fit.open { flex-wrap: wrap; }
+.game-chips.fit > .chip[data-over] { display: none; }
+.game-chips.fit.open > .chip[data-over] { display: inline-flex; }
+.chip-more { font: inherit; font-size: .9rem; cursor: pointer; }
 .chip {
   flex: none; display: inline-flex; align-items: center; gap: 8px;
   height: 36px; padding: 0 14px; border-radius: 999px;

@@ -197,7 +197,7 @@ export function emptyText(search: string | undefined, otherwise: string): string
 export function GameFilter(props: { games: GameCount[]; active?: string; basePath: string; search?: string }): JSX.Element {
   if (props.games.length === 0) return '';
   return (
-    <div class="chips">
+    <div class="chips game-chips">
       <a class={`chip${props.active ? '' : ' active'}`} href={e(href(props.basePath, { q: props.search }))}>
         All
       </a>
@@ -212,6 +212,7 @@ export function GameFilter(props: { games: GameCount[]; active?: string; basePat
           <span class="chip-count">{String(g.count)}</span>
         </a>
       ))}
+      <button type="button" class="chip chip-more" aria-expanded="false" hidden></button>
     </div>
   );
 }

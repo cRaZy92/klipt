@@ -210,7 +210,13 @@ export async function listClips(
   const sort = q.sort ?? 'new';
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
   const conds: (SQL | undefined)[] = [
-    q.favorites ? and(favoriteExpr(viewer?.id), or(canSee(viewer?.id ?? null), eq(clips.visibility, 'link'))) : scopeCondition(viewer, q.scope, q.username),
+    q.favorites
+      ? and(
+          favoriteExpr(viewer?.id),
+          // Your own starred clips in My clips; anywhere else, every starred clip you may still see.
+          q.scope === 'mine' ? scopeCondition(viewer, q.scope, q.username) : or(canSee(viewer?.id ?? null), eq(clips.visibility, 'link')),
+        )
+      : scopeCondition(viewer, q.scope, q.username),
   ];
   conds.push(safetyCondition(viewer?.id ?? null));
   if (q.game) conds.push(eq(clips.gameName, q.game));

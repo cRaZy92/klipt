@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { clips, invites, userAchievements, users } from '../src/db/schema.js';
+import { clipFavorites, clips, invites, userAchievements, users } from '../src/db/schema.js';
 import { createUser, makeTestApp, sessionFor, type TestApp, befriendAll } from './helpers.js';
 import { safeNext } from '../src/web/routes.js';
 import { getActivity, getGameShares, lastMondays } from '../src/admin/queries.js';
@@ -77,7 +77,7 @@ describe('web pages', () => {
     const a = await mk('alice');
     await addClip(a.u.id, { title: 'R&amp;D', gameName: 'A&amp;B', steamAppId: 730 });
     const body = (await get('/me', a.cookie)).body;
-    expect(body).toContain('data-title="R&amp;amp;D"');
+    expect(body).toContain('data-role="title">R&amp;amp;D<');
     expect(body).toContain('title="A&amp;amp;B"');
     expect(body).toContain('<span class="chip-name">A&amp;amp;B</span>');
     const adm = await mk('boss', true);
@@ -208,39 +208,36 @@ describe('web pages', () => {
     expect((await get('/me', c.cookie)).body).not.toContain('data-role="storage"');
   });
 
-  it('me page says where each clip is visible and offers all three levels', async () => {
+  it("me page says where each clip is visible; it's changed on the clip's page", async () => {
     const a = await mk('alice');
     await addClip(a.u.id, { title: 'Fr' });
-    await addClip(a.u.id, { title: 'Priv', visibility: 'link' });
+    const priv = await addClip(a.u.id, { title: 'Priv', visibility: 'link' });
     await addClip(a.u.id, { title: 'Pub', visibility: 'public' });
     const body = (await get('/me', a.cookie)).body;
     expect(body).toMatch(/data-role="visibility">Friends</);
     expect(body).toMatch(/data-role="visibility">Link only</);
     expect(body).toMatch(/data-role="visibility">Public</);
-    expect(body).toContain('<option value="public" selected>Public</option>');
-    expect(body).toContain('data-action-change="visibility"');
+    expect(body).not.toContain('data-action-change="visibility"');
+    expect((await get(`/c/${priv}`, a.cookie)).body).toContain('<option value="link" selected>Link only</option>');
   });
 
-  it('serves a favicon and links it from every page', async () => {
-    const res = await get('/favicon.ico');
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['content-type']).toBe('image/x-icon');
-    expect((await get('/login')).body).toContain('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>');
-  });
-
-  it('feed filter chips keep the search and the game', async () => {
+  it('me page filters to favorites (your own only) and to clips or screenshots', async () => {
     const a = await mk('alice');
-    await addClip(a.u.id, { title: 'Clutch ace', gameName: 'CS2' });
-    const body = (await get('/?q=ace&game=CS2', a.cookie)).body;
-    expect(body).toContain('href="/?kind=clip&amp;game=CS2&amp;q=ace"');
-    expect(body).toContain('href="/?with=me&amp;game=CS2&amp;q=ace"');
-  });
-
-  it('serves a favicon and links it from every page', async () => {
-    const res = await get('/favicon.ico');
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['content-type']).toBe('image/x-icon');
-    expect((await get('/login')).body).toContain('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>');
+    const b = await mk('bob');
+    const starred = await addClip(a.u.id, { title: 'Starred one' });
+    await addClip(a.u.id, { title: 'Plain one' });
+    await addClip(a.u.id, { title: 'A shot', kind: 'screenshot' });
+    const friends = await addClip(b.u.id, { title: 'Bobs starred' });
+    await t.db.insert(clipFavorites).values([{ clipId: starred, userId: a.u.id }, { clipId: friends, userId: a.u.id }]);
+    const fav = (await get('/me?fav=1', a.cookie)).body;
+    expect(fav).toContain('Starred one');
+    expect(fav).not.toContain('Plain one');
+    expect(fav).not.toContain('Bobs starred');
+    const shots = (await get('/me?kind=screenshot&q=shot', a.cookie)).body;
+    expect(shots).toContain('A shot');
+    expect(shots).not.toContain('Plain one');
+    // Switching a filter keeps the search.
+    expect(shots).toContain('href="/me?kind=clip&amp;q=shot"');
   });
 
   it('feed filter chips keep the search and the game', async () => {

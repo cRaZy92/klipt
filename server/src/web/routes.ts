@@ -117,8 +117,8 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   /** Shared list loading; an invalid cursor falls back to the first page. */
   async function load(req: FastifyRequest, scope: Scope, username?: string) {
     const { game, search, withMe, kind, sort, cursor } = listQuery(req);
-    // Favorites is a feed filter only.
-    const favorites = scope === 'feed' && listQuery(req).favorites;
+    // Favorites filter the feed and My clips; a profile has its own Favorites album.
+    const favorites = scope !== 'user' && listQuery(req).favorites;
     const user = req.user ?? null;
     const run = (c?: string) => listClips(db, user, { scope, username, game, search, withMe, kind, favorites, sort, cursor: c });
     const [page, games] = await Promise.all([
@@ -281,7 +281,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     const user = req.user!;
     const data = await load(req, 'mine');
     const storage = await getUserStorage(db, user.id);
-    return html(reply, MePage({ user, ...data, storage, baseUrl: config.baseUrl }) as string);
+    return html(reply, MePage({ user, ...data, storage }) as string);
   });
 
   app.get('/account', async (req, reply) => {

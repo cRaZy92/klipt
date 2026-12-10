@@ -221,7 +221,7 @@ a.card:focus-visible { outline: none; }
 a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 .card:has(.card-link:focus-visible) .thumb { outline: 2px solid var(--accent); outline-offset: 3px; }
 
-.dur, .proc, .fav-mark {
+.dur, .proc, .fav-mark, .vis-mark {
   position: absolute; z-index: 2; background: rgba(8, 7, 12, .78);
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   font-size: .75rem; font-weight: 600;
@@ -260,6 +260,15 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .pager { margin-top: 36px; text-align: center; }
 
 /* ── Lists (my clips, sessions, invites, users) ────────── */
+.my-card .card-text { padding-top: 12px; }
+/* One line, "Game · 2 days ago · 5 views"; a long game name gives way. */
+.my-card .meta { flex-wrap: nowrap; white-space: nowrap; gap: 0; }
+.my-card .meta > * + *::before { content: "·"; margin: 0 6px; }
+.my-card .meta-game { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Who finds it, bottom left of the picture, level with the length on the right. */
+.vis-mark { left: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; }
+.vis-mark.vis-public { color: var(--success); }
+.vis-mark.vis-link { color: var(--text-muted); }
 .rows { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
 .row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; transition: border-color .15s; }
 .row:hover { border-color: var(--border-strong); }

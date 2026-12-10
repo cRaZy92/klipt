@@ -4,6 +4,7 @@ import { esc as e } from '../escape.js';
 import { Avatar, Layout, LogoMark } from '../layout.js';
 import { olderRecording, ReportDialog, skDate, viewsLabel } from '../components.js';
 import { AlbumPicker } from './albums.js';
+import { VISIBILITY_LABEL } from './me.js';
 
 function meta(attr: 'property' | 'name', key: string, value: string | number): string {
   return `<meta ${attr}="${key}" content="${e(String(value))}" />`;
@@ -271,7 +272,7 @@ export function SharePage(props: {
             ''
           )}
           {clip.gameName ? <p class="share-game">{e(clip.gameName)}</p> : ''}
-          <h1>{e(clip.title)}</h1>
+          <h1 data-role="title">{e(clip.title)}</h1>
           <a class="share-owner" href={`/u/${encodeURIComponent(clip.owner.username)}`}>
             <Avatar name={clip.owner.displayName} url={clip.owner.avatarUrl} frame={clip.owner.frame} size="md" />
             <span>
@@ -305,6 +306,18 @@ export function SharePage(props: {
               ''
             )}
           </div>
+          {isOwner ? (
+            <div class="share-owner-tools">
+              <button type="button" class="btn small" data-action="rename" data-title={e(clip.title)}>Rename</button>
+              <select class="select small" data-action-change="visibility" aria-label="Who finds this clip" title="The link works for anyone in all three; this decides where the clip is listed">
+                {(['link', 'friends', 'public'] as const).map((v) => (
+                  <option value={v} selected={clip.visibility === v}>{VISIBILITY_LABEL[v]}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            ''
+          )}
           <div class="share-more">
             <a class="btn ghost small" href={e(`${clip.videoUrl}?download=1`)} download="">
               <Icon d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" />

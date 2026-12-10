@@ -243,6 +243,33 @@ describe('web pages', () => {
     expect((await get('/login')).body).toContain('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>');
   });
 
+  it('feed filter chips keep the search and the game', async () => {
+    const a = await mk('alice');
+    await addClip(a.u.id, { title: 'Clutch ace', gameName: 'CS2' });
+    const body = (await get('/?q=ace&game=CS2', a.cookie)).body;
+    expect(body).toContain('href="/?kind=clip&amp;game=CS2&amp;q=ace"');
+    expect(body).toContain('href="/?with=me&amp;game=CS2&amp;q=ace"');
+  });
+
+  it("the owner renames and changes visibility on the clip's page; others don't get the controls", async () => {
+    const a = await mk('alice');
+    const b = await mk('bob');
+    const id = await addClip(a.u.id, { title: 'Mine', visibility: 'public' });
+    const own = (await get(`/c/${id}`, a.cookie)).body;
+    expect(own).toContain('data-action="rename" data-title="Mine"');
+    expect(own).toContain('<option value="public" selected>Public</option>');
+    const other = (await get(`/c/${id}`, b.cookie)).body;
+    expect(other).not.toContain('data-action="rename"');
+    expect(other).not.toContain('data-action-change="visibility"');
+  });
+
+  it('serves a favicon and links it from every page', async () => {
+    const res = await get('/favicon.ico');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('image/x-icon');
+    expect((await get('/login')).body).toContain('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>');
+  });
+
   it('admin page is admin only', async () => {
     const a = await mk('alice');
     const adm = await mk('boss', true);

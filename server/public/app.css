@@ -423,6 +423,8 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .share-main .btn[data-action="copy"] { flex: 1 1 auto; font-size: 1rem; }
 .share-main .btn[data-action="album-pick"] { flex: 1 1 auto; }
 .share-main .btn.fav { flex: none; }
+.share-owner-tools { display: flex; gap: 8px; margin-top: 10px; }
+.share-owner-tools .select { flex: 1; }
 .share-more { display: flex; align-items: center; gap: 4px; margin: 10px 0 0 -10px; }
 .share-more .danger { margin-left: auto; margin-right: -10px; color: var(--text-faint); }
 .share-more .danger:hover { color: var(--danger-text); background: var(--danger-soft); border-color: transparent; }

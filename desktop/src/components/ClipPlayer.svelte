@@ -586,7 +586,7 @@
 
   /* Someone not on Klipt: a name, no profile to open. */
   .guest {
-    color: var(--text);
+    color: inherit;
     cursor: help;
   }
 

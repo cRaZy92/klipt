@@ -218,7 +218,6 @@
     <header class="page-head">
       <div>
         <h1>{t("nav.admin")}</h1>
-        <p class="subtitle">{t("admin.subtitle")}</p>
       </div>
       <div class="page-tools">
         <button class="btn" onclick={load}><Icon name="retry" size={16} /> {t("common.refresh")}</button>

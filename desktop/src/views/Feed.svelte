@@ -224,7 +224,7 @@
     <header class="page-head">
       <div>
         <h1>{t("nav.feed")}</h1>
-        <p class="subtitle">{server ? t("feed.subtitleOn", { server }) : t("feed.subtitle")}</p>
+        {#if server}<p class="subtitle">{t("feed.subtitleOn", { server })}</p>{/if}
       </div>
       <div class="page-tools">
         <button class="btn btn-ghost" onclick={() => api.openWebsite().catch((e) => toast(errorMessage(e), "error"))}>

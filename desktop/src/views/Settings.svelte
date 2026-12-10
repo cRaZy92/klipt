@@ -765,7 +765,6 @@
     {#if tab === "recording"}
     <section>
       <h2>{t("settings.recording.title")}</h2>
-      <p class="intro muted">{t("settings.recording.intro")}</p>
 
       <fieldset class="row">
         <legend>{t("settings.recording.when")}</legend>
@@ -797,8 +796,6 @@
           <small class="help">{t("settings.recording.displaysLoading")}</small>
         {:else if displaysFailed}
           <small class="help">{t("settings.recording.displaysFailed")}</small>
-        {:else}
-          <small class="help">{t("settings.recording.displayHelp")}</small>
         {/if}
       </div>
 
@@ -827,7 +824,6 @@
         <div class="row">
           <span class="label" id="quality-label">{t("settings.recording.quality")}</span>
           <Select bind:value={draft.quality} labelledby="quality-label" options={QUALITIES} />
-          <small class="help">{t("settings.recording.qualityHelp")}</small>
         </div>
 
         {#if draft.quality === "custom"}
@@ -1097,7 +1093,6 @@
     {:else if tab === "clips"}
     <section>
       <h2>{t("settings.folder.title")}</h2>
-      <p class="intro muted">{t("settings.folder.intro")}</p>
       <div class="folder">
         <code class="path" title={draft.outputDir}>{draft.outputDir}</code>
         <button class="btn" onclick={chooseFolder}>{t("common.changeDots")}</button>
@@ -1159,7 +1154,7 @@
           </label>
           <label class="choice">
             <input type="checkbox" bind:checked={draft.cleanupFavorites} />
-            <span><strong>{t("settings.cleanup.favorites")}</strong><small>{t("settings.cleanup.favoritesHelp")}</small></span>
+            <span><strong>{t("settings.cleanup.favorites")}</strong></span>
           </label>
         </div>
         {#if fieldErrors.cleanupKinds}<small class="error">{fieldErrors.cleanupKinds}</small>{/if}
@@ -1203,7 +1198,6 @@
           ]}
           onchange={pickLanguage}
         />
-        <small class="help">{t("settings.general.languageHelp")}</small>
       </div>
       <label class="toggle">
         <input type="checkbox" role="switch" bind:checked={draft.startWithOs} />

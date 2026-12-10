@@ -36,7 +36,6 @@
     <header class="page-head">
       <div>
         <h1>{t("nav.jobs")}</h1>
-        <p class="subtitle">{t("jobs.subtitle")}</p>
       </div>
       <div class="page-tools">
         <button class="btn" onclick={clear} disabled={finished === 0}>{t("jobs.clear")}</button>

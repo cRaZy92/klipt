@@ -9,6 +9,7 @@ signed Windows release. What's missing is mostly proof on real machines and with
 
 | Date       | Milestone                | What it means                                                                                         |
 | ---------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| 2026-12-10 | Download all my clips | Account → Your data (website and app): "Download zip" saves everything you uploaded as one zip: `Clips/`, `Screenshots/`, `GIFs/`, files named "<date> <title>". `GET /api/me/clips.zip` streams a stored (uncompressed) zip built on the fly, with its exact `content-length` up front and ZIP64 past 4 GiB; two at a time per user. The app streams it to a `.part` file with progress in Jobs |
 | 2026-12-09 | Emoji reactions | "My honest reaction" under every clip, on the share page (side panel) and in the app's player (a strip under the video): 💀 😂 🔥 😳 🗿 😐, one per person, counts beside each. Logged-out visitors react too, kept apart by a year-long `klipt_rx` cookie and a per-address rate limit. Server `clip_reactions` (migration 0025), `PUT /api/clips/:id/reaction`, clip `reactions` (counts + your pick), owner-only `GET /api/clips/:id/reactors` ("💀 Marek, Jano · 9 visitors"); reactions from users the owner blocked don't count; in the data export. Cards (website, Feed, My clips) show the top reaction next to the views |
 | 2026-12-08 | Clip labels | Your own labels (name + one of 8 colours) on clips in My clips: Labels… in the card menu, a Label button for a selection, a label button beside the editor's star; one picker makes, renames, recolours and deletes them. Cards show pills; a Labels row (only once you have a label) filters: click = only clips with it (several = all of them), right-click = hide, No label. Synced through the account: server `labels` + `clip_labels` (migration 0024, `/api/labels`, `PUT /api/clips/:id/labels`, clip `labels` only for the owner, in the data export); the app keeps them in `library.db` and syncs like favorites, so labels made offline go up later. Never on the website or visible to friends |
 | 2026-12-08 | GIFs | The editor's GIF button turns the kept part (at most 10 s, with cuts, zooms, blurs, subtitles and the input display; no sound) into a small looping GIF (480 px / 15 fps, down to 270 px until it's ≤ 8 MB) and uploads it to the server's own `gifs` table. Its link `/media/<id>.gif` is the picture itself, so pasted into Discord it shows only the GIF and its ☆ keeps it in Discord's GIF favourites. A GIFs screen lists yours (click = copy link, delete); GIFs are yours alone, never in the Feed. They count in your storage and the admin totals; the admin page (website and app) lists everyone's latest 60 with Delete, and the owner is told |
@@ -175,7 +176,7 @@ the rest have no spec yet.
 | 4 | ~~Copy link when the upload is done~~ (done 2026-11-23: on a button, owner's choice) | Closing the editor while an upload runs still copies the share link to the clipboard when it finishes, with a notification |
 | 5 | ~~Albums~~ (done 2026-11-22)     | Gather clips (your own or friends') into a named album with one share link, e.g. "Best of the tournament" |
 | 6 | Draw on the clip                 | Arrows, circles and boxes placed on the video for part of a clip, on their own editor lane like subtitles; burned into exports and uploads |
-| 7 | Download all my clips — **partly: "Download my data" (2026-12-06)** | A website button that downloads every clip you uploaded as one zip, as a backup or to leave. Account → Your data now gives a JSON export with links to every clip, picture and thumbnail file; a single zip of the videos themselves is still to build |
+| 7 | ~~Download all my clips~~ (done 2026-12-10) | Account → Your data on the website and in the app: one zip of everything you uploaded (Clips/, Screenshots/, GIFs/ folders, "<date> <title>" names), streamed by the server without compression, ZIP64 past 4 GiB (`GET /api/me/clips.zip`). The JSON "Download my data" stays beside it |
 | 8 | ~~Zoom the editor timeline~~ (done 2026-11-22) | Zoom in on the timeline (Ctrl+scroll or a slider) to place cuts, subtitles and markers precisely on long clips and recordings; scrolls sideways and follows the playhead. Added by the owner 2026-11-22 |
 
 ## Planned: public Klipt follow-ups (chosen 2026-11-29)
@@ -198,7 +199,7 @@ Server backs up the whole LXC every night. No SMTP for now.
 ## Planned: editor, recording and Feed additions (chosen 2026-12-08)
 
 Picked by the owner from a comparison with other clipping apps (Medal, Outplayed, ShadowPlay,
-SteelSeries Moments). No spec yet. The zip part of "Download all my clips" (safety item 7) is still to build too.
+SteelSeries Moments). No spec yet.
 
 | # | Feature                     | What it means                                                                                      |
 | - | --------------------------- | -------------------------------------------------------------------------------------------------- |

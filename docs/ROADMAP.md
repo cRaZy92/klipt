@@ -175,7 +175,7 @@ the rest have no spec yet.
 | 4 | ~~Copy link when the upload is done~~ (done 2026-11-23: on a button, owner's choice) | Closing the editor while an upload runs still copies the share link to the clipboard when it finishes, with a notification |
 | 5 | ~~Albums~~ (done 2026-11-22)     | Gather clips (your own or friends') into a named album with one share link, e.g. "Best of the tournament" |
 | 6 | Draw on the clip                 | Arrows, circles and boxes placed on the video for part of a clip, on their own editor lane like subtitles; burned into exports and uploads |
-| 7 | Download all my clips            | A website button that downloads every clip you uploaded as one zip, as a backup or to leave |
+| 7 | Download all my clips — **partly: "Download my data" (2026-12-06)** | A website button that downloads every clip you uploaded as one zip, as a backup or to leave. Account → Your data now gives a JSON export with links to every clip, picture and thumbnail file; a single zip of the videos themselves is still to build |
 | 8 | ~~Zoom the editor timeline~~ (done 2026-11-22) | Zoom in on the timeline (Ctrl+scroll or a slider) to place cuts, subtitles and markers precisely on long clips and recordings; scrolls sideways and follows the playhead. Added by the owner 2026-11-22 |
 
 ## Planned: public Klipt follow-ups (chosen 2026-11-29)
@@ -193,12 +193,12 @@ Server backs up the whole LXC every night. No SMTP for now.
 | 6 | ~~Patch notes in the app~~ (done 2026-11-29) | "What's new in vX.Y.Z" after an update: short, plain, no fluff. Earlier idea: shown the first time Klipt opens after the update, a Settings link to past notes, grouped New / Fixed, written in a `desktop/CHANGELOG.md` section the release script requires before tagging (moved up from Later) |
 | 7 | ~~Friends can see your favorites~~ (done 2026-11-29: shown by default, a switch hides it) | Favorites as a built-in album on your profile `/u/<name>` and in the app (made by the system, can't be renamed or deleted). Only uploaded clips the viewer may already see; local-only favorites stay private. Open: visible by default, or a Settings switch to hide it (moved up from Later) |
 | 8 | ~~Windows smoke test in CI~~ (done 2026-11-29; informational until it has passed on CI) | CI starts the built Windows app, records a few seconds and checks that a clip was saved |
-| 9 | Account page redesign (added 2026-12-06) | The website's `/account` is one long left-aligned column of panels, with empty space on the right on wide screens. Redesign it: group the sections (profile and looks, security, your data and deleting the account, notices), and use the width |
+| 9 | ~~Account page redesign~~ (added and done 2026-12-06) | The website's `/account` is one long left-aligned column of panels, with empty space on the right on wide screens. Redesign it: group the sections (profile and looks, security, your data and deleting the account, notices), and use the width |
 
 ## Planned: editor, recording and Feed additions (chosen 2026-12-08)
 
 Picked by the owner from a comparison with other clipping apps (Medal, Outplayed, ShadowPlay,
-SteelSeries Moments). No spec yet. "Download all my clips" (safety item 7) is still to build too.
+SteelSeries Moments). No spec yet. The zip part of "Download all my clips" (safety item 7) is still to build too.
 
 | # | Feature                     | What it means                                                                                      |
 | - | --------------------------- | -------------------------------------------------------------------------------------------------- |

@@ -99,3 +99,33 @@ describe('finishing a drop upload', () => {
     expect((await finish(code, up.uploadId, senderToken(5))).statusCode).toBe(404);
   });
 });
+
+describe('review fixes', () => {
+  it('a sender logged in to Klipt in the same browser still uploads through the link', async () => {
+    const { code } = await link();
+    const { listenOrigin } = await import('./helpers.js');
+    const origin = await listenOrigin(t.app);
+    const bytes = await readFile(await makeFixtureVideo(fixtureDir));
+    const h = { ...alice, 'x-klipt-drop': code, 'x-klipt-drop-sender': senderToken(), 'tus-resumable': '1.0.0' };
+    const created = await fetch(`${origin}/api/uploads`, { method: 'POST', headers: { ...h, 'upload-length': String(bytes.length) } });
+    expect(created.status).toBe(201);
+    const url = `${origin}${new URL(created.headers.get('location')!).pathname}`;
+    const patched = await fetch(url, { method: 'PATCH', headers: { ...h, 'content-type': 'application/offset+octet-stream', 'upload-offset': '0' }, body: new Uint8Array(bytes) });
+    expect(patched.status).toBe(204);
+    const res = await finish(code, url.split('/').pop()!);
+    expect(res.json()).toMatchObject({ state: 'ready' });
+  });
+
+  it("the converter leaves alone an upload that's being stored as it is", async () => {
+    const { code } = await link();
+    const up = await tusDropUpload(t.app, code, senderToken(), await readFile(await makeFixtureVideo(fixtureDir)));
+    // Finalize has claimed it and is storing it inline when the converter looks for work.
+    await t.db.update(dropUploads).set({ state: 'storing' }).where(eq(dropUploads.uploadId, up.uploadId));
+    t.app.dropConverter!.kick();
+    await t.app.dropConverter!.idle();
+    const [row] = await t.db.select().from(dropUploads).where(eq(dropUploads.uploadId, up.uploadId));
+    expect(row!.state).toBe('storing');
+    expect(existsSync(join(t.dataDir, 'tus', up.uploadId))).toBe(true);
+    expect((await status(code, up.uploadId)).json()).toMatchObject({ state: 'preparing' });
+  });
+});

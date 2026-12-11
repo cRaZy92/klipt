@@ -1,6 +1,6 @@
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { DropUploadState, DropUploadStatus } from '@klipt/shared';
 import { clips, dropLinks, dropUploads, users } from '../db/schema.js';
@@ -27,6 +27,8 @@ export const dropsDir = (dataDir: string) => join(dataDir, 'drops');
 export const dropSourcePath = (dataDir: string, uploadId: string) => join(dropsDir(dataDir), `${uploadId}.src`);
 
 export class UploadIncompleteError extends Error {}
+/** The upload stopped being stored or converted meanwhile: its clip isn't kept. */
+class UploadGoneError extends Error {}
 
 /**
  * Stores a playable video as clip `id`: `<id>.mp4` (faststart), `<id>.jpg` (1 s in) and, for a
@@ -72,7 +74,8 @@ export async function insertVisitorClip(
 ): Promise<typeof clips.$inferSelect | null> {
   const { db, config } = app;
   const now = new Date();
-  const row = await db.transaction(async (tx) => {
+  const row = await db
+    .transaction(async (tx) => {
     const [link] = await tx.select().from(dropLinks).where(eq(dropLinks.id, upload.dropLinkId)).for('update');
     if (!link) return null;
     const [inserted] = await tx
@@ -96,9 +99,19 @@ export async function insertVisitorClip(
       })
       .returning();
     await tx.update(dropLinks).set({ clipsReceived: sql`${dropLinks.clipsReceived} + 1` }).where(eq(dropLinks.id, link.id));
-    await tx.update(dropUploads).set({ state: 'ready', clipId: stored.id, finishedAt: now }).where(eq(dropUploads.uploadId, upload.uploadId));
+    // Only an upload still being stored or converted becomes ready (one that failed meanwhile gave its slot back).
+    const marked = await tx
+      .update(dropUploads)
+      .set({ state: 'ready', clipId: stored.id, finishedAt: now })
+      .where(and(eq(dropUploads.uploadId, upload.uploadId), inArray(dropUploads.state, ['storing', 'converting'])))
+      .returning({ id: dropUploads.uploadId });
+    if (marked.length === 0) throw new UploadGoneError();
     return inserted!;
-  });
+  })
+    .catch((err) => {
+      if (err instanceof UploadGoneError) return null;
+      throw err;
+    });
   if (!row) return null;
   if (row.transcodeState === 'queued') app.transcoder.kick();
   if (stored.embedPending) app.embedBackfill?.kick();
@@ -126,7 +139,7 @@ export async function finalizeDropUpload(app: FastifyInstance, upload: DropUploa
   if (!(await isUploadComplete(config.dataDir, upload.uploadId))) throw new UploadIncompleteError();
   const [claimed] = await db
     .update(dropUploads)
-    .set({ state: 'preparing', title })
+    .set({ state: 'storing', title })
     .where(and(eq(dropUploads.uploadId, upload.uploadId), eq(dropUploads.state, 'uploading')))
     .returning();
   if (!claimed) return (await reread(app, upload.uploadId)) ?? upload;
@@ -139,12 +152,14 @@ export async function finalizeDropUpload(app: FastifyInstance, upload: DropUploa
       if (isPlayable(info)) {
         const id = newClipId();
         const stored = await storeDropVideo(app, { id, source, log: app.log });
-        await insertVisitorClip(app, claimed, { id, ...stored, converted: false });
+        if (!(await insertVisitorClip(app, claimed, { id, ...stored, converted: false }))) await removeStoredFiles(app, id);
         await removeUpload(db, config.dataDir, upload.uploadId);
       } else {
         await mkdir(dropsDir(config.dataDir), { recursive: true });
         await rename(source, dropSourcePath(config.dataDir, upload.uploadId));
         await removeUpload(db, config.dataDir, upload.uploadId);
+        // Only now is it the converter's: its file is where the converter looks.
+        await db.update(dropUploads).set({ state: 'preparing' }).where(and(eq(dropUploads.uploadId, upload.uploadId), eq(dropUploads.state, 'storing')));
         app.dropConverter?.kick();
       }
     }
@@ -155,6 +170,12 @@ export async function finalizeDropUpload(app: FastifyInstance, upload: DropUploa
   return (await reread(app, upload.uploadId)) ?? claimed;
 }
 
+/** A stored clip's files, when its row was never made. */
+export async function removeStoredFiles(app: FastifyInstance, id: string): Promise<void> {
+  const dir = join(app.config.dataDir, 'clips');
+  await Promise.all([`${id}.mp4`, `${id}.jpg`, embedFileName(id)].map((f) => rm(join(dir, f), { force: true })));
+}
+
 async function reread(app: FastifyInstance, uploadId: string): Promise<DropUploadRow | null> {
   const [row] = await app.db.select().from(dropUploads).where(eq(dropUploads.uploadId, uploadId));
   return row ?? null;
@@ -162,7 +183,7 @@ async function reread(app: FastifyInstance, uploadId: string): Promise<DropUploa
 
 /** What the sender is told: `converting` is part of `preparing`, and a clip whose Discord copy is still being made isn't ready yet. */
 export async function dropUploadStatus(app: FastifyInstance, row: DropUploadRow): Promise<DropUploadStatus> {
-  let state: DropUploadState = row.state === 'converting' ? 'preparing' : row.state;
+  let state: DropUploadState = row.state === 'converting' || row.state === 'storing' ? 'preparing' : row.state;
   let shareUrl: string | null = null;
   if (row.clipId) {
     const [clip] = await app.db.select({ embedPending: clips.embedPending }).from(clips).where(eq(clips.id, row.clipId));

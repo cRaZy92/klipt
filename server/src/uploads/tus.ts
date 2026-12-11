@@ -225,7 +225,9 @@ export async function mountTus(
     reply: import('fastify').FastifyReply,
   ) => {
     const uploadId = (req.params as { '*'?: string })['*'];
-    if (req.method === 'HEAD' && req.user && uploadId) {
+    const dropCode = req.headers['x-klipt-drop'];
+    const isDrop = typeof dropCode === 'string';
+    if (req.method === 'HEAD' && req.user && uploadId && !isDrop) {
       const size = await finishedUploadSize(req.user.id, uploadId);
       if (size !== null) {
         return reply
@@ -239,9 +241,9 @@ export async function mountTus(
           .send();
       }
     }
-    (req.raw as RawWithUser).klipUser = req.user;
-    const dropCode = req.headers['x-klipt-drop'];
-    if (!req.user && typeof dropCode === 'string') {
+    // A drop upload is the sender's even when they're also logged in to Klipt in that browser.
+    (req.raw as RawWithUser).klipUser = isDrop ? null : req.user;
+    if (isDrop) {
       const token = req.headers['x-klipt-drop-sender'];
       if (typeof token !== 'string' || !SENDER_TOKEN.test(token)) return reply.code(400).send('A drop upload needs its sender token\n');
       const found = await findDropLink(db, dropCode);

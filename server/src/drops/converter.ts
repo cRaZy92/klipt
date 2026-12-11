@@ -5,7 +5,7 @@ import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { dropUploads } from '../db/schema.js';
 import { newClipId } from '../clips/ids.js';
 import { probeVideo, transcodeH264 } from '../clips/media.js';
-import { COULD_NOT_READ, dropsDir, dropSourcePath, failDropUpload, insertVisitorClip, storeDropVideo } from './finalize.js';
+import { COULD_NOT_READ, dropsDir, dropSourcePath, failDropUpload, insertVisitorClip, removeStoredFiles, storeDropVideo } from './finalize.js';
 import type { DropUploadRow } from './repo.js';
 
 export interface DropConverterOptions {
@@ -34,6 +34,10 @@ export class DropConverter {
   async start(): Promise<void> {
     const { app } = this.opts;
     await app.db.update(dropUploads).set({ state: 'preparing' }).where(eq(dropUploads.state, 'converting'));
+    // A video being stored as it is when the server stopped: its request is gone, so it failed.
+    for (const row of await app.db.select({ id: dropUploads.uploadId }).from(dropUploads).where(eq(dropUploads.state, 'storing'))) {
+      await failDropUpload(app, row.id, 'The upload was cut off. Send it again.');
+    }
     const waiting = await app.db.select().from(dropUploads).where(eq(dropUploads.state, 'preparing'));
     const files = new Set(await readdir(dropsDir(app.config.dataDir)).catch(() => [] as string[]));
     for (const row of waiting) {
@@ -110,10 +114,8 @@ export class DropConverter {
       const id = newClipId();
       const stored = await storeDropVideo(app, { id, source: tmp, log });
       const clip = await insertVisitorClip(app, job, { id, ...stored, converted: true });
-      if (!clip) {
-        // The link or its maker went meanwhile: nothing to keep.
-        await Promise.all(['mp4', 'jpg'].map((ext) => rm(join(app.config.dataDir, 'clips', `${id}.${ext}`), { force: true })));
-      }
+      // The link or its maker went meanwhile (or the upload failed): nothing to keep.
+      if (!clip) await removeStoredFiles(app, id);
       await rm(source, { force: true });
       log.info({ uploadId: job.uploadId, clipId: id }, 'drop: converted');
     } catch (err) {

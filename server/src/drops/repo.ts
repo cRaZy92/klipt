@@ -44,7 +44,7 @@ export function dropLinkState(link: DropLinkRow, now: Date, makerDisabled = fals
 const holdsSlot = (now: Date) =>
   or(
     and(eq(dropUploads.state, 'uploading'), gt(dropUploads.lastActivityAt, new Date(now.getTime() - DROP_IDLE_MS))),
-    inArray(dropUploads.state, ['preparing', 'converting']),
+    inArray(dropUploads.state, ['storing', 'preparing', 'converting']),
   );
 
 export async function createDropLink(

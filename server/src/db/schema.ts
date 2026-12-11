@@ -147,8 +147,9 @@ export const dropLinks = pgTable(
 
 /**
  * One upload through a drop link: holds the link's slot while it runs, and tells the sender (who
- * proves it's them with the token whose hash is `senderHash`) how it went. `converting` is the
- * server's own step of `preparing`.
+ * proves it's them with the token whose hash is `senderHash`) how it went. `storing` (a video kept as
+ * it is, while finalize answers) and `converting` are the server's own steps of `preparing`; only
+ * `preparing` rows wait for the converter.
  */
 export const dropUploads = pgTable(
   'drop_uploads',
@@ -156,7 +157,7 @@ export const dropUploads = pgTable(
     uploadId: text('upload_id').primaryKey(),
     dropLinkId: uuid('drop_link_id').notNull().references(() => dropLinks.id, { onDelete: 'cascade' }),
     senderHash: text('sender_hash').notNull(),
-    state: text('state', { enum: ['uploading', 'preparing', 'converting', 'ready', 'failed'] }).notNull().default('uploading'),
+    state: text('state', { enum: ['uploading', 'storing', 'preparing', 'converting', 'ready', 'failed'] }).notNull().default('uploading'),
     /** The clip it became (or will become, while converting). */
     clipId: text('clip_id'),
     title: text('title'),

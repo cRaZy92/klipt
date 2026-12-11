@@ -72,6 +72,7 @@
     state.sent = (state.sent || []).filter(function (s) { return s.uploadId !== uploadId; });
     state.sent.unshift({ uploadId: uploadId, title: title, shareUrl: shareUrl });
     delete state.uploading;
+    delete state.pending;
     save(state);
     renderSent();
   }
@@ -196,6 +197,7 @@
       showError((status && status.message) || 'Something went wrong. Try again.');
       var st = load();
       delete st.uploading;
+      delete st.pending;
       save(st);
       return;
     }
@@ -241,6 +243,11 @@
       await send(url, file, offset);
       $('progress-text').textContent = 'Finishing…';
       var uploadId = url.split('/').pop();
+      // All sent: from here a reload picks it up by its status, not by sending again.
+      var sentState = load();
+      delete sentState.uploading;
+      sentState.pending = { uploadId: uploadId, title: title };
+      save(sentState);
       busy = false;
       await showDone(await finish(uploadId, title), title);
     } catch (e) {
@@ -300,6 +307,15 @@
   }
 
   renderSent();
+  // Sent in full before the page closed: finish it (again: finishing twice is fine) and show where it got.
+  var pending = load().pending;
+  if (pending) {
+    ['closed', 'ask', 'ask-note', 'form'].forEach(function (r) { var el = $(r); if (el) el.hidden = true; });
+    finish(pending.uploadId, pending.title)
+      .catch(function () { return statusOf(pending.uploadId); })
+      .then(function (s) { return showDone(s, pending.title); });
+    return;
+  }
   // A cut-off upload: say how to go on (a browser can't reopen the file by itself).
   var leftover = load().uploading;
   if (leftover && open && form) {

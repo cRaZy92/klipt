@@ -277,6 +277,9 @@ export interface MyStorage {
   gifs?: number;
   /** Clips and GIFs together. */
   bytes: number;
+  /** Clips sent to you through your drop links (not counted above; servers before drop links leave it out). */
+  visitorClips?: number;
+  visitorBytes?: number;
 }
 
 /** A clip in the compression queue or recently compressed, for the admin page. */
@@ -358,6 +361,8 @@ export interface FinalizeRequest {
 
 export interface Clip {
   id: string;
+  /** Sent through a drop link by someone without an account: can only be renamed or deleted. Absent otherwise. */
+  visitor?: true;
   title: string;
   gameName: string | null;
   steamAppId: number | null;
@@ -555,3 +560,68 @@ export interface Label {
 export const MAX_LABEL_NAME = 32;
 /** Most labels in one `PUT /api/clips/:id/labels`. */
 export const MAX_CLIP_LABELS = 50;
+
+/** `single`: one clip, open for 7 days. `multi`: up to `maxClips` (2–10) within 24 hours. */
+export type DropKind = 'single' | 'multi';
+
+/** A clip that came in through one of your drop links. */
+export interface DropLinkClip {
+  id: string;
+  title: string;
+  shareUrl: string;
+  thumbnailUrl: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+/** A link someone without an account uploads clips through (`/d/<code>`). */
+export interface DropLink {
+  id: string;
+  code: string;
+  url: string;
+  note: string | null;
+  kind: DropKind;
+  maxClips: number;
+  clipsReceived: number;
+  createdAt: string;
+  expiresAt: string;
+  state: 'open' | 'used' | 'expired' | 'off';
+  clips: DropLinkClip[];
+}
+
+/** What the drop page shows before uploading. */
+export interface DropInfo {
+  makerName: string;
+  open: boolean;
+  /** Clips the link still takes. */
+  remaining: number;
+  maxClips: number;
+}
+
+export type DropUploadState = 'uploading' | 'preparing' | 'ready' | 'failed';
+
+/** How one upload through a drop link went, for its sender. */
+export interface DropUploadStatus {
+  uploadId: string;
+  state: DropUploadState;
+  /** Set once the clip exists (it plays once `state` is `ready`). */
+  shareUrl: string | null;
+  clipId: string | null;
+  /** Why it failed. */
+  message: string | null;
+}
+
+/** A visitor clip, for the admin list. */
+export interface AdminVisitorClip {
+  id: string;
+  title: string;
+  shareUrl: string;
+  thumbnailUrl: string;
+  sizeBytes: number;
+  views: number;
+  createdAt: string;
+  hidden: boolean;
+  /** Whose drop link it came through; null when that account or link is gone. */
+  maker: { username: string; displayName: string } | null;
+  dropLinkId: string | null;
+}

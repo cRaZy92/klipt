@@ -1,4 +1,4 @@
-import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { sql } from 'drizzle-orm';
 
@@ -121,6 +121,54 @@ export const invites = pgTable('invites', {
   guestId: uuid('guest_id').references(() => tagGuests.id, { onDelete: 'set null' }),
 });
 
+/**
+ * A link a user hands to someone without an account, who uploads videos through it in a browser
+ * (`/d/<code>`). `single`: one clip, open 7 days; `multi`: up to `maxClips` within 24 hours.
+ */
+export const dropLinks = pgTable(
+  'drop_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull().unique(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** The maker's own reminder ("for Peter"). */
+    note: text('note'),
+    kind: text('kind', { enum: ['single', 'multi'] }).notNull(),
+    maxClips: integer('max_clips').notNull(),
+    /** Clips that finished through the link (reserved slots are the `dropUploads` still going). */
+    clipsReceived: integer('clips_received').notNull().default(0),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    expiresAt: ts('expires_at').notNull(),
+    /** Turned off by its maker or an admin. */
+    disabledAt: ts('disabled_at'),
+  },
+  (t) => [index('drop_links_user_idx').on(t.userId)],
+);
+
+/**
+ * One upload through a drop link: holds the link's slot while it runs, and tells the sender (who
+ * proves it's them with the token whose hash is `senderHash`) how it went. `converting` is the
+ * server's own step of `preparing`.
+ */
+export const dropUploads = pgTable(
+  'drop_uploads',
+  {
+    uploadId: text('upload_id').primaryKey(),
+    dropLinkId: uuid('drop_link_id').notNull().references(() => dropLinks.id, { onDelete: 'cascade' }),
+    senderHash: text('sender_hash').notNull(),
+    state: text('state', { enum: ['uploading', 'preparing', 'converting', 'ready', 'failed'] }).notNull().default('uploading'),
+    /** The clip it became (or will become, while converting). */
+    clipId: text('clip_id'),
+    title: text('title'),
+    error: text('error'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    /** Last bytes received: an upload idle for an hour gives its slot back. */
+    lastActivityAt: ts('last_activity_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('drop_uploads_link_idx').on(t.dropLinkId)],
+);
+
 export const uploads = pgTable(
   'uploads',
   {
@@ -191,6 +239,13 @@ export const clips = pgTable(
     recordedAt: timestamp('recorded_at', { withTimezone: true, precision: 3 }),
     /** When it was uploaded: feeds, "newest" and badges go by this. */
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /**
+     * Sent through a drop link by someone without an account: owned by the link's maker (or, after
+     * the maker deleted their account, an admin), link-only, never in any list, stats or badges.
+     */
+    visitor: boolean('visitor').notNull().default(false),
+    /** The drop link a visitor clip came through; null once that link is gone. */
+    dropLinkId: uuid('drop_link_id').references((): AnyPgColumn => dropLinks.id, { onDelete: 'set null' }),
   },
   (t) => [
     index('clips_created_idx').on(t.createdAt.desc(), t.id.desc()),

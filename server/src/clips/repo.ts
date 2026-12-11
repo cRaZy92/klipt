@@ -137,9 +137,13 @@ export function canSee(viewerId: string | null): SQL {
  * of anyone you blocked or who blocked you.
  */
 export function safetyCondition(viewerId: string | null): SQL {
-  if (!viewerId) return isNull(clips.hiddenAt);
-  return and(or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
+  // Visitor clips (sent through a drop link) are in no list at all: they're reached by their link.
+  if (!viewerId) return and(eq(clips.visitor, false), isNull(clips.hiddenAt))!;
+  return and(eq(clips.visitor, false), or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
 }
+
+/** Whether a clip came through a drop link: it can then only be renamed or deleted. */
+export const isVisitorClip = (clip: Pick<ClipRow, 'visitor'>): boolean => clip.visitor;
 
 /** Whether `viewer` may open a clip an admin hid: its owner and admins only. */
 export function mayOpenHidden(clip: Pick<ClipRow, 'userId' | 'hiddenAt'>, viewer: Pick<AuthUser, 'id' | 'isAdmin'> | null | undefined): boolean {
@@ -308,13 +312,19 @@ export async function listGames(
 
 /** Your clips and GIFs on the server, and the bytes they take together. */
 export async function getUserStorage(db: Db, userId: string): Promise<MyStorage> {
-  const sizes = (table: typeof clips | typeof gifs) =>
+  const sizes = (table: typeof clips | typeof gifs, extra?: SQL) =>
     db
       .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${table.sizeBytes}), 0)::float8` })
       .from(table)
-      .where(eq(table.userId, userId));
-  const [[c], [g]] = await Promise.all([sizes(clips), sizes(gifs)]);
-  return { clips: Number(c!.n), gifs: Number(g!.n), bytes: Number(c!.bytes) + Number(g!.bytes) };
+      .where(and(eq(table.userId, userId), extra));
+  const [[c], [v], [g]] = await Promise.all([sizes(clips, eq(clips.visitor, false)), sizes(clips, eq(clips.visitor, true)), sizes(gifs)]);
+  return {
+    clips: Number(c!.n),
+    gifs: Number(g!.n),
+    bytes: Number(c!.bytes) + Number(g!.bytes),
+    visitorClips: Number(v!.n),
+    visitorBytes: Number(v!.bytes),
+  };
 }
 
 /**

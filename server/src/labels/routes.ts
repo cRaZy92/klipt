@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { LABEL_COLORS, MAX_CLIP_LABELS, MAX_LABEL_NAME } from '@klipt/shared';
 import { requireUser } from '../auth/plugin.js';
-import { getClip } from '../clips/repo.js';
+import { getClip, isVisitorClip } from '../clips/repo.js';
+import { visitorRefused } from '../clips/routes.js';
 import { deleteLabel, listLabels, saveLabel, setClipLabels } from './repo.js';
 
 const labelId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -38,6 +39,7 @@ export async function labelRoutes(app: FastifyInstance): Promise<void> {
     const found = p.success ? await getClip(db, p.data.id, req.user!.id) : null;
     if (!found) return reply.code(404).send({ error: 'not_found' });
     if (found.clip.userId !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
+    if (isVisitorClip(found.clip)) return visitorRefused(reply);
     const b = clipBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'invalid_request' });
     await setClipLabels(db, req.user!.id, found.clip.id, b.data.labels);

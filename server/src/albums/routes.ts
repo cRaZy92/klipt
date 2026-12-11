@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { MAX_ALBUM_CLIPS, type Album } from '@klipt/shared';
 import { touch } from '../achievements/engine.js';
 import { requireUser } from '../auth/plugin.js';
-import { toClip } from '../clips/routes.js';
+import { eq } from 'drizzle-orm';
+import { toClip, visitorRefused } from '../clips/routes.js';
+import { isVisitorClip } from '../clips/repo.js';
+import { clips } from '../db/schema.js';
 import {
   addAlbumClip,
   AlbumFullError,
@@ -118,6 +121,10 @@ export async function albumRoutes(app: FastifyInstance): Promise<void> {
         if (!p.success) return reply.code(404).send({ error: 'not_found' });
         const found = await owned({ id: p.data.id }, reply, req.user!.id);
         if (!found) return reply;
+        if (method === 'PUT') {
+          const [row] = await db.select({ visitor: clips.visitor }).from(clips).where(eq(clips.id, p.data.clipId));
+          if (row && isVisitorClip(row)) return visitorRefused(reply);
+        }
         try {
           if (method === 'PUT') await addAlbumClip(db, found.album.id, p.data.clipId);
           else await removeAlbumClip(db, found.album.id, p.data.clipId);

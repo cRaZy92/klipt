@@ -257,7 +257,7 @@ const UNSAFE_NAME = /[\u0000-\u001f\u007f/\\:*?"<>|]/g;
  */
 export async function clipArchiveEntries(db: Db, dataDir: string, userId: string): Promise<ZipEntry[]> {
   const [ownClips, ownGifs] = await Promise.all([
-    db.select().from(clips).where(eq(clips.userId, userId)),
+    db.select().from(clips).where(and(eq(clips.userId, userId), eq(clips.visitor, false))),
     db.select().from(gifs).where(eq(gifs.userId, userId)),
   ]);
   const items = [

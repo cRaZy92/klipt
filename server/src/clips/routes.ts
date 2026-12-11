@@ -34,16 +34,22 @@ import {
   setTags,
   UnknownUserError,
   type ClipWithOwner,
+  isVisitorClip,
 } from './repo.js';
 import { cleanGuestNames, InvalidGuestNameError, setGuestTags } from '../guests/repo.js';
 
 type ClipRow = typeof clips.$inferSelect;
 
 /** Maps a clip row to its API shape. Shared by every clip endpoint. */
+/** A change a visitor clip (sent through a drop link) doesn't take: it can only be renamed or deleted. */
+export const visitorRefused = (reply: FastifyReply) =>
+  reply.code(403).send({ error: 'visitor_clip', message: 'Clips sent through a drop link can only be renamed or deleted.' });
+
 export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
   const { clip: row, owner, views, tagged, taggedNames, taggedGuests, favorite, labels, reactions } = item;
   return {
     id: row.id,
+    ...(row.visitor ? { visitor: true as const } : {}),
     title: row.title,
     gameName: row.gameName,
     steamAppId: row.steamAppId,
@@ -283,7 +289,10 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
       preHandler: requireUser,
       handler: async (req, reply) => {
         const p = idParam.safeParse(req.params);
-        if (!p.success || !(await setFavorite(db, p.data.id, req.user!.id, favorite))) return reply.code(404).send({ error: 'not_found' });
+        if (!p.success) return reply.code(404).send({ error: 'not_found' });
+        const [row] = await db.select({ visitor: clips.visitor }).from(clips).where(eq(clips.id, p.data.id));
+        if (row && isVisitorClip(row)) return visitorRefused(reply);
+        if (!(await setFavorite(db, p.data.id, req.user!.id, favorite))) return reply.code(404).send({ error: 'not_found' });
         return reply.code(204).send();
       },
     });
@@ -314,6 +323,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     if (found.clip.userId !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
     const body = patchBody.safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: 'invalid_request' });
+    if (isVisitorClip(found.clip) && Object.entries(body.data).some(([k, v]) => k !== 'title' && v !== undefined)) return visitorRefused(reply);
     const { tagged, guests, ...fields } = body.data;
     let guestNames: string[] | undefined;
     try {
@@ -349,6 +359,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     const found = p.success ? await getClip(db, p.data.id, req.user?.id) : null;
     if (!found) return reply.code(404).send({ error: 'not_found' });
     if (found.clip.userId !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
+    if (isVisitorClip(found.clip)) return visitorRefused(reply);
     if (found.clip.kind !== 'clip') {
       return reply.code(400).send({ error: 'invalid_request', message: "A screenshot's thumbnail is its picture." });
     }
@@ -470,7 +481,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     let target: ClipRow | null = null;
     if (body.replaces) {
       const found = await getClip(db, body.replaces);
-      if (!found || found.clip.userId !== user.id) return replaceMissing();
+      if (!found || found.clip.userId !== user.id || isVisitorClip(found.clip)) return replaceMissing();
       if (found.clip.kind !== 'clip') {
         return reply.code(400).send({ error: 'invalid_request', message: "A screenshot's picture can't be replaced." });
       }

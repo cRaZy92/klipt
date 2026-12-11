@@ -8,6 +8,7 @@ import { adminRoutes } from './admin/routes.js';
 import { feedbackRoutes } from './feedback/routes.js';
 import { mountTus } from './uploads/tus.js';
 import { dropRoutes } from './drops/routes.js';
+import { DropConverter } from './drops/converter.js';
 import { clipRoutes } from './clips/routes.js';
 import { gifRoutes } from './gifs/routes.js';
 import { labelRoutes } from './labels/routes.js';
@@ -83,6 +84,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('transcoder', transcoder);
   app.addHook('onReady', () => transcoder.start());
   app.addHook('onClose', () => transcoder.stop());
+  // Converts dropped videos that don't play as they are; on even when compression is off.
+  const dropConverter = new DropConverter({
+    app,
+    log: app.log,
+    crf: deps.config.transcode.crf,
+    preset: deps.config.transcode.preset,
+    threads: deps.config.transcode.threads,
+  });
+  app.decorate('dropConverter', dropConverter);
+  app.addHook('onReady', () => dropConverter.start());
+  app.addHook('onClose', () => dropConverter.stop());
   // Background media work is off together (TRANSCODE=off), which also keeps it out of tests.
   if (deps.config.transcode.enabled) {
     const backfill = new EmbedBackfill({

@@ -246,6 +246,8 @@ export interface TranscodeOptions {
   onProgress?: (fraction: number) => void;
   /** Hands over the ffmpeg process, so a caller can stop it. */
   onSpawn?: (child: ChildProcess) => void;
+  /** `copy` (default) keeps the sound as it is; `aac` re-encodes it, for sources browsers can't play. */
+  audio?: 'copy' | 'aac';
 }
 
 /**
@@ -263,7 +265,7 @@ export function transcodeH264(input: string, output: string, opts: TranscodeOpti
     '-c:v', 'libx264', '-preset', opts.preset, '-crf', String(opts.crf), '-threads', String(opts.threads),
     '-filter_threads', '1',
     '-pix_fmt', 'yuv420p', '-profile:v', 'high',
-    '-c:a', 'copy',
+    ...(opts.audio === 'aac' ? ['-c:a', 'aac', '-b:a', '160k', '-ac', '2'] : ['-c:a', 'copy']),
     '-movflags', '+faststart',
     '-progress', 'pipe:1', '-nostats',
     '-f', 'mp4',

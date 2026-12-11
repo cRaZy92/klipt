@@ -10,14 +10,18 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+### Fixed
+
+## 1.15.0 — 2026-12-11
+
+### New
+
 - Drop links: get a clip from a friend who has no Klipt account and doesn't want the app, like
   one that's too big for Discord. In My clips, click Drop link and make a link for one clip
   (open 7 days) or up to 10 clips within a day, then send it to them. They open it in their
   browser, drop the video in, and get a link to it straight away. The clip lands in your Drop
   links list, where you can rename or delete it. It's link-only and never shows on your profile.
 - Admins: a new Visitor clips tab lists every clip sent through a drop link, to hide or delete.
-
-### Fixed
 
 ## 1.14.0 — 2026-12-11
 

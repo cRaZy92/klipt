@@ -1,12 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { DropInfo, DropLink } from '@klipt/shared';
+import { and, eq } from 'drizzle-orm';
+import type { DropInfo, DropLink, DropUploadStatus } from '@klipt/shared';
+import { dropUploads } from '../db/schema.js';
+import { dropUploadStatus, finalizeDropUpload, UploadIncompleteError } from './finalize.js';
 import { requireUser } from '../auth/plugin.js';
 import {
   createDropLink,
   DROP_NOTE_MAX,
   dropLinkState,
   findDropLink,
+  hashSender,
+  SENDER_TOKEN,
   getDropLink,
   listDropLinks,
   MAX_DROP_CLIPS,
@@ -47,6 +52,45 @@ export async function dropRoutes(app: FastifyInstance): Promise<void> {
     if (link.userId !== req.user!.id && !req.user!.isAdmin) return reply.code(403).send({ error: 'forbidden' });
     await turnOffDropLink(db, link.id);
     return reply.code(204).send();
+  });
+
+  const senderOf = (headers: Record<string, unknown>): string | null => {
+    const token = headers['x-klipt-drop-sender'];
+    return typeof token === 'string' && SENDER_TOKEN.test(token) ? hashSender(token) : null;
+  };
+  /** The sender's upload through the link `code`, or null. */
+  const senderUpload = async (code: string, uploadId: string, senderHash: string | null) => {
+    const found = senderHash ? await findDropLink(db, code) : null;
+    if (!found) return null;
+    const [row] = await db
+      .select()
+      .from(dropUploads)
+      .where(and(eq(dropUploads.uploadId, uploadId), eq(dropUploads.dropLinkId, found.link.id), eq(dropUploads.senderHash, senderHash!)));
+    return row ?? null;
+  };
+  const finishBody = z.object({ uploadId: z.string().min(1).max(128), title: z.string().max(300).optional() });
+  const codeParams = z.object({ code: z.string().max(64), uploadId: z.string().min(1).max(128) });
+
+  // The sender finishes an upload: their clip, or how far it got.
+  app.post('/api/drops/:code/clips', { config: { rateLimit: { max: 30, timeWindow: '10 minutes' } } }, async (req, reply): Promise<DropUploadStatus | undefined> => {
+    const body = finishBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request' });
+    const row = await senderUpload((req.params as { code: string }).code, body.data.uploadId, senderOf(req.headers));
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const title = (body.data.title ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Clip';
+    try {
+      return await dropUploadStatus(app, await finalizeDropUpload(app, row, title));
+    } catch (err) {
+      if (err instanceof UploadIncompleteError) return reply.code(409).send({ error: 'upload_incomplete' });
+      throw err;
+    }
+  });
+
+  app.get('/api/drops/:code/uploads/:uploadId', async (req, reply): Promise<DropUploadStatus | undefined> => {
+    const p = codeParams.safeParse(req.params);
+    const row = p.success ? await senderUpload(p.data.code, p.data.uploadId, senderOf(req.headers)) : null;
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    return dropUploadStatus(app, row);
   });
 
   // What the drop page needs before an upload: open to anyone with the code.

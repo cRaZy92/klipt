@@ -113,8 +113,13 @@ export async function probeVideo(path: string): Promise<VideoInfo> {
   };
 }
 
+/** Whether browsers play it as it is: H.264 video with AAC audio (or none). */
+export function isPlayable(info: VideoInfo): boolean {
+  return info.videoCodec === 'h264' && (info.audioCodec === null || info.audioCodec === 'aac');
+}
+
 export function assertPlayable(info: VideoInfo): void {
-  if (info.videoCodec !== 'h264' || (info.audioCodec !== null && info.audioCodec !== 'aac')) {
+  if (!isPlayable(info)) {
     throw new MediaError(
       'unsupported_codec',
       `unsupported codec: video=${info.videoCodec} audio=${info.audioCodec ?? 'none'}`,

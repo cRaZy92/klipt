@@ -10,6 +10,16 @@ import type { Db } from '../db/client.js';
 import { uploads } from '../db/schema.js';
 import type { AuthUser } from '../auth/sessions.js';
 import type { DiskGuard } from '../disk.js';
+import {
+  dropLinkState,
+  findDropLink,
+  hashSender,
+  liveDropUpload,
+  reserveDropSlot,
+  SENDER_TOKEN,
+  touchDropUpload,
+  type DropLinkRow,
+} from '../drops/repo.js';
 
 const UPLOAD_PATH = '/api/uploads';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +34,19 @@ const DISK_FULL = { status_code: 507, body: 'The server is low on disk space\n' 
 const tusDir = (dataDir: string) => join(dataDir, 'tus');
 export const tusFilePath = (dataDir: string, id: string) => join(tusDir(dataDir), id);
 
-type RawWithUser = IncomingMessage & { klipUser?: AuthUser | null };
+/** An upload through a drop link (someone without an account): whose link, and the sender's token hash. */
+interface DropContext {
+  link: DropLinkRow;
+  makerId: string;
+  makerDisabled: boolean;
+  senderHash: string;
+}
+
+type RawWithUser = IncomingMessage & { klipUser?: AuthUser | null; klipDrop?: DropContext };
+
+/** Uploads one address may start through drop links per window. */
+const DROP_STARTS_PER_WINDOW = 10;
+const DROP_START_WINDOW_MS = 10 * 60 * 1000;
 
 /** Deletes the tus data file and its `.json` sidecar (missing files are fine). */
 export async function removeTusFiles(dataDir: string, id: string): Promise<void> {
@@ -117,6 +139,9 @@ export async function mountTus(
 
   const userOf = (req: { runtime?: { node?: { req?: unknown } } }) =>
     (req.runtime?.node?.req as RawWithUser | undefined)?.klipUser ?? null;
+  const dropOf = (req: { runtime?: { node?: { req?: unknown } } }) =>
+    (req.runtime?.node?.req as RawWithUser | undefined)?.klipDrop ?? null;
+  const GONE = { status_code: 410, body: "This drop link doesn't take clips anymore\n" };
 
   const tus = new Server({
     path: UPLOAD_PATH,
@@ -125,7 +150,8 @@ export async function mountTus(
     generateUrl: (_req, { id }) => `${config.baseUrl}${UPLOAD_PATH}/${id}`,
     async onIncomingRequest(req, uploadId) {
       const user = userOf(req);
-      if (!user) throw { status_code: 401, body: 'Unauthorized\n' };
+      const drop = user ? null : dropOf(req);
+      if (!user && !drop) throw { status_code: 401, body: 'Unauthorized\n' };
       // 507 is a 5xx, so the desktop app keeps the upload and tries it again later.
       if (req.method === 'POST') {
         const length = Number(req.headers.get('upload-length') ?? 0);
@@ -136,13 +162,31 @@ export async function mountTus(
       // POST creates a new upload (its fresh id has no row yet). Every other method must target an
       // unfinished upload the caller owns; anything else (unknown ids, other users' uploads,
       // finalized tombstones, sidecar names like `<id>.json`) never reaches the file store.
+      if (drop) {
+        if (req.method === 'POST') {
+          if (dropLinkState(drop.link, new Date(), drop.makerDisabled) !== 'open') throw GONE;
+          return;
+        }
+        // Only the sender, only while it's still going (an upload idle for an hour lost its slot).
+        const live = uploadId ? await liveDropUpload(db, drop.link.id, uploadId, drop.senderHash) : null;
+        if (!live) throw { status_code: 404, body: 'Not found\n' };
+        if (req.method === 'PATCH') await touchDropUpload(db, live.uploadId);
+        return;
+      }
       if (req.method !== 'POST') {
         const [row] = uploadId ? await db.select().from(uploads).where(eq(uploads.id, uploadId)) : [];
-        if (!row || row.userId !== user.id || row.clipId) throw { status_code: 404, body: 'Not found\n' };
+        if (!row || row.userId !== user!.id || row.clipId) throw { status_code: 404, body: 'Not found\n' };
       }
     },
     async onUploadCreate(req, upload) {
       const user = userOf(req);
+      const drop = user ? null : dropOf(req);
+      if (drop) {
+        // The upload belongs to the link's maker; the slot is taken before any byte is stored.
+        if (!(await reserveDropSlot(db, drop.link.id, upload.id, drop.senderHash))) throw GONE;
+        await db.insert(uploads).values({ id: upload.id, userId: drop.makerId });
+        return {};
+      }
       if (!user) throw { status_code: 401, body: 'Unauthorized\n' };
       await db.insert(uploads).values({ id: upload.id, userId: user.id });
       return {};
@@ -162,6 +206,18 @@ export async function mountTus(
     const [row] = await db.select().from(uploads).where(eq(uploads.id, uploadId));
     if (!row || row.userId !== userId || !row.clipId) return null;
     return declaredSize(config.dataDir, uploadId);
+  };
+
+  /** Upload starts through drop links per address, in the current window. */
+  const dropStarts = new Map<string, number[]>();
+  const allowDropStart = (ip: string): boolean => {
+    const now = Date.now();
+    const recent = (dropStarts.get(ip) ?? []).filter((at) => at > now - DROP_START_WINDOW_MS);
+    if (recent.length >= DROP_STARTS_PER_WINDOW) return false;
+    recent.push(now);
+    dropStarts.set(ip, recent);
+    if (dropStarts.size > 10_000) dropStarts.clear();
+    return true;
   };
 
   const handler = async (
@@ -184,6 +240,15 @@ export async function mountTus(
       }
     }
     (req.raw as RawWithUser).klipUser = req.user;
+    const dropCode = req.headers['x-klipt-drop'];
+    if (!req.user && typeof dropCode === 'string') {
+      const token = req.headers['x-klipt-drop-sender'];
+      if (typeof token !== 'string' || !SENDER_TOKEN.test(token)) return reply.code(400).send('A drop upload needs its sender token\n');
+      const found = await findDropLink(db, dropCode);
+      if (!found) return reply.code(404).send('Not found\n');
+      if (req.method === 'POST' && !allowDropStart(req.ip)) return reply.code(429).send('Too many uploads, try again in a few minutes\n');
+      (req.raw as RawWithUser).klipDrop = { link: found.link, makerId: found.maker.id, makerDisabled: found.maker.disabled, senderHash: hashSender(token) };
+    }
     reply.hijack();
     await tus.handle(req.raw, reply.raw);
   };

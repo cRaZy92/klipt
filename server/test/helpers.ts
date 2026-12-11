@@ -175,3 +175,34 @@ export async function befriendAll(db: Db): Promise<void> {
   const all = await db.select({ id: users.id }).from(users);
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) await makeFriends(db, all[i]!.id, all[j]!.id);
 }
+
+/** A sender token as the drop page makes one. */
+export const senderToken = (n = 1) => `sender-token-${String(n).padStart(4, '0')}-abcdefghijklmnopqrstuvwxyz`;
+
+/** Uploads `bytes` through a drop link (no account) over tus. Answers with the creation status when it isn't 201. */
+export async function tusDropUpload(
+  app: FastifyInstance,
+  code: string,
+  token: string,
+  bytes: Buffer,
+  opts: { chunkSize?: number; stopAfterChunks?: number } = {},
+): Promise<{ status: number; uploadId: string; url: string }> {
+  const { chunkSize = 256 * 1024, stopAfterChunks = Infinity } = opts;
+  const origin = await listenOrigin(app);
+  const h = { 'x-klipt-drop': code, 'x-klipt-drop-sender': token, 'tus-resumable': '1.0.0' };
+  const created = await fetch(`${origin}/api/uploads`, { method: 'POST', headers: { ...h, 'upload-length': String(bytes.length) } });
+  if (created.status !== 201) return { status: created.status, uploadId: '', url: '' };
+  const url = `${origin}${new URL(created.headers.get('location')!).pathname}`;
+  let offset = 0;
+  for (let i = 0; i < stopAfterChunks && offset < bytes.length; i++) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: { ...h, 'content-type': 'application/offset+octet-stream', 'upload-offset': String(offset) },
+      body: new Uint8Array(chunk),
+    });
+    if (res.status !== 204) throw new Error(`tus patch failed: ${res.status} ${await res.text()}`);
+    offset += chunk.length;
+  }
+  return { status: 201, uploadId: url.split('/').pop()!, url };
+}

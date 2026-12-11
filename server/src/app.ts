@@ -7,6 +7,7 @@ import { authRoutes } from './auth/routes.js';
 import { adminRoutes } from './admin/routes.js';
 import { feedbackRoutes } from './feedback/routes.js';
 import { mountTus } from './uploads/tus.js';
+import { dropRoutes } from './drops/routes.js';
 import { clipRoutes } from './clips/routes.js';
 import { gifRoutes } from './gifs/routes.js';
 import { labelRoutes } from './labels/routes.js';
@@ -128,6 +129,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await friendRoutes(app);
   await referralRoutes(app);
   await guestRoutes(app);
+  await dropRoutes(app);
   await achievementRoutes(app);
   await albumRoutes(app);
   await gameRoutes(app);

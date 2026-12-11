@@ -4,6 +4,7 @@ import { ensureAdmin } from './admin/bootstrap.js';
 import { buildApp } from './app.js';
 import { cleanupStaleUploads } from './uploads/tus.js';
 import { cleanupExpired } from './cleanup.js';
+import { cleanupIdleDropUploads } from './drops/repo.js';
 import { evaluateAll } from './achievements/engine.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -35,6 +36,12 @@ async function main(): Promise<void> {
       if (n > 0) app.log.info(`removed ${n} stale uploads`);
     } catch (err) {
       app.log.error({ err }, 'stale upload cleanup failed');
+    }
+    try {
+      const n = await cleanupIdleDropUploads(db, config.dataDir, new Date());
+      if (n > 0) app.log.info(`gave back ${n} drop link slots of idle uploads`);
+    } catch (err) {
+      app.log.error({ err }, 'idle drop upload cleanup failed');
     }
     try {
       const n = await cleanupExpired(db, new Date());

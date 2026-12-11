@@ -129,7 +129,8 @@ function Reactions(props: { clip: Clip; reactors?: ClipReactor[] }): JSX.Element
 /** Who's in the clip, and for the owner who watched it, with tagging right where the names are. */
 function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
   const { clip, viewers } = props;
-  const owner = !!viewers;
+  // A visitor clip (drop link) takes no tags: its owner only sees who watched.
+  const owner = !!viewers && !clip.visitor;
   const guests = clip.taggedGuests ?? [];
   const tag = (label: string) => (
     <button type="button" class="link-btn" data-action="tag" data-tagged={e([...clip.tagged, ...guests].join(', '))}>
@@ -141,7 +142,7 @@ function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
     // Not on Klipt (yet): just the name.
     ...guests.map((name) => `<span class="guest" title="Not on Klipt yet">${e(name)}</span>`),
   ];
-  if (people.length === 0 && !owner) return '';
+  if (people.length === 0 && !owner && !viewers) return '';
   return (
     <div class="share-people">
       {people.length > 0 ? (
@@ -151,8 +152,10 @@ function People(props: { clip: Clip; viewers?: string[] }): JSX.Element {
           </span>
           {owner ? tag('Edit') : ''}
         </p>
-      ) : (
+      ) : owner ? (
         <p class="meta">{tag("Tag who's in this clip")}</p>
+      ) : (
+        ''
       )}
       {viewers ? (
         <p class="meta seen-by" data-role="seen-by">
@@ -273,16 +276,29 @@ export function SharePage(props: {
           )}
           {clip.gameName ? <p class="share-game">{e(clip.gameName)}</p> : ''}
           <h1 data-role="title">{e(clip.title)}</h1>
-          <a class="share-owner" href={`/u/${encodeURIComponent(clip.owner.username)}`}>
-            <Avatar name={clip.owner.displayName} url={clip.owner.avatarUrl} frame={clip.owner.frame} size="md" />
-            <span>
-              <strong>{e(clip.owner.displayName)}</strong>
+          {clip.visitor ? (
+            // Sent through a drop link by someone without an account: the maker didn't make it.
+            <p class="share-visitor">
+              <span>
+                Sent to <strong>{e(clip.owner.displayName)}</strong> via drop link
+              </span>
               <span class="meta">
                 <ShareWhen clip={clip} />
                 <span data-role="views">{viewsLabel(clip.views)}</span>
               </span>
-            </span>
-          </a>
+            </p>
+          ) : (
+            <a class="share-owner" href={`/u/${encodeURIComponent(clip.owner.username)}`}>
+              <Avatar name={clip.owner.displayName} url={clip.owner.avatarUrl} frame={clip.owner.frame} size="md" />
+              <span>
+                <strong>{e(clip.owner.displayName)}</strong>
+                <span class="meta">
+                  <ShareWhen clip={clip} />
+                  <span data-role="views">{viewsLabel(clip.views)}</span>
+                </span>
+              </span>
+            </a>
+          )}
           <People clip={clip} viewers={props.viewers} />
           <Reactions clip={clip} reactors={props.reactors} />
           <div class="share-main">
@@ -290,7 +306,7 @@ export function SharePage(props: {
               <Icon d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
               Copy link
             </button>
-            {props.user ? (
+            {props.user && !clip.visitor ? (
               <button type="button" class={`btn fav${clip.favorite ? ' on' : ''}`} data-action="favorite" aria-pressed={String(clip.favorite)}>
                 {clip.favorite ? '★ Favorite' : '☆ Favorite'}
               </button>
@@ -309,11 +325,11 @@ export function SharePage(props: {
           {isOwner ? (
             <div class="share-owner-tools">
               <button type="button" class="btn small" data-action="rename" data-title={e(clip.title)}>Rename</button>
-              <select class="select small" data-action-change="visibility" aria-label="Who finds this clip" title="The link works for anyone in all three; this decides where the clip is listed">
+              {clip.visitor ? '' : <select class="select small" data-action-change="visibility" aria-label="Who finds this clip" title="The link works for anyone in all three; this decides where the clip is listed">
                 {(['link', 'friends', 'public'] as const).map((v) => (
                   <option value={v} selected={clip.visibility === v}>{VISIBILITY_LABEL[v]}</option>
                 ))}
-              </select>
+              </select>}
             </div>
           ) : (
             ''

@@ -1267,3 +1267,49 @@ a.ph-stat:hover span { color: var(--gold); }
 .share-people .guest { color: var(--text); border-bottom: 1px dashed var(--border-strong); cursor: help; }
 .guest-row .guest-link { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .guest-row .guest-link .error { flex-basis: 100%; margin: 0; }
+
+/* ── Drop links ─────────────────────────────────────────────────────────────── */
+.page-head-tools { display: flex; gap: 8px; align-items: center; flex: 0 1 480px; }
+.page-head-tools .search { flex: 1 1 auto; margin: 0; }
+.drop-link-dialog {
+  width: min(460px, calc(100vw - 32px)); padding: 20px 22px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+.drop-link-dialog::backdrop { background: rgba(5, 4, 10, .6); }
+.drop-link-dialog h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.drop-link-dialog form { display: grid; gap: 12px; }
+.drop-link-dialog .radio { display: flex; align-items: center; gap: 10px; margin: 0; }
+.drop-link-dialog .radio input[type=radio] { width: auto; margin: 0; accent-color: var(--accent); }
+.drop-link-dialog .input.tiny { width: 4.5em; display: inline-block; margin: 0 4px; padding: 4px 6px; }
+.drop-link {
+  font-family: ui-monospace, monospace; font-size: .92rem; word-break: break-all; user-select: all;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 8px 12px; margin: 0;
+}
+.drop-page { max-width: 480px; }
+.drop-page h1 { font-size: 1.5rem; }
+.drop-form { display: grid; gap: 14px; margin-top: 20px; }
+.drop-zone {
+  display: grid; place-items: center; min-height: 150px; padding: 20px; text-align: center; cursor: pointer;
+  border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2);
+  color: var(--text-muted); transition: border-color .15s, background .15s;
+}
+.drop-zone:hover, .drop-zone.over { border-color: var(--accent); background: var(--accent-softer); color: var(--text); }
+.drop-progress { margin-top: 20px; }
+.drop-progress .bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.drop-progress .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.drop-done { margin-top: 20px; display: grid; gap: 10px; }
+.drop-done h2 { margin: 0; font-size: 1.2rem; }
+.drop-sent { margin-top: 24px; text-align: left; }
+.drop-sent h2 { font-size: 1rem; margin: 0 0 8px; }
+.drop-sent li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.drop-sent li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-links { margin-top: 40px; }
+.drop-links h2 { font-size: 1.15rem; }
+.drop-link-row { align-items: flex-start; }
+.drop-link-row.used, .drop-link-row.expired, .drop-link-row.off { opacity: .7; }
+.drop-link-clips { display: grid; gap: 6px; margin-top: 8px; }
+.drop-link-clips li { display: flex; align-items: center; gap: 10px; }
+.drop-link-clips a { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drop-link-clips img { width: 96px; height: 54px; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-2); }
+.share-visitor { display: grid; gap: 2px; margin: 0 0 12px; }

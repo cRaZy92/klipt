@@ -35,6 +35,8 @@
     invalid_guest_name: 'Names of people not on Klipt are up to 40 characters.',
     guest_name_taken: 'You already tagged someone by that name.',
     self: "You can't add yourself.",
+    too_many_drop_links: 'You can have 10 open drop links at a time. Turn one off first.',
+    visitor_clip: 'Clips sent through a drop link can only be renamed or deleted.',
     invalid_referral: 'That link was already used or expired. Ask for a new one.',
     invalid_credentials: 'Wrong username or password.',
     account_disabled: 'This account is disabled.',
@@ -453,6 +455,17 @@
       } else if (action === 'admin-hide') {
         var hide = btn.dataset.hidden !== 'true';
         await api('PATCH', '/api/admin/clips/' + encodeURIComponent(clipRow.dataset.clipId), { hidden: hide });
+        location.reload();
+      } else if (action === 'drop-link-new') {
+        var dd = document.querySelector('dialog.drop-link-dialog');
+        if (!dd) return;
+        dd.querySelector('[data-role=drop-link-made]').hidden = true;
+        dd.querySelector('[data-role=drop-link-create]').hidden = false;
+        dd.showModal();
+      } else if (action === 'drop-link-off') {
+        var dr = btn.closest('[data-drop-id]');
+        if (!confirm('Turn this drop link off? Nobody can send clips through it anymore. Clips already sent stay.')) return;
+        await api('POST', '/api/drops/' + encodeURIComponent(dr.dataset.dropId) + '/off');
         location.reload();
       } else if (action === 'admin-delete-visitor') {
         if (!confirm('Delete this clip for good? Its link stops working everywhere.')) return;
@@ -1095,6 +1108,28 @@
     });
     layout();
     window.addEventListener('resize', layout);
+  });
+
+  // ── Drop links: make one, then show it with Copy (closing reloads the list) ──
+  document.addEventListener('submit', async function (ev) {
+    var form = ev.target;
+    if (!form.matches || !form.matches('[data-role=drop-link-form]')) return;
+    ev.preventDefault();
+    var kind = form.querySelector('input[name=kind]:checked').value;
+    var body = { kind: kind };
+    if (kind === 'multi') body.maxClips = Math.min(10, Math.max(2, Number(form.maxClips.value) || 2));
+    if (form.note.value.trim()) body.note = form.note.value.trim();
+    try {
+      var made = await api('POST', '/api/drops', body);
+      form.querySelector('[data-role=drop-link-url]').textContent = made.url;
+      form.querySelector('[data-role=drop-link-made]').hidden = false;
+      var create = form.querySelector('[data-role=drop-link-create]');
+      create.hidden = true;
+      await copy(made.url);
+      form.closest('dialog').addEventListener('close', function () { location.reload(); }, { once: true });
+    } catch (e) {
+      toast(friendly(e));
+    }
   });
 
   // ── List tools: a game or an order applies at once; empty fields stay out of the URL ──

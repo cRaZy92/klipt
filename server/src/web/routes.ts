@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs';
+import { DropPage } from './pages/drop.js';
+import { dropLinkState, findDropLink, listDropLinks, remainingSlots } from '../drops/repo.js';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -222,8 +224,25 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
         : clip.kind === 'clip' && clip.sizeBytes <= FULL_VIDEO_EMBED_MAX_BYTES
           ? { url: clip.videoUrl, width: clip.width, height: clip.height }
           : null;
-    const upNext = clip.kind === 'clip' ? (await listUpNext(db, found.clip)).map((c) => toClip(c, config.baseUrl)) : [];
+    const upNext = clip.kind === 'clip' && !clip.visitor ? (await listUpNext(db, found.clip)).map((c) => toClip(c, config.baseUrl)) : [];
     return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, upNext, reactors }) as string);
+  });
+
+  // A drop link: anyone sends the maker a video, no account needed.
+  app.get('/d/:code', async (req, reply) => {
+    const found = await findDropLink(db, (req.params as { code: string }).code);
+    const now = new Date();
+    const open = !!found && dropLinkState(found.link, now, found.maker.disabled) === 'open';
+    const remaining = open ? await remainingSlots(db, found!.link, now) : 0;
+    const page = DropPage({
+      user: req.user,
+      code: found?.link.code ?? null,
+      makerName: found?.maker.displayName ?? null,
+      open,
+      remaining,
+      maxUploadBytes: config.maxUploadBytes,
+    }) as string;
+    return html(reply, page, found ? 200 : 404);
   });
 
   // What Discord reads for the author line of a video embed (see shareOembed).
@@ -280,8 +299,8 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
     const data = await load(req, 'mine');
-    const storage = await getUserStorage(db, user.id);
-    return html(reply, MePage({ user, ...data, storage }) as string);
+    const [storage, drops] = await Promise.all([getUserStorage(db, user.id), listDropLinks(db, user.id, config.baseUrl)]);
+    return html(reply, MePage({ user, ...data, storage, drops }) as string);
   });
 
   app.get('/account', async (req, reply) => {

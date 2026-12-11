@@ -91,7 +91,7 @@ describe('GIFs for admins and storage', () => {
   it('count in your storage, the admin stats and the admin user list', async () => {
     const made = (await post(a.h, await gif(1))).json();
     const storage = (await t.app.inject({ method: 'GET', url: '/api/me/storage', headers: a.h })).json();
-    expect(storage).toEqual({ clips: 0, gifs: 1, bytes: made.sizeBytes });
+    expect(storage).toEqual({ clips: 0, gifs: 1, bytes: made.sizeBytes, visitorClips: 0, visitorBytes: 0 });
     await t.db.update(users).set({ isAdmin: true }).where(eq(users.id, b.id));
     const stats = (await t.app.inject({ method: 'GET', url: '/api/admin/stats', headers: b.h })).json();
     expect(stats).toMatchObject({ gifs: 1, storageBytes: made.sizeBytes });

@@ -6,6 +6,7 @@
     errorCode,
     errorMessage,
     type AdminGif,
+    type AdminVisitorClip,
     type AdminStats,
     type AdminTranscodes,
     type AdminUser,
@@ -15,7 +16,7 @@
     type ReportReason,
     type TranscodeJob,
   } from "../lib/api";
-  import { formatCount, formatDuration, formatSize, relativeDate } from "../lib/format";
+  import { formatCount, formatDuration, formatSize, relativeDate, viewsLabel } from "../lib/format";
   import { openProfile } from "../lib/profiles.svelte";
   import { stickyTop } from "../lib/stickyTop";
   import { toast } from "../lib/toasts.svelte";
@@ -38,7 +39,7 @@
     onunauthorized: () => void;
   } = $props();
 
-  type Tab = "queue" | "users" | "feedback" | "compression" | "gifs";
+  type Tab = "queue" | "users" | "feedback" | "compression" | "gifs" | "visitors";
   let tab = $state<Tab>("queue");
   let stats = $state<AdminStats | null>(null);
   let queue = $state<QueueItem[] | null>(null);
@@ -47,6 +48,8 @@
   let transcodes = $state<AdminTranscodes | null>(null);
   /** Everyone's latest GIFs; null on servers before GIFs. */
   let gifs = $state<AdminGif[] | null>(null);
+  /** Clips sent through drop links; null on servers before drop links. */
+  let visitors = $state<AdminVisitorClip[] | null>(null);
   let loadError = $state<string | null>(null);
   let busy = $state<Set<string>>(new Set());
   let now = $state(Date.now());
@@ -77,6 +80,7 @@
         api.adminGet("transcodes"),
       ]);
       gifs = await api.adminGet("gifs").catch(() => null);
+      visitors = await api.adminGet("visitor-clips").catch(() => null);
     } catch (e) {
       if (errorCode(e) === "unauthorized") onunauthorized();
       loadError = errorMessage(e);
@@ -149,6 +153,23 @@
         gifs = gifs?.filter((x) => x.id !== g.id) ?? null;
         stats = await api.adminGet("stats");
         toast(t("admin.gifDeleted"), "success");
+      }),
+    );
+  }
+
+  function setVisitorHidden(c: AdminVisitorClip, hidden: boolean) {
+    void withBusy(c.id, async () => {
+      await api.adminSetClipHidden(c.id, hidden);
+      visitors = await api.adminGet("visitor-clips");
+    });
+  }
+
+  function deleteVisitor(c: AdminVisitorClip) {
+    ask(t("admin.deleteClipTitle", { title: c.title }), t("admin.deleteClipBody"), t("admin.deleteClip"), () =>
+      withBusy(c.id, async () => {
+        await api.adminDeleteClip(c.id);
+        visitors = visitors?.filter((x) => x.id !== c.id) ?? null;
+        stats = await api.adminGet("stats");
       }),
     );
   }
@@ -234,6 +255,9 @@
       <button role="tab" class:on={tab === "compression"} aria-selected={tab === "compression"} onclick={() => (tab = "compression")}>{t("admin.tab.compression")}</button>
       {#if gifs}
         <button role="tab" class:on={tab === "gifs"} aria-selected={tab === "gifs"} onclick={() => (tab = "gifs")}>{t("nav.gifs")}</button>
+      {/if}
+      {#if visitors}
+        <button role="tab" class:on={tab === "visitors"} aria-selected={tab === "visitors"} onclick={() => (tab = "visitors")}>{t("admin.tab.visitors")}</button>
       {/if}
     </div>
   </div>
@@ -401,6 +425,38 @@
                   {t("common.copyLink")}
                 </button>
                 <button class="btn btn-sm btn-danger" onclick={() => deleteGif(g)}>{t("common.delete")}</button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if tab === "visitors" && visitors}
+      {#if visitors.length === 0}
+        <p class="muted empty-line">{t("admin.visitorsEmpty")}</p>
+      {:else}
+        <ul class="rows">
+          {#each visitors as c (c.id)}
+            <li class:busy={busy.has(c.id)}>
+              <img class="thumb" src={c.thumbnailUrl} alt="" loading="lazy" />
+              <div class="main">
+                <div class="line"><strong>{c.title}</strong>{#if c.hidden} <span class="muted">({t("admin.hidden")})</span>{/if}</div>
+                <div class="meta">
+                  {#if c.maker}
+                    <span>{t("admin.via")} <button class="link" onclick={() => openProfile(c.maker!.username)}>{c.maker.displayName}</button></span>
+                  {:else}
+                    <span>{t("admin.linkGone")}</span>
+                  {/if}
+                  <span>{ago(c.createdAt)}</span>
+                  <span>{formatSize(c.sizeBytes)}</span>
+                  <span>{viewsLabel(c.views)}</span>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-sm" onclick={() => api.copyText(c.shareUrl).then(() => toast(t("common.linkCopied"), "success"), failed)}>
+                  {t("common.copyLink")}
+                </button>
+                <button class="btn btn-sm" onclick={() => setVisitorHidden(c, !c.hidden)}>{c.hidden ? t("admin.unhide") : t("admin.hide")}</button>
+                <button class="btn btn-sm btn-danger" onclick={() => deleteVisitor(c)}>{t("common.delete")}</button>
               </div>
             </li>
           {/each}

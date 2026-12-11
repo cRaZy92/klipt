@@ -333,6 +333,40 @@ pub async fn invite_guest(app: AppHandle, id: String) -> Result<Value> {
     post(&app, "/api/referrals", json!({ "guestId": id })).await
 }
 
+/// A note on a drop link is for its maker only, and short.
+const DROP_NOTE_MAX: usize = 60;
+
+/// Makes a drop link: `single` (one clip, 7 days) or `multi` (2–10 clips within 24 h).
+#[tauri::command]
+pub async fn create_drop_link(app: AppHandle, kind: String, max_clips: Option<u32>, note: Option<String>) -> Result<Value> {
+    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    if note.as_ref().is_some_and(|n| n.chars().count() > DROP_NOTE_MAX) {
+        return Err(AppError::InvalidInput("note too long".into()));
+    }
+    let body = match kind.as_str() {
+        "single" => json!({ "kind": "single", "note": note }),
+        "multi" => {
+            let n = max_clips.filter(|n| (2..=10).contains(n)).ok_or_else(|| AppError::InvalidInput("2 to 10 clips".into()))?;
+            json!({ "kind": "multi", "maxClips": n, "note": note })
+        }
+        _ => return Err(AppError::InvalidInput("unknown drop link kind".into())),
+    };
+    post(&app, "/api/drops", body).await
+}
+
+/// Your drop links, newest first, each with the clips that came through it.
+#[tauri::command]
+pub async fn list_drop_links(app: AppHandle) -> Result<Value> {
+    get(&app, "/api/drops").await
+}
+
+/// Stops a drop link taking clips (the ones sent stay).
+#[tauri::command]
+pub async fn turn_off_drop_link(app: AppHandle, id: String) -> Result<()> {
+    let id = checked_uuid(&id)?.to_string();
+    post(&app, &format!("/api/drops/{id}/off"), json!({})).await.map(|_| ())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewAccount {
@@ -415,7 +449,7 @@ fn login_of(answer: &Value) -> Result<(String, Me)> {
 #[tauri::command]
 pub async fn admin_get(app: AppHandle, part: String) -> Result<Value> {
     let path = match part.as_str() {
-        "stats" | "users" | "queue" | "feedback" | "transcodes" | "gifs" => format!("/api/admin/{part}"),
+        "stats" | "users" | "queue" | "feedback" | "transcodes" | "gifs" | "visitor-clips" => format!("/api/admin/{part}"),
         _ => return Err(AppError::InvalidInput("unknown admin list".into())),
     };
     get(&app, &path).await

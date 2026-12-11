@@ -37,6 +37,8 @@
   import SearchInput from "../components/SearchInput.svelte";
   import OnlineClipCard from "../components/OnlineClipCard.svelte";
   import UploadDialog from "../components/UploadDialog.svelte";
+  import DropLinksDialog from "../components/DropLinksDialog.svelte";
+  import { me } from "../lib/me.svelte";
 
   let {
     active = true,
@@ -65,6 +67,8 @@
   let uploads = $state.raw<MyUpload[] | null>(null);
   let uploadsError = $state<string | null>(null);
   let place = $state<Place>("all");
+  /** The drop links dialog is open. */
+  let showDrops = $state(false);
   let game = $state<string | null>(null);
   let sort = $state<Sort>("newestFirst");
   let search = $state("");
@@ -667,6 +671,11 @@
         >
           <Icon name="folder" size={16} /> {t("library.import")}
         </button>
+        {#if me.username}
+          <button class="btn btn-ghost" onclick={() => (showDrops = true)} title={t("drops.buttonTitle")}>
+            <Icon name="link" size={16} /> {t("drops.button")}
+          </button>
+        {/if}
         <button class="btn" onclick={() => act(() => api.takeScreenshot())} title={t("library.screenshotTitle")}>
           <Icon name="image" size={16} /> {t("library.screenshot")}
         </button>
@@ -972,6 +981,10 @@
 
 {#if uploading}
   <UploadDialog clip={uploading} onclose={() => (uploading = null)} />
+{/if}
+
+{#if showDrops}
+  <DropLinksDialog onclose={() => (showDrops = false)} />
 {/if}
 
 {#if playing && playingUpload}

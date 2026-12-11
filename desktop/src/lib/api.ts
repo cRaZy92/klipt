@@ -3,6 +3,7 @@
 
 import { t } from "./i18n.svelte";
 import type { ClipReactions, ClipReactor, Label, Looks, MyAchievements, ReactionEmoji } from "@klipt/shared";
+import type { AdminVisitorClip, DropKind, DropLink } from "@klipt/shared";
 import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
 import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -742,6 +743,7 @@ export interface ResourceUsage {
   totalVramBytes: number | null;
 }
 
+export type { AdminVisitorClip, DropLink, DropLinkClip, DropKind } from "@klipt/shared";
 export type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice };
 
 /** What `api.adminGet` returns for each part of the admin page. */
@@ -752,6 +754,7 @@ export interface AdminParts {
   feedback: FeedbackItem[];
   transcodes: AdminTranscodes;
   gifs: AdminGif[];
+  "visitor-clips": AdminVisitorClip[];
 }
 
 export const api = {
@@ -938,6 +941,11 @@ export const api = {
   setUploadTags: (id: string, tagged: string[], guests?: string[]) => invoke<FeedClip>("set_upload_tags", { id, tagged, guests }),
   /** People you tagged by name who aren't on Klipt (servers without it: an error). */
   listGuests: () => invoke<TagGuest[]>("list_guests"),
+  /** Makes a drop link: one clip, or `maxClips` (2–10) within 24 h. */
+  createDropLink: (kind: DropKind, maxClips: number | null, note: string | null) =>
+    invoke<DropLink>("create_drop_link", { kind, maxClips, note }),
+  listDropLinks: () => invoke<DropLink[]>("list_drop_links"),
+  turnOffDropLink: (id: string) => invoke<void>("turn_off_drop_link", { id }),
   /** Turns every tag of a name into a tag of your friend `username`; returns how many clips changed. */
   linkGuest: (id: string, username: string) => invoke<{ clips: number }>("link_guest", { id, username }),
   /** Takes a name off all your clips. */

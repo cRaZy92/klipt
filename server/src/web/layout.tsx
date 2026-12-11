@@ -69,13 +69,26 @@ export function Layout(props: {
       {label}
     </a>
   );
+  const current = (section: NavSection) => (props.nav === section ? 'page' : undefined);
+  /** Small screens: the main sections as a tab bar along the bottom, like an app. */
+  const tab = (section: NavSection, href: string, label: string, icon: string, count = 0) => (
+    <a href={href} aria-current={current(section)}>
+      <span class="tab-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          {icon}
+        </svg>
+        {count > 0 ? <span class="tab-count">{count > 99 ? '99+' : count}</span> : ''}
+      </span>
+      <span>{label}</span>
+    </a>
+  );
   return (
     '<!doctype html>' +
     (
       <html lang="en">
         <head>
           <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <meta name="color-scheme" content="dark" />
           <meta name="theme-color" content="#0b0a10" />
           <title>{e(title)} · Klipt</title>
@@ -87,7 +100,7 @@ export function Layout(props: {
           {user ? looksStyle(user) : ''}
           {props.head ?? ''}
         </head>
-        <body>
+        <body class={user ? 'has-tabbar' : undefined}>
           <header class="topbar">
             <a class="brand" href="/" aria-label={user ? 'Klipt, go to the feed' : 'Klipt, go to the home page'}>
               <LogoMark />
@@ -105,7 +118,7 @@ export function Layout(props: {
                     <a href="/admin" aria-current={props.nav === 'admin' ? 'page' : undefined}>Admin{user.openQueue > 0 ? <span class="badge accent nav-count" title="Waiting in the queue">{user.openQueue}</span> : ''}</a>
                   ) : ''}
                 </nav>
-                <div class="account">
+                <div class="account signed-in">
                   <a class="who" href={`/u/${encodeURIComponent(user.username)}`} title="Your profile">
                     <Avatar name={user.displayName} url={avatarUrl({ id: user.id, avatarVersion: user.avatarVersion }, '')} frame={user.looks.frame} />
                     <span>{e(user.displayName)}</span>
@@ -120,6 +133,27 @@ export function Layout(props: {
                     Account
                   </a>
                   <button type="button" class="btn ghost small" data-action="logout">Log out</button>
+                  <details class="me-menu">
+                    <summary aria-label="Your menu">
+                      <Avatar name={user.displayName} url={avatarUrl({ id: user.id, avatarVersion: user.avatarVersion }, '')} frame={user.looks.frame} />
+                      {user.newAchievements > 0 || (user.isAdmin && user.openQueue > 0) ? <span class="new-dot"></span> : ''}
+                    </summary>
+                    <div class="me-sheet">
+                      <a class="me-head" href={`/u/${encodeURIComponent(user.username)}`}>
+                        <Avatar name={user.displayName} url={avatarUrl({ id: user.id, avatarVersion: user.avatarVersion }, '')} frame={user.looks.frame} size="md" />
+                        <span>
+                          <strong>{e(user.displayName)}</strong>
+                          <small>Your profile{user.newAchievements > 0 ? ' · new achievement' : ''}</small>
+                        </span>
+                      </a>
+                      <a href="/account" aria-current={current('account')}>Account</a>
+                      <a href="/get-app" aria-current={current('get-app')}>Get the app</a>
+                      {user.isAdmin ? (
+                        <a href="/admin" aria-current={current('admin')}>Admin{user.openQueue > 0 ? <span class="badge accent nav-count">{user.openQueue}</span> : ''}</a>
+                      ) : ''}
+                      <button type="button" data-action="logout">Log out</button>
+                    </div>
+                  </details>
                 </div>
               </>
             ) : (
@@ -129,6 +163,16 @@ export function Layout(props: {
               </div>
             )}
           </header>
+          {user ? (
+            <nav class="tabbar" aria-label="Main">
+              {tab('feed', '/', 'Feed', '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v11h14V9"/><path d="M10 20v-6h4v6"/>')}
+              {tab('me', '/me', 'My clips', '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>')}
+              {tab('albums', '/albums', 'Albums', '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M6 4h12"/>')}
+              {tab('friends', '/friends', 'Friends', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18 14.3c2 .8 3.2 2.9 3.5 5.7"/>', user.friendRequests)}
+            </nav>
+          ) : (
+            ''
+          )}
           {user && user.notices > 0 && props.nav !== 'account' ? (
             <a class="notice-banner" href="/account#notices">
               An admin took action on your clips or account. <strong>See what and why</strong>

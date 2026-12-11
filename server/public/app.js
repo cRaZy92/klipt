@@ -260,6 +260,17 @@
     }
   });
 
+  // The small-screen avatar menu closes when you tap anywhere else or press Escape.
+  function closeMenus(except) {
+    document.querySelectorAll('details.me-menu[open]').forEach(function (d) { if (d !== except) d.open = false; });
+  }
+  document.addEventListener('click', function (ev) { closeMenus(ev.target.closest && ev.target.closest('details.me-menu')); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    var open = document.querySelector('details.me-menu[open]');
+    if (open) { open.open = false; open.querySelector('summary').focus(); }
+  });
+
   document.addEventListener('click', async function (ev) {
     var btn = ev.target.closest && ev.target.closest('[data-action]');
     if (!btn) return;

@@ -2,14 +2,14 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
-import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, PasswordReset, QueueAction, QueueItem } from '@klipt/shared';
+import type { AdminGif, AdminVisitorClip, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, PasswordReset, QueueAction, QueueItem } from '@klipt/shared';
 import type { Db } from '../db/client.js';
 import { moderationItems } from '../db/schema.js';
 import { getClip } from '../clips/repo.js';
 import { removeClip } from '../clips/routes.js';
 import { listQueue, resolveForClip, resolveForUser, resolveItem } from '../safety/moderation.js';
 import { clips, feedback, invites, passwordResets, users } from '../db/schema.js';
-import { getAdminStats, getTranscodes, listAdminGifs, listAdminUsers, listFeedback } from './queries.js';
+import { getAdminStats, getTranscodes, listAdminGifs, listAdminUsers, listFeedback, listVisitorClips } from './queries.js';
 import { requireAdmin } from '../auth/plugin.js';
 import { revokeAllForUser } from '../auth/sessions.js';
 import { addNotice } from '../users/notices.js';
@@ -164,6 +164,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/admin/stats', opts, async (): Promise<AdminStats> => getAdminStats(db, app.disk));
+  app.get('/api/admin/visitor-clips', opts, async (): Promise<AdminVisitorClip[]> => listVisitorClips(db, app.config.baseUrl));
   app.get('/api/admin/gifs', opts, async (): Promise<AdminGif[]> => listAdminGifs(db, app.config.baseUrl));
 
   app.get('/api/admin/transcodes', opts, async (): Promise<AdminTranscodes> => getTranscodes(db, app.transcoder));

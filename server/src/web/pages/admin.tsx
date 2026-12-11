@@ -1,4 +1,4 @@
-import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
+import type { AdminGif, AdminVisitorClip, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
 import type { GameShare, WeekActivity } from '../../admin/queries.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { formatDuration, formatGB, formatSize, relativeDate, skDate } from '../components.js';
@@ -224,6 +224,7 @@ export function AdminPage(props: {
   feedback: FeedbackItem[];
   queue: QueueItem[];
   gifs: AdminGif[];
+  visitorClips: AdminVisitorClip[];
 }): JSX.Element {
   const { stats } = props;
   const openQueue = props.queue.filter((q) => !q.resolvedAt).length;
@@ -271,6 +272,9 @@ export function AdminPage(props: {
 
       <h2 id="gifs">GIFs</h2>
       <GifSection gifs={props.gifs} />
+
+      <h2 id="visitor-clips">Visitor clips</h2>
+      <VisitorSection clips={props.visitorClips} />
 
       <h2>Users</h2>
       <ul class="rows plain">
@@ -340,6 +344,34 @@ function GifSection(props: { gifs: AdminGif[] }): JSX.Element {
             </span>
           </div>
           <button type="button" class="btn small danger" data-action="admin-delete-gif">Delete</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Clips people without an account sent through drop links, with whose link each came through. */
+function VisitorSection(props: { clips: AdminVisitorClip[] }): JSX.Element {
+  if (props.clips.length === 0) return <p class="empty">None yet. People send them through drop links, without an account.</p>;
+  return (
+    <ul class="admin-gifs plain">
+      {props.clips.map((c) => (
+        <li class="admin-gif" data-clip-id={e(c.id)}>
+          <a class="admin-gif-pic" href={e(c.shareUrl)} target="_blank" rel="noopener">
+            <img src={e(c.thumbnailUrl)} alt={e(c.title)} loading="lazy" decoding="async" />
+          </a>
+          <div class="admin-gif-info">
+            <strong title={e(c.title)}>{e(c.title)}</strong>
+            {c.hidden ? <span class="badge">hidden</span> : ''}
+            <span class="meta">
+              {c.maker ? <span>via <a href={`/u/${encodeURIComponent(c.maker.username)}`}>{e(c.maker.displayName)}</a></span> : <span>link gone</span>}
+              <span>{relativeDate(new Date(c.createdAt))}</span>
+              <span>{formatSize(c.sizeBytes)}</span>
+              <span>{c.views === 1 ? '1 view' : `${c.views} views`}</span>
+            </span>
+          </div>
+          <button type="button" class="btn small" data-action="admin-hide" data-hidden={String(c.hidden)}>{c.hidden ? 'Unhide' : 'Hide'}</button>
+          <button type="button" class="btn small danger" data-action="admin-delete-visitor">Delete</button>
         </li>
       ))}
     </ul>

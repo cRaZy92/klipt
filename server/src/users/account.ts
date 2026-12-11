@@ -48,6 +48,15 @@ const deleteBody = z.object({ password: z.string().min(1).max(1024) });
  */
 export async function deleteAccount(app: FastifyInstance, userId: string): Promise<void> {
   const { db, config } = app;
+  // Clips friends sent through their drop links stay (their Discord links keep working): the oldest
+  // active admin takes them over. With no other admin, they go with the account.
+  const [heir] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.isAdmin, true), isNull(users.disabledAt), ne(users.id, userId)))
+    .orderBy(users.createdAt)
+    .limit(1);
+  if (heir) await db.update(clips).set({ userId: heir.id, dropLinkId: null }).where(and(eq(clips.userId, userId), eq(clips.visitor, true)));
   const own = await db.select().from(clips).where(eq(clips.userId, userId));
   // One at a time: each stops its compression and removes its files.
   for (const clip of own) await removeClip(app, clip);

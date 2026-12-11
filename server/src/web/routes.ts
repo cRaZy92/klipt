@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { getActivity, getAdminStats, getGameShares, getTranscodes, listAdminGifs, listAdminUsers, listFeedback } from '../admin/queries.js';
+import { getActivity, getAdminStats, getGameShares, getTranscodes, listAdminGifs, listAdminUsers, listFeedback, listVisitorClips } from '../admin/queries.js';
 import { thumbnailUrl, toClip, versionQuery } from '../clips/routes.js';
 import { listSessions } from '../auth/sessions.js';
 import { passwordResets, sessions, users } from '../db/schema.js';
@@ -323,7 +323,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     if (!req.user!.isAdmin) return notFound(req, reply);
-    const [stats, userList, transcodes, activity, games, reports, queue, gifList] = await Promise.all([
+    const [stats, userList, transcodes, activity, games, reports, queue, gifList, visitorClips] = await Promise.all([
       getAdminStats(db, app.disk),
       listAdminUsers(db, config.baseUrl),
       getTranscodes(db, app.transcoder),
@@ -332,10 +332,11 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
       listFeedback(db),
       listQueue(db, config.baseUrl),
       listAdminGifs(db, config.baseUrl),
+      listVisitorClips(db, config.baseUrl),
     ]);
     return html(
       reply,
-      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports, queue, gifs: gifList }) as string,
+      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports, queue, gifs: gifList, visitorClips }) as string,
     );
   });
 

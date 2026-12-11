@@ -1,10 +1,11 @@
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, TranscodeJob } from '@klipt/shared';
+import type { AdminVisitorClip, AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, TranscodeJob } from '@klipt/shared';
 import { transcodeCounts, type Transcoder } from '../clips/transcoder.js';
 import type { Db } from '../db/client.js';
 import type { DiskGuard } from '../disk.js';
 import { clips, feedback, gifs, invites, sessions, users } from '../db/schema.js';
 import { toGif } from '../gifs/routes.js';
+import { thumbnailUrl } from '../clips/routes.js';
 import { displayNameOf } from '../clips/repo.js';
 import { avatarUrl } from '../users/ref.js';
 
@@ -34,7 +35,7 @@ export async function listAdminUsers(db: Db, baseUrl: string): Promise<AdminUser
       gifBytes: sql<number>`(select coalesce(sum(g.size_bytes), 0) from ${gifs} g where g.user_id = ${users.id})::float8`,
     })
     .from(users)
-    .leftJoin(clips, eq(clips.userId, users.id))
+    .leftJoin(clips, and(eq(clips.userId, users.id), eq(clips.visitor, false)))
     .groupBy(users.id)
     .orderBy(users.createdAt);
   return rows.map((u) => ({
@@ -209,5 +210,34 @@ export async function listFeedback(db: Db, limit = 100): Promise<FeedbackItem[]>
     createdAt: r.createdAt.toISOString(),
     resolvedAt: r.resolvedAt?.toISOString() ?? null,
     user: { username: r.username, displayName: r.displayName },
+  }));
+}
+
+const VISITOR_LIMIT = 200;
+
+/** Clips sent through drop links, newest first, with whose link each came through. */
+export async function listVisitorClips(db: Db, baseUrl: string): Promise<AdminVisitorClip[]> {
+  const rows = await db
+    .select({
+      clip: clips,
+      views: sql<number>`(${clips.anonViews} + (select count(*) from clip_views v where v.clip_id = ${clips.id}))::int`,
+      makerUsername: sql<string | null>`(select u.username from ${users} u join drop_links d on d.user_id = u.id where d.id = ${clips.dropLinkId})`,
+      makerName: sql<string | null>`(select coalesce(nullif(u.display_name, ''), u.username) from ${users} u join drop_links d on d.user_id = u.id where d.id = ${clips.dropLinkId})`,
+    })
+    .from(clips)
+    .where(eq(clips.visitor, true))
+    .orderBy(desc(clips.createdAt), desc(clips.id))
+    .limit(VISITOR_LIMIT);
+  return rows.map(({ clip, views, makerUsername, makerName }) => ({
+    id: clip.id,
+    title: clip.title,
+    shareUrl: `${baseUrl}/c/${clip.id}`,
+    thumbnailUrl: thumbnailUrl(clip, baseUrl),
+    sizeBytes: clip.sizeBytes,
+    views: Number(views),
+    createdAt: clip.createdAt.toISOString(),
+    hidden: clip.hiddenAt !== null,
+    maker: makerUsername ? { username: makerUsername, displayName: makerName ?? makerUsername } : null,
+    dropLinkId: clip.dropLinkId,
   }));
 }

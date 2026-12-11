@@ -454,6 +454,12 @@
         var hide = btn.dataset.hidden !== 'true';
         await api('PATCH', '/api/admin/clips/' + encodeURIComponent(clipRow.dataset.clipId), { hidden: hide });
         location.reload();
+      } else if (action === 'admin-delete-visitor') {
+        if (!confirm('Delete this clip for good? Its link stops working everywhere.')) return;
+        btn.disabled = true;
+        await api('DELETE', '/api/clips/' + encodeURIComponent(clipRow.dataset.clipId));
+        clipRow.remove();
+        toast('Clip deleted');
       } else if (action === 'admin-delete-gif') {
         var gifRow = btn.closest('[data-gif-id]');
         if (!confirm('Delete this GIF for good? Its link stops working everywhere, and its owner is told.')) return;

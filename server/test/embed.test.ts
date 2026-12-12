@@ -130,6 +130,7 @@ describe('embed copies', () => {
     const { id } = await upload(await makeVideo(dir, '640x360', 30));
     const del = await t.app.inject({ method: 'DELETE', url: `/api/clips/${id}`, headers: aliceWeb });
     expect(del.statusCode).toBe(204);
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${id}?forever=1`, headers: aliceWeb });
     expect(existsSync(join(clipsDir(), embedFileName(id)))).toBe(false);
   });
 

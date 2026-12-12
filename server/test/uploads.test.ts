@@ -127,6 +127,9 @@ describe('uploads and finalize', () => {
     expect(share.body).toContain('<meta name="twitter:card" content="summary_large_image" />');
     const del = await t.app.inject({ method: 'DELETE', url: `/api/clips/${clip.id}`, headers });
     expect(del.statusCode).toBe(204);
+    // In the trash it keeps its picture; deleting it forever removes it.
+    expect(existsSync(join(t.dataDir, 'clips', `${clip.id}.png`))).toBe(true);
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${clip.id}?forever=1`, headers });
     expect(existsSync(join(t.dataDir, 'clips', `${clip.id}.png`))).toBe(false);
   });
 
@@ -144,6 +147,9 @@ describe('uploads and finalize', () => {
     expect((await finalize(uploadId, {}, b.headers)).statusCode).toBe(404);
     const del = await t.app.inject({ method: 'DELETE', url: `/api/clips/${first.json().id}`, headers });
     expect(del.statusCode).toBe(204);
+    // In the trash: a retried finalize doesn't bring it back.
+    expect((await finalize(uploadId)).statusCode).toBe(404);
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${first.json().id}?forever=1`, headers });
     expect(await t.db.select().from(uploads)).toHaveLength(0);
     expect((await finalize(uploadId)).statusCode).toBe(404);
   });
@@ -202,6 +208,7 @@ describe('uploads and finalize', () => {
     const { uploadId, location } = await tusUpload(t.app, token, fixture);
     const first = await finalize(uploadId);
     await t.app.inject({ method: 'DELETE', url: `/api/clips/${first.json().id}`, headers });
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${first.json().id}?forever=1`, headers });
     const res = await fetch(`${await listenOrigin(t.app)}${new URL(location).pathname}`, {
       method: 'HEAD',
       headers: { authorization: `Bearer ${token}`, 'tus-resumable': '1.0.0' },

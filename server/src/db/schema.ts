@@ -233,6 +233,8 @@ export const clips = pgTable(
     transcodeFinishedAt: ts('transcode_finished_at'),
     /** An admin hid the clip (a report): only its owner and admins see it, and its media isn't served. */
     hiddenAt: ts('hidden_at'),
+    /** Its owner deleted it: in their Recently deleted for 30 days, gone for everyone else. */
+    deletedAt: ts('deleted_at'),
     /**
      * When the clip was recorded, as the app knew it (an imported clip: its file's date); null when
      * not sent. Shown instead of the upload date when it's older, and used by the "oldest" sort.
@@ -254,6 +256,7 @@ export const clips = pgTable(
     index('clips_game_idx').on(t.gameName),
     index('clips_steam_app_idx').on(t.steamAppId),
     index('clips_transcode_idx').on(t.transcodeState),
+    index('clips_deleted_idx').on(t.deletedAt).where(sql`${t.deletedAt} is not null`),
   ],
 );
 

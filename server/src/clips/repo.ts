@@ -133,13 +133,13 @@ export function canSee(viewerId: string | null): SQL {
 }
 
 /**
- * What every list leaves out, whatever its scope: clips an admin hid (except your own), and clips
- * of anyone you blocked or who blocked you.
+ * What every list leaves out, whatever its scope: deleted clips (in their owner's trash), clips an
+ * admin hid (except your own), and clips of anyone you blocked or who blocked you.
  */
 export function safetyCondition(viewerId: string | null): SQL {
   // Visitor clips (sent through a drop link) are in no list at all: they're reached by their link.
-  if (!viewerId) return and(eq(clips.visitor, false), isNull(clips.hiddenAt))!;
-  return and(eq(clips.visitor, false), or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
+  if (!viewerId) return and(eq(clips.visitor, false), isNull(clips.hiddenAt), isNull(clips.deletedAt))!;
+  return and(eq(clips.visitor, false), isNull(clips.deletedAt), or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
 }
 
 /** Whether a clip came through a drop link: it can then only be renamed or deleted. */
@@ -391,12 +391,19 @@ export async function listFriendRefs(db: Db, userId: string): Promise<UserRefRow
  * A clip; `favorite` says whether `viewerId` starred it, `reactions.mine` what `viewerId` (or, logged
  * out, the browser `visitorId`) reacted with.
  */
-export async function getClip(db: Db, id: string, viewerId?: string | null, visitorId?: string | null): Promise<ClipWithOwner | null> {
+export async function getClip(
+  db: Db,
+  id: string,
+  viewerId?: string | null,
+  visitorId?: string | null,
+  opts: { includeDeleted?: boolean } = {},
+): Promise<ClipWithOwner | null> {
   const [row] = await db
     .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
     .from(clips)
     .innerJoin(users, eq(users.id, clips.userId))
-    .where(eq(clips.id, id));
+    // A clip in its owner's Recently deleted is gone, for its owner too (the trash list is their way in).
+    .where(opts.includeDeleted ? eq(clips.id, id) : and(eq(clips.id, id), isNull(clips.deletedAt)));
   return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], taggedGuests: row.taggedGuests ?? [], favorite: !!row.favorite } : null;
 }
 

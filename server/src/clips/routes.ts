@@ -11,6 +11,7 @@ import { requireUser } from '../auth/plugin.js';
 import { isUploadComplete, removeTusData, removeUpload, tusFilePath } from '../uploads/tus.js';
 import { assertPlayable, makeThumbnail, MediaError, probeImage, probeVideo, remuxFaststart, toPng } from './media.js';
 import { newClipId } from './ids.js';
+import { trashClip } from './trash.js';
 import { GIF_FILE, sendGif } from '../gifs/routes.js';
 import { toUserRef } from '../users/ref.js';
 import { touch } from '../achievements/engine.js';
@@ -84,6 +85,7 @@ export async function removeClip(app: FastifyInstance, clip: ClipRow): Promise<v
   await app.db.delete(clips).where(eq(clips.id, clip.id));
   app.transcoder.cancel(clip.id);
   app.hiddenClips.set(clip.id, false);
+  app.hiddenClips.setTrashed(clip.id, false);
   const dir = join(app.config.dataDir, 'clips');
   // The upload too: a compressed clip keeps it for a few minutes after the swap.
   const files = new Set([mediaFileName(clip), `${clip.id}.mp4`, `${clip.id}.jpg`, embedFileName(clip.id)]);
@@ -385,14 +387,25 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/api/clips/:id', { preHandler: requireUser }, async (req, reply) => {
     const p = idParam.safeParse(req.params);
+    // ?forever=1: removes one of your clips that's in your trash now (never skips the trash).
+    if ((req.query as { forever?: string }).forever === '1') {
+      const own = p.success ? await getClip(db, p.data.id, req.user!.id, null, { includeDeleted: true }) : null;
+      if (!own || own.clip.userId !== req.user!.id) return reply.code(404).send({ error: 'not_found' });
+      if (!own.clip.deletedAt) return reply.code(409).send({ error: 'not_in_trash' });
+      await removeClip(app, own.clip);
+      return reply.code(204).send();
+    }
     const found = p.success ? await getClip(db, p.data.id, req.user?.id) : null;
     if (!found) return reply.code(404).send({ error: 'not_found' });
     if (found.clip.userId !== req.user!.id && !req.user!.isAdmin) return reply.code(403).send({ error: 'forbidden' });
-    await removeClip(app, found.clip);
-    // An admin deleting someone else's clip tells them.
-    if (found.clip.userId !== req.user!.id) {
-      await addNotice(db, { userId: found.clip.userId, kind: 'clip_deleted', clipTitle: found.clip.title });
+    // Your own clip goes to your Recently deleted; an admin deleting someone else's removes it for
+    // good (moderation the uploader can't undo) and tells them.
+    if (found.clip.userId === req.user!.id) {
+      await trashClip(app, found.clip);
+      return reply.code(204).send();
     }
+    await removeClip(app, found.clip);
+    await addNotice(db, { userId: found.clip.userId, kind: 'clip_deleted', clipTitle: found.clip.title });
     return reply.code(204).send();
   });
 

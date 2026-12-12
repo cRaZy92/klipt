@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/client.js';
 import { clips } from '../db/schema.js';
@@ -164,14 +164,15 @@ export class Transcoder {
       const [next] = await db
         .select({ id: clips.id })
         .from(clips)
-        .where(eq(clips.transcodeState, 'queued'))
+        // A clip in the trash waits: restoring it puts it back in line.
+        .where(and(eq(clips.transcodeState, 'queued'), isNull(clips.deletedAt)))
         .orderBy(desc(clips.createdAt), desc(clips.id))
         .limit(1);
       if (!next) return null;
       const [claimed] = await db
         .update(clips)
         .set({ transcodeState: 'running', transcodeStartedAt: new Date(), transcodeFinishedAt: null, transcodeError: null })
-        .where(and(eq(clips.id, next.id), eq(clips.transcodeState, 'queued')))
+        .where(and(eq(clips.id, next.id), eq(clips.transcodeState, 'queued'), isNull(clips.deletedAt)))
         .returning();
       if (claimed) return claimed;
     }

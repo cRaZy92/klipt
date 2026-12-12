@@ -216,6 +216,7 @@ describe('compression queue', () => {
     await t.app.transcoder.idle();
     const del = await t.app.inject({ method: 'DELETE', url: `/api/clips/${created.id}`, headers: aliceWeb });
     expect(del.statusCode).toBe(204);
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${created.id}?forever=1`, headers: aliceWeb });
     for (const f of [`${created.id}.mp4`, `${created.id}.v1.mp4`, `${created.id}.jpg`]) {
       expect(existsSync(join(t.dataDir, 'clips', f))).toBe(false);
     }

@@ -12,6 +12,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+## 1.15.1 — 2026-12-12
+
+### Fixed
+
 - Tagging people who aren't on Klipt now works when uploading too: "Who's in it" in the upload
   dialog offers the names you've tagged before, and you can type a new one.
 

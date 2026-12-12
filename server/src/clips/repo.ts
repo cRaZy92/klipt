@@ -314,7 +314,8 @@ export async function listGames(
 export async function getUserStorage(db: Db, userId: string): Promise<MyStorage> {
   const sizes = (table: typeof clips | typeof gifs, extra?: SQL) =>
     db
-      .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${table.sizeBytes}), 0)::float8` })
+      // Clips in the trash still take space until they're removed for good, but aren't counted.
+      .select({ n: table === clips ? sql<number>`(count(*) filter (where ${clips.deletedAt} is null))::int` : sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${table.sizeBytes}), 0)::float8` })
       .from(table)
       .where(and(eq(table.userId, userId), extra));
   const [[c], [v], [g]] = await Promise.all([sizes(clips, eq(clips.visitor, false)), sizes(clips, eq(clips.visitor, true)), sizes(gifs)]);
@@ -332,7 +333,7 @@ export async function getUserStorage(db: Db, userId: string): Promise<MyStorage>
  * time. Returns the clip's owner; null when the clip doesn't exist.
  */
 export async function recordView(db: Db, clipId: string, viewerId: string | null): Promise<string | null> {
-  const [clip] = await db.select({ userId: clips.userId }).from(clips).where(eq(clips.id, clipId));
+  const [clip] = await db.select({ userId: clips.userId }).from(clips).where(and(eq(clips.id, clipId), isNull(clips.deletedAt)));
   if (!clip) return null;
   if (viewerId === null) {
     await db.update(clips).set({ anonViews: sql`${clips.anonViews} + 1` }).where(eq(clips.id, clipId));
@@ -428,6 +429,7 @@ export async function listUpNext(db: Db, current: Pick<ClipRow, 'id' | 'userId' 
         eq(clips.visibility, 'public'),
         eq(clips.kind, 'clip'),
         isNull(clips.hiddenAt),
+        isNull(clips.deletedAt),
       ),
     )
     .orderBy(sql`(${clips.gameName} is not distinct from ${current.gameName}) desc`, sql`random()`)
@@ -488,7 +490,7 @@ export async function favoritesSummaryOf(
 
 /** Stars or unstars `clipId` for `userId`. False when the clip doesn't exist. */
 export async function setFavorite(db: Db, clipId: string, userId: string, favorite: boolean): Promise<boolean> {
-  const [clip] = await db.select({ id: clips.id }).from(clips).where(eq(clips.id, clipId));
+  const [clip] = await db.select({ id: clips.id }).from(clips).where(and(eq(clips.id, clipId), isNull(clips.deletedAt)));
   if (!clip) return false;
   if (favorite) await db.insert(clipFavorites).values({ clipId, userId }).onConflictDoNothing();
   else await db.delete(clipFavorites).where(and(eq(clipFavorites.clipId, clipId), eq(clipFavorites.userId, userId)));

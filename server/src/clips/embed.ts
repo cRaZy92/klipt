@@ -1,6 +1,6 @@
 import { rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/client.js';
 import type { DiskGuard } from '../disk.js';
@@ -205,7 +205,7 @@ export class EmbedBackfill {
         durationMs: clips.durationMs,
       })
       .from(clips)
-      .where(eq(clips.kind, 'clip'))
+      .where(and(eq(clips.kind, 'clip'), isNull(clips.deletedAt)))
       .orderBy(desc(clips.embedPending), desc(clips.createdAt), desc(clips.id));
     let made = 0;
     for (const row of rows) {

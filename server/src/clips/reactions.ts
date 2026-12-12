@@ -3,7 +3,7 @@
  * logged-out visitors too (keyed by the `klipt_rx` cookie); only the clip's owner sees who did.
  */
 import { randomBytes } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { REACTION_EMOJIS, type ClipReactor, type ReactionEmoji } from '@klipt/shared';
@@ -97,7 +97,7 @@ export async function reactionRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/clips/:id/reactors', { preHandler: requireUser }, async (req, reply) => {
     const p = idParam.safeParse(req.params);
-    const [clip] = p.success ? await db.select({ id: clips.id, userId: clips.userId }).from(clips).where(eq(clips.id, p.data.id)) : [];
+    const [clip] = p.success ? await db.select({ id: clips.id, userId: clips.userId }).from(clips).where(and(eq(clips.id, p.data.id), isNull(clips.deletedAt))) : [];
     if (!clip) return reply.code(404).send({ error: 'not_found' });
     if (clip.userId !== req.user!.id) return reply.code(403).send({ error: 'forbidden' });
     return listReactors(db, clip.id, clip.userId, config.baseUrl);

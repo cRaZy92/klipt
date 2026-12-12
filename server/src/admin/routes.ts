@@ -126,7 +126,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       await resolveForUser(db, item.subjectId, 'disabled');
       return reply.code(204).send();
     }
-    const found = item.clipId ? await getClip(db, item.clipId) : null;
+    // A reported clip its owner put in the trash can still be hidden or deleted for good.
+    const found = item.clipId ? await getClip(db, item.clipId, null, null, { includeDeleted: true }) : null;
     if (!found) return reply.code(404).send({ error: 'not_found', message: 'That clip is gone already.' });
     const notice = { userId: found.clip.userId, clipId: found.clip.id, clipTitle: found.clip.title, reason: item.reason };
     if (action === 'hide') {

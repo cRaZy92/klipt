@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { MAX_ALBUM_CLIPS, type AlbumSummary } from '@klipt/shared';
 import type { Db } from '../db/client.js';
 import { albumClips, albums, clips, users } from '../db/schema.js';
@@ -24,9 +24,10 @@ export class AlbumFullError extends Error {}
 /** A clip id that doesn't exist. */
 export class UnknownClipError extends Error {}
 
-const clipCountExpr = sql<number>`(select count(*) from ${albumClips} ac where ac.album_id = ${albums.id})::int`;
+// Clips in their owner's trash stay in the album (Restore brings them back there) but don't count.
+const clipCountExpr = sql<number>`(select count(*) from ${albumClips} ac join ${clips} c on c.id = ac.clip_id where ac.album_id = ${albums.id} and c.deleted_at is null)::int`;
 /** The first clip, as `id|mediaVersion|thumbVersion`. */
-const coverExpr = sql<string | null>`(select c.id || '|' || c.media_version || '|' || c.thumb_version from ${albumClips} ac join ${clips} c on c.id = ac.clip_id where ac.album_id = ${albums.id} order by ac.position, ac.added_at limit 1)`;
+const coverExpr = sql<string | null>`(select c.id || '|' || c.media_version || '|' || c.thumb_version from ${albumClips} ac join ${clips} c on c.id = ac.clip_id where ac.album_id = ${albums.id} and c.deleted_at is null order by ac.position, ac.added_at limit 1)`;
 
 function parseCover(raw: string | null): AlbumWithOwner['cover'] {
   if (!raw) return null;
@@ -96,7 +97,7 @@ export async function albumClipList(db: Db, id: string, viewerId?: string | null
 /** Throws UnknownClipError unless every id in `clipIds` is a clip. */
 async function assertClips(db: Pick<Db, 'select'>, clipIds: string[]): Promise<void> {
   if (clipIds.length === 0) return;
-  const rows = await db.select({ id: clips.id }).from(clips).where(inArray(clips.id, clipIds));
+  const rows = await db.select({ id: clips.id }).from(clips).where(and(inArray(clips.id, clipIds), isNull(clips.deletedAt)));
   if (rows.length !== new Set(clipIds).size) throw new UnknownClipError('unknown clip');
 }
 

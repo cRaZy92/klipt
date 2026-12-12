@@ -174,7 +174,7 @@ export async function listDropLinks(db: Db, userId: string, baseUrl: string, now
   const rows = await db
     .select({ id: clips.id, title: clips.title, sizeBytes: clips.sizeBytes, createdAt: clips.createdAt, dropLinkId: clips.dropLinkId, mediaVersion: clips.mediaVersion, thumbVersion: clips.thumbVersion })
     .from(clips)
-    .where(and(eq(clips.visitor, true), eq(clips.userId, userId), inArray(clips.dropLinkId, links.map((l) => l.id))))
+    .where(and(eq(clips.visitor, true), eq(clips.userId, userId), isNull(clips.deletedAt), inArray(clips.dropLinkId, links.map((l) => l.id))))
     .orderBy(desc(clips.createdAt));
   const byLink = new Map<string, DropLinkClip[]>();
   for (const r of rows) {

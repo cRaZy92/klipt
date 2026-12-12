@@ -28,7 +28,8 @@ export async function listAdminUsers(db: Db, baseUrl: string): Promise<AdminUser
         from ${sessions} s where s.user_id = ${users.id} and s.kind = 'desktop'
         order by (s.app_version is not null) desc, s.last_used_at desc limit 1)`,
       createdAt: users.createdAt,
-      clipCount: sql<number>`count(${clips.id})::int`,
+      // Clips in the trash take space but aren't counted.
+      clipCount: sql<number>`(count(${clips.id}) filter (where ${clips.deletedAt} is null))::int`,
       clipBytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8`,
       // Subqueries: joining GIFs too would count each clip once per GIF.
       gifCount: sql<number>`(select count(*) from ${gifs} g where g.user_id = ${users.id})::int`,
@@ -57,7 +58,7 @@ export async function listAdminUsers(db: Db, baseUrl: string): Promise<AdminUser
 export async function getAdminStats(db: Db, disk: DiskGuard): Promise<AdminStats> {
   const [u] = await db.select({ n: sql<number>`count(*)::int` }).from(users);
   const [c] = await db
-    .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8` })
+    .select({ n: sql<number>`(count(*) filter (where ${clips.deletedAt} is null))::int`, bytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8` })
     .from(clips);
   const [g] = await db
     .select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${gifs.sizeBytes}), 0)::float8` })
@@ -105,7 +106,7 @@ export async function getTranscodes(db: Db, transcoder: Transcoder): Promise<Adm
       .select(job)
       .from(clips)
       .innerJoin(users, eq(users.id, clips.userId))
-      .where(inArray(clips.transcodeState, ['running', 'queued']))
+      .where(and(inArray(clips.transcodeState, ['running', 'queued']), isNull(clips.deletedAt)))
       // The running one first, then the order the worker takes them (newest first).
       .orderBy(sql`${clips.transcodeState} = 'running' desc`, desc(clips.createdAt), desc(clips.id))
       .limit(ACTIVE_LIMIT),
@@ -154,7 +155,7 @@ export async function getActivity(db: Db, now = new Date()): Promise<WeekActivit
     .select({ week: WEEK_EXPR, clips: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${clips.sizeBytes}), 0)::float8` })
     .from(clips)
     // A day of slack on the cutoff; weeks outside the list are dropped below.
-    .where(gt(clips.createdAt, new Date(Date.parse(`${weeks[0]}T00:00:00Z`) - 86400000)))
+    .where(and(gt(clips.createdAt, new Date(Date.parse(`${weeks[0]}T00:00:00Z`) - 86400000)), isNull(clips.deletedAt)))
     .groupBy(WEEK_EXPR);
   const byWeek = new Map(rows.map((r) => [r.week, r]));
   return weeks.map((week) => ({ week, clips: Number(byWeek.get(week)?.clips ?? 0), bytes: Number(byWeek.get(week)?.bytes ?? 0) }));
@@ -173,7 +174,7 @@ export async function getGameShares(db: Db): Promise<GameShare[]> {
   const rows = await db
     .select({ gameName: clips.gameName, clips: sql<number>`count(*)::int` })
     .from(clips)
-    .where(sql`${clips.gameName} is not null`)
+    .where(and(sql`${clips.gameName} is not null`, isNull(clips.deletedAt)))
     .groupBy(clips.gameName)
     .orderBy(sql`count(*) desc`, clips.gameName);
   const top: GameShare[] = rows.slice(0, TOP_GAMES).map((r) => ({ gameName: r.gameName, clips: Number(r.clips) }));
@@ -225,7 +226,7 @@ export async function listVisitorClips(db: Db, baseUrl: string): Promise<AdminVi
       makerName: sql<string | null>`(select coalesce(nullif(u.display_name, ''), u.username) from ${users} u join drop_links d on d.user_id = u.id where d.id = ${clips.dropLinkId})`,
     })
     .from(clips)
-    .where(eq(clips.visitor, true))
+    .where(and(eq(clips.visitor, true), isNull(clips.deletedAt)))
     .orderBy(desc(clips.createdAt), desc(clips.id))
     .limit(VISITOR_LIMIT);
   return rows.map(({ clip, views, makerUsername, makerName }) => ({

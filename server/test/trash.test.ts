@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { restoreClip, trashClip } from '../src/clips/trash.js';
-import { clips, userNotices } from '../src/db/schema.js';
+import { clipFavorites, clipReactions, clips, clipTags, userNotices } from '../src/db/schema.js';
+import { createAlbum } from '../src/albums/repo.js';
+import { serverStats } from '../src/achievements/stats.js';
+import { getActivity, getGameShares } from '../src/admin/queries.js';
 import { HiddenClips } from '../src/safety/hidden.js';
 import { befriendAll, createUser, makeTestApp, sessionFor, type TestApp } from './helpers.js';
 
@@ -153,5 +156,87 @@ describe('delete forever', () => {
     await del(id, a.h);
     expect((await forever(id, b.h)).statusCode).toBe(404);
     expect(await row(id)).toBeDefined();
+  });
+});
+
+describe('deleted clips are gone', () => {
+  beforeEach(() => setup());
+  afterEach(() => t.close());
+
+  it('from every list, page and count, but storage still counts them', async () => {
+    const x = await addClip(a.id, { gameName: 'CS2', sizeBytes: 100, title: 'Gone clip' });
+    const y = await addClip(a.id, { gameName: 'CS2', sizeBytes: 10, title: 'Kept clip' });
+    const albumId = await createAlbum(t.db, a.id, 'Best', [x, y]);
+    await t.db.insert(clipTags).values({ clipId: x, userId: b.id });
+    await t.db.insert(clipFavorites).values({ clipId: x, userId: b.id });
+    await t.db.insert(clipReactions).values({ clipId: x, userId: b.id, emoji: '💀' });
+    await trashClip(t.app, (await row(x))!);
+
+    const ids = async (url: string, h: Record<string, string>) =>
+      ((await get(url, h)).json() as { items: { id: string }[] }).items.map((c) => c.id);
+    expect(await ids('/api/clips?scope=feed', b.h)).toEqual([y]);
+    expect(await ids('/api/clips?scope=user&username=alice', b.h)).toEqual([y]);
+    expect(await ids('/api/clips?scope=feed&with=me', b.h)).toEqual([]);
+    expect(await ids('/api/clips?scope=feed&favorites=1', b.h)).toEqual([]);
+
+    const games = (await get('/api/games?scope=feed', b.h)).json() as { gameName: string; count: number }[];
+    expect(games.find((g) => g.gameName === 'CS2')?.count).toBe(1);
+
+    const album = (await get(`/api/albums/${albumId}`, b.h)).json() as { clips: { id: string }[]; clipCount: number };
+    expect(album.clips.map((c) => c.id)).toEqual([y]);
+    expect(album.clipCount).toBe(1);
+
+    const favs = (await get('/api/users/bob/favorites', b.h)).json() as { clips: { id: string }[]; clipCount: number };
+    expect(favs.clips).toEqual([]);
+    expect(favs.clipCount).toBe(0);
+
+    const profile = (await get('/api/users/alice/profile', b.h)).json() as { stats: { clips: number } };
+    expect(profile.stats.clips).toBe(1);
+
+    const share = await get(`/c/${y}`, b.h);
+    expect(share.body).not.toContain(x);
+
+    expect((await get(`/api/clips/${x}/reactors`, a.h)).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'PUT', url: `/api/clips/${x}/reaction`, headers: b.h, payload: { emoji: '😂' } })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'POST', url: `/api/clips/${x}/view`, headers: b.h })).statusCode).toBe(404);
+    expect((await get(`/c/${x}`, b.h)).statusCode).toBe(404);
+
+    const zip = await get('/api/me/clips.zip', a.h);
+    expect(zip.rawPayload.toString('latin1')).not.toContain('Gone clip');
+    expect(zip.rawPayload.toString('latin1')).toContain('Kept clip');
+    // The data export lists everything still held, the trash included.
+    expect(JSON.stringify((await get('/api/me/export', a.h)).json())).toContain('Gone clip');
+
+    const storage = (await get('/api/me/storage', a.h)).json() as { clips: number; bytes: number };
+    expect(storage.clips).toBe(1);
+    expect(storage.bytes).toBe(110);
+
+    const stats = (await get('/api/admin/stats', admin.h)).json() as { clips: number; storageBytes: number };
+    expect(stats.clips).toBe(1);
+    expect(stats.storageBytes).toBe(110);
+    const users = (await get('/api/admin/users', admin.h)).json() as { username: string; clipCount: number; storageBytes: number }[];
+    const alice = users.find((u) => u.username === 'alice')!;
+    expect(alice.clipCount).toBe(1);
+    expect(alice.storageBytes).toBe(110);
+
+    expect((await serverStats(t.db, a.id)).uploads).toBe(1);
+    expect((await serverStats(t.db, b.id)).taggedIn).toBe(0);
+    expect(await getGameShares(t.db)).toEqual([{ gameName: 'CS2', clips: 1 }]);
+    expect((await getActivity(t.db, new Date(Date.UTC(2026, 0, 5)))).reduce((n, w) => n + w.clips, 0)).toBe(1);
+  });
+});
+
+describe('reports about a clip in the trash', () => {
+  beforeEach(() => setup());
+  afterEach(() => t.close());
+
+  it('the admin can still delete it for good', async () => {
+    const id = await addClip(a.id);
+    await t.app.inject({ method: 'POST', url: '/api/reports', headers: b.h, payload: { clipId: id, reason: 'spam' } });
+    await del(id, a.h);
+    const items = (await get('/api/admin/queue', admin.h)).json() as { id: string }[];
+    const res = await t.app.inject({ method: 'POST', url: `/api/admin/queue/${items[0]!.id}`, headers: admin.h, payload: { action: 'delete' } });
+    expect(res.statusCode).toBe(204);
+    expect(await row(id)).toBeUndefined();
   });
 });

@@ -1,3 +1,4 @@
+import { trashRoutes } from './clips/trash.js';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { HealthResponse } from '@klipt/shared';
 import type { Config } from './config.js';
@@ -133,6 +134,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await safetyRoutes(app);
   await mountTus(app, { db: deps.db, config: deps.config, disk });
   await clipRoutes(app);
+  await trashRoutes(app);
   await gifRoutes(app);
   await labelRoutes(app);
   await reactionRoutes(app);

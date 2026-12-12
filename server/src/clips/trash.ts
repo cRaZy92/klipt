@@ -1,7 +1,11 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { Clip } from '@klipt/shared';
+import { requireUser } from '../auth/plugin.js';
 import { clips } from '../db/schema.js';
-import type { ClipRow } from './repo.js';
+import { getClip, type ClipRow } from './repo.js';
+import { removeClip, toClip } from './routes.js';
 
 /** How long a deleted clip stays in its owner's Recently deleted before it's removed for good. */
 export const TRASH_DAYS = 30;
@@ -29,4 +33,48 @@ export async function restoreClip(app: FastifyInstance, clip: ClipRow): Promise<
   await app.db.update(clips).set({ deletedAt: null }).where(eq(clips.id, clip.id));
   app.hiddenClips.setTrashed(clip.id, false);
   app.transcoder.kick();
+}
+
+/** A clip in Recently deleted, as `GET /api/me/trash` lists it. */
+export type TrashedClip = Clip & { deletedAt: string; purgeAt: string };
+
+/** Removes every clip deleted more than TRASH_DAYS before `now`, files included. Returns how many. */
+export async function purgeTrash(app: FastifyInstance, now: Date): Promise<number> {
+  const due = await app.db
+    .select()
+    .from(clips)
+    .where(and(isNotNull(clips.deletedAt), lt(clips.deletedAt, new Date(now.getTime() - TRASH_DAYS * DAY_MS))));
+  // One at a time: each removes its files.
+  for (const clip of due) await removeClip(app, clip);
+  return due.length;
+}
+
+/** Your Recently deleted: restore one, list them, empty it (deleting one forever is `DELETE /api/clips/:id?forever=1`). */
+export async function trashRoutes(app: FastifyInstance): Promise<void> {
+  const { db, config } = app;
+  const idParam = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{12}$/) });
+  const ownTrash = (userId: string) => and(eq(clips.userId, userId), isNotNull(clips.deletedAt));
+
+  app.get('/api/me/trash', { preHandler: requireUser }, async (req) => {
+    const ids = await db.select({ id: clips.id }).from(clips).where(ownTrash(req.user!.id)).orderBy(desc(clips.deletedAt), desc(clips.id));
+    const found = await Promise.all(ids.map((r) => getClip(db, r.id, req.user!.id, null, { includeDeleted: true })));
+    const items: TrashedClip[] = found
+      .filter((f) => f?.clip.deletedAt)
+      .map((f) => ({ ...toClip(f!, config.baseUrl), deletedAt: f!.clip.deletedAt!.toISOString(), purgeAt: purgeAt(f!.clip.deletedAt!).toISOString() }));
+    return { items };
+  });
+
+  app.post('/api/clips/:id/restore', { preHandler: requireUser }, async (req, reply) => {
+    const p = idParam.safeParse(req.params);
+    const found = p.success ? await getClip(db, p.data.id, req.user!.id, null, { includeDeleted: true }) : null;
+    if (!found || found.clip.userId !== req.user!.id || !found.clip.deletedAt) return reply.code(404).send({ error: 'not_found' });
+    await restoreClip(app, found.clip);
+    return toClip((await getClip(db, found.clip.id, req.user!.id))!, config.baseUrl);
+  });
+
+  app.delete('/api/me/trash', { preHandler: requireUser }, async (req) => {
+    const rows = await db.select().from(clips).where(ownTrash(req.user!.id));
+    for (const clip of rows) await removeClip(app, clip);
+    return { removed: rows.length };
+  });
 }

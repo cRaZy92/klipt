@@ -456,8 +456,11 @@ describe('replacing a clip with a new upload', () => {
     const bob = await createUser(t.db, { username: 'bob' });
     const b = await sessionFor(t.db, bob.id, 'desktop');
     const bobs = (await finalize((await tusUpload(t.app, b.token, fixture)).uploadId, {}, b.headers)).json();
+    // One of your own clips that's in your trash counts as gone too.
+    const mine = (await finalize((await tusUpload(t.app, token, fixture)).uploadId)).json();
+    await t.app.inject({ method: 'DELETE', url: `/api/clips/${mine.id}`, headers });
     const { uploadId } = await tusUpload(t.app, token, fixture);
-    for (const replaces of [bobs.id, 'AAAAAAAAAAAA']) {
+    for (const replaces of [bobs.id, 'AAAAAAAAAAAA', mine.id]) {
       const res = await finalize(uploadId, { replaces });
       expect(res.statusCode).toBe(404);
       expect(res.json()).toMatchObject({ error: 'replace_missing' });

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { restoreClip, trashClip } from '../src/clips/trash.js';
+import { purgeTrash, restoreClip, trashClip } from '../src/clips/trash.js';
 import { clipFavorites, clipReactions, clips, clipTags, userNotices } from '../src/db/schema.js';
 import { createAlbum } from '../src/albums/repo.js';
 import { serverStats } from '../src/achievements/stats.js';
@@ -238,5 +238,74 @@ describe('reports about a clip in the trash', () => {
     const res = await t.app.inject({ method: 'POST', url: `/api/admin/queue/${items[0]!.id}`, headers: admin.h, payload: { action: 'delete' } });
     expect(res.statusCode).toBe(204);
     expect(await row(id)).toBeUndefined();
+  });
+});
+
+describe('Recently deleted API', () => {
+  beforeEach(() => setup());
+  afterEach(() => t.close());
+
+  type TrashItem = { id: string; title: string; deletedAt: string; purgeAt: string; shareUrl: string };
+  const trash = async (h: Record<string, string>) => ((await get('/api/me/trash', h)).json() as { items: TrashItem[] }).items;
+  const restore = (id: string, h: Record<string, string>) => t.app.inject({ method: 'POST', url: `/api/clips/${id}/restore`, headers: h });
+
+  it('lists only your trash, newest first, with purgeAt 30 days after deletedAt', async () => {
+    const x = await addClip(a.id);
+    const y = await addClip(a.id);
+    const z = await addClip(b.id);
+    await del(x, a.h);
+    await new Promise((r) => setTimeout(r, 5));
+    await del(y, a.h);
+    await del(z, b.h);
+    const items = await trash(a.h);
+    expect(items.map((i) => i.id)).toEqual([y, x]);
+    expect(Date.parse(items[0]!.purgeAt) - Date.parse(items[0]!.deletedAt)).toBe(30 * 24 * 60 * 60 * 1000);
+    expect((await get('/api/me/trash')).statusCode).toBe(401);
+  });
+
+  it('restore brings back the same link; nobody else can restore it', async () => {
+    const x = await addClip(a.id);
+    await del(x, a.h);
+    expect((await restore(x, b.h)).statusCode).toBe(404);
+    const res = await restore(x, a.h);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: x, shareUrl: `http://localhost/c/${x}` });
+    expect(await trash(a.h)).toEqual([]);
+    expect((await get(`/c/${x}`, b.h)).statusCode).toBe(200);
+    expect((await restore(x, a.h)).statusCode).toBe(404); // not in the trash any more
+  });
+
+  it('empty trash removes all of your trashed clips', async () => {
+    const x = await addClip(a.id);
+    const y = await addClip(a.id);
+    const keep = await addClip(a.id);
+    const other = await addClip(b.id);
+    for (const id of [x, y]) await del(id, a.h);
+    await del(other, b.h);
+    const res = await t.app.inject({ method: 'DELETE', url: '/api/me/trash', headers: a.h });
+    expect(res.json()).toEqual({ removed: 2 });
+    expect(await row(x)).toBeUndefined();
+    expect(existsSync(join(t.dataDir, 'clips', `${y}.mp4`))).toBe(false);
+    expect(await row(keep)).toBeDefined();
+    expect(await row(other)).toBeDefined();
+  });
+
+  it('purgeTrash removes clips deleted over 30 days ago and keeps newer ones', async () => {
+    const now = new Date('2026-12-13T12:00:00Z');
+    const old = await addClip(a.id, { deletedAt: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000) });
+    const recent = await addClip(a.id, { deletedAt: new Date(now.getTime() - 29 * 24 * 60 * 60 * 1000) });
+    const live = await addClip(a.id);
+    expect(await purgeTrash(t.app, now)).toBe(1);
+    expect(await row(old)).toBeUndefined();
+    expect(existsSync(join(t.dataDir, 'clips', `${old}.mp4`))).toBe(false);
+    expect(await row(recent)).toBeDefined();
+    expect(await row(live)).toBeDefined();
+  });
+
+  it('an older app (no x-klipt-api) deleting gets 204 and the clip lands in the trash', async () => {
+    const x = await addClip(a.id);
+    const desk = await sessionFor(t.db, a.id, 'desktop');
+    expect((await del(x, desk.headers)).statusCode).toBe(204);
+    expect((await trash(a.h)).map((i) => i.id)).toEqual([x]);
   });
 });

@@ -100,6 +100,9 @@ pub struct FinalizeRequest {
     /// Friends in the clip, by username.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tagged: Vec<String>,
+    /// People in the clip who aren't on Klipt, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guests: Vec<String>,
     /// The server clip whose video this upload replaces (same link); `None` makes a new clip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaces: Option<String>,

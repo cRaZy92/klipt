@@ -157,6 +157,7 @@ pub async fn resume_all(app: AppHandle) {
                     row.visibility,
                     commands::UploadOptions {
                         tagged: Some(row.tagged.clone()),
+                        guests: Some(row.guests.clone()),
                         replace: Some(row.replace),
                         high_quality: row.high_quality,
                         albums: Some(row.albums.clone()),

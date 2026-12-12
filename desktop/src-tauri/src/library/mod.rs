@@ -322,4 +322,6 @@ pub struct PendingUpload {
     pub high_quality: bool,
     /// Server albums to put the clip in, by id.
     pub albums: Vec<String>,
+    /// People in the clip who aren't on Klipt, by name.
+    pub guests: Vec<String>,
 }

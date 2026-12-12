@@ -8,6 +8,7 @@ const row = (clipId: string, status: string) => ({
   replace: false,
   queuedAtMs: 1,
   albums: clipId === "w" ? ["album0000001"] : [],
+  guests: clipId === "w" ? ["Erik"] : [],
   status,
 });
 
@@ -39,10 +40,10 @@ describe("loadPendingUploads", () => {
 });
 
 describe("retryUpload", () => {
-  it("keeps the albums a saved upload was going into", async () => {
+  it("keeps the albums and people a saved upload was going with", async () => {
     await loadPendingUploads();
     retryUpload("w");
     await vi.waitFor(() => expect(uploadClip).toHaveBeenCalled());
-    expect(uploadClip.mock.calls[0]).toEqual(["w", "T w", "link", [], false, false, false, ["album0000001"]]);
+    expect(uploadClip.mock.calls[0]).toEqual(["w", "T w", "link", [], false, false, false, ["album0000001"], ["Erik"]]);
   });
 });

@@ -12,6 +12,9 @@
 
   let { clip, onclose }: { clip: ClipView; onclose: () => void } = $props();
 
+  /** The longest name of someone not on Klipt (the server's limit). */
+  const GUEST_MAX = 40;
+
   // svelte-ignore state_referenced_locally
   let title = $state(uploadTitle(clip));
   // svelte-ignore state_referenced_locally
@@ -29,6 +32,13 @@
   /** Pictures by username (null: the initial). */
   let pictures = $state<Record<string, string | null>>({});
   let tagged = $state<string[]>([]);
+  /** People you tagged by name in other clips, who aren't on Klipt; empty on an older server. */
+  let knownGuests = $state<string[]>([]);
+  /** The server can tag people who aren't on Klipt (older ones can't). */
+  let guestsOk = $state(false);
+  /** Who's in it by name, not on Klipt. */
+  let guests = $state<string[]>([]);
+  let newGuest = $state("");
   /** Admins may keep a video as it is (no server compression): for edits and compilations. */
   let isAdmin = $state(false);
   let quality = $state<"standard" | "high">("standard");
@@ -46,10 +56,45 @@
         friends = users.map((u) => u.username).filter((name) => name.toLowerCase() !== me);
       })
       .catch(() => (friends = null));
+    api
+      .listGuests()
+      .then((list) => {
+        knownGuests = list.map((g) => g.name);
+        guestsOk = true;
+      })
+      // An older server: friends only.
+      .catch(() => (guestsOk = false));
   });
 
   function toggleTag(name: string) {
     tagged = tagged.includes(name) ? tagged.filter((n) => n !== name) : [...tagged, name];
+  }
+
+  const key = (name: string) => name.toLocaleLowerCase();
+  const clean = (name: string) => name.split(/\s+/).filter(Boolean).join(" ");
+  const hasGuest = (name: string) => guests.some((g) => key(g) === key(name));
+  /** Names to offer: the ones added here and from your other clips, once each. */
+  const guestChoices = $derived.by(() => {
+    const out: string[] = [];
+    for (const n of [...knownGuests, ...guests]) if (!out.some((o) => key(o) === key(n))) out.push(n);
+    return out.sort((a, b) => a.localeCompare(b));
+  });
+
+  function toggleGuest(name: string) {
+    guests = hasGuest(name) ? guests.filter((g) => key(g) !== key(name)) : [...guests, name];
+  }
+
+  function addGuest() {
+    const name = clean(newGuest);
+    if (!name) return;
+    // A friend's username or name: tag their account instead.
+    const friend = friends?.find((f) => key(f) === key(name) || key(names[f] ?? "") === key(name));
+    if (friend) {
+      if (!tagged.includes(friend)) tagged = [...tagged, friend];
+    } else if (!hasGuest(name)) {
+      guests = [...guests, name];
+    }
+    newGuest = "";
   }
   // svelte-ignore state_referenced_locally
   let started = $state(isBusy(uploads[clip.id]));
@@ -76,9 +121,11 @@
   function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!trimmedTitle) return;
+    // A name typed but not added yet counts too.
+    if (clean(newGuest)) addGuest();
     started = true;
     const high = isAdmin && clip.kind === "clip" && quality === "high";
-    void startUpload(clip.id, trimmedTitle, visibility, tagged, replaceable && replace, false, high, albums);
+    void startUpload(clip.id, trimmedTitle, visibility, tagged, replaceable && replace, false, high, albums, guestsOk ? guests : []);
   }
 
   async function copyAgain() {
@@ -159,14 +206,14 @@
           </label>
         </fieldset>
       {/if}
-      {#if friends && friends.length > 0}
+      {#if (friends && friends.length > 0) || guestsOk}
         <fieldset>
           <legend>
             {t("uploadDialog.whoIsIn")}
             <span class="optional">{replaceable && replace ? t("uploadDialog.keepTagged") : t("login.optional")}</span>
           </legend>
           <div class="friends">
-            {#each friends as name (name)}
+            {#each friends ?? [] as name (name)}
               <button
                 type="button"
                 class="friend"
@@ -178,7 +225,34 @@
                 {names[name] ?? name}
               </button>
             {/each}
+            {#if guestsOk}
+              {#each guestChoices as g (key(g))}
+                <button type="button" class="friend guest" class:on={hasGuest(g)} aria-pressed={hasGuest(g)} onclick={() => toggleGuest(g)}>
+                  {#if hasGuest(g)}<Icon name="check" size={13} />{:else}<Avatar name={g} url={null} size={18} />{/if}
+                  {g}
+                </button>
+              {/each}
+            {/if}
           </div>
+          {#if guestsOk}
+            <div class="add-guest">
+              <input
+                class="input"
+                bind:value={newGuest}
+                maxlength={GUEST_MAX}
+                placeholder={t("tag.guestPlaceholder")}
+                aria-label={t("tag.guestPlaceholder")}
+                onkeydown={(e) => {
+                  // Enter adds the name instead of starting the upload.
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addGuest();
+                  }
+                }}
+              />
+              <button class="btn" type="button" disabled={!clean(newGuest)} onclick={addGuest}>{t("tag.guestAdd")}</button>
+            </div>
+          {/if}
         </fieldset>
       {/if}
       <AlbumPicker bind:selected={albums} />
@@ -297,10 +371,24 @@
     color: var(--text);
   }
 
+  .friend.guest {
+    border-style: dashed;
+  }
+
   .friend.on {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--text);
+  }
+
+  .add-guest {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .add-guest .input {
+    flex: 1;
+    min-width: 0;
   }
 
   .option {

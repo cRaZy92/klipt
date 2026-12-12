@@ -843,6 +843,8 @@ pub(crate) struct Job {
     visibility: Visibility,
     /// Friends in the clip, by username.
     tagged: Vec<String>,
+    /// People in the clip who aren't on Klipt, by name.
+    guests: Vec<String>,
     /// The server clip whose video this upload replaces, keeping its link.
     replaces: Option<String>,
     auth: Auth,
@@ -870,9 +872,10 @@ pub async fn upload_clip(
     more: Option<bool>,
     high_quality: Option<bool>,
     albums: Option<Vec<String>>,
+    guests: Option<Vec<String>>,
 ) -> Result<()> {
     let high_quality = high_quality.unwrap_or(false);
-    let options = UploadOptions { tagged, replace, high_quality, albums };
+    let options = UploadOptions { tagged, guests, replace, high_quality, albums };
     off_main(move || start_upload(app, id, title, visibility, options, more.unwrap_or(false))).await?
 }
 
@@ -880,6 +883,8 @@ pub async fn upload_clip(
 pub(crate) struct UploadOptions {
     /// Friends in the clip, by username.
     pub tagged: Option<Vec<String>>,
+    /// People in the clip who aren't on Klipt, by name.
+    pub guests: Option<Vec<String>>,
     /// Replace the video at the clip's existing link.
     pub replace: Option<bool>,
     pub high_quality: bool,
@@ -916,13 +921,14 @@ pub(crate) fn prepare_upload(
     visibility: Visibility,
     options: UploadOptions,
 ) -> Result<(Job, UploadGuard)> {
-    let UploadOptions { tagged, replace, high_quality, albums } = options;
+    let UploadOptions { tagged, guests, replace, high_quality, albums } = options;
     crate::move_clips::check_not_moving()?;
     let state = app.state::<AppState>();
     let uploads = app.state::<Uploads>();
     let title = clean_title(title)?;
     let tagged: Vec<String> =
         tagged.unwrap_or_default().into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).take(20).collect();
+    let guests = upload_guest_names(guests.unwrap_or_default());
     let mut albums: Vec<String> = albums.unwrap_or_default().into_iter().filter(|a| !a.trim().is_empty()).take(20).collect();
     albums.sort();
     albums.dedup();
@@ -941,6 +947,7 @@ pub(crate) fn prepare_upload(
         title: title.clone(),
         visibility,
         tagged: tagged.clone(),
+        guests: guests.clone(),
         replace: replace.unwrap_or(false),
         queued_at_ms: now_ms(),
         high_quality,
@@ -955,8 +962,26 @@ pub(crate) fn prepare_upload(
     } else {
         None
     };
-    let job = Job { clip, title, visibility, tagged, replaces, auth, tools, data_dir: state.data_dir.clone(), cache_dir, more: false, high_quality, albums };
+    let job = Job { clip, title, visibility, tagged, guests, replaces, auth, tools, data_dir: state.data_dir.clone(), cache_dir, more: false, high_quality, albums };
     Ok((job, guard))
+}
+
+/// Names of people who aren't on Klipt as the server takes them: spaces tidied, blank or too long
+/// ones dropped, each once (case ignored), at most 20.
+fn upload_guest_names(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let len = name.chars().count();
+        if len == 0 || len > crate::site::GUEST_NAME_MAX || out.iter().any(|o| o.to_lowercase() == name.to_lowercase()) {
+            continue;
+        }
+        out.push(name);
+        if out.len() == 20 {
+            break;
+        }
+    }
+    out
 }
 
 fn now_ms() -> i64 {
@@ -1324,6 +1349,7 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
         visibility: job.visibility,
         thumbnail_ms: if screenshot { None } else { upload_thumbnail_ms(clip) },
         tagged: job.tagged.clone(),
+        guests: job.guests.clone(),
         replaces: job.replaces.clone(),
         quality: if job.high_quality { UploadQuality::High } else { UploadQuality::Standard },
         albums: job.albums.clone(),

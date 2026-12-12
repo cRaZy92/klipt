@@ -62,6 +62,7 @@ fn req() -> FinalizeRequest {
         visibility: Visibility::Friends,
         thumbnail_ms: None,
         tagged: Vec::new(),
+        guests: Vec::new(),
         replaces: None,
         quality: UploadQuality::Standard,
         albums: Vec::new(),
@@ -497,6 +498,13 @@ fn finalize_sends_quality_only_when_high() {
     assert!(standard.get("quality").is_none(), "older servers never see it");
     let high = serde_json::to_value(FinalizeRequest { quality: UploadQuality::High, ..req() }).unwrap();
     assert_eq!(high["quality"], "high");
+}
+
+#[test]
+fn finalize_sends_guests_only_when_some_are_tagged() {
+    assert!(serde_json::to_value(req()).unwrap().get("guests").is_none());
+    let tagged = serde_json::to_value(FinalizeRequest { guests: vec!["Erik".into()], ..req() }).unwrap();
+    assert_eq!(tagged["guests"], serde_json::json!(["Erik"]));
 }
 
 #[test]

@@ -138,6 +138,9 @@ const MIGRATIONS: &[&str] = &["
     );
     -- The labels on a clip: JSON list of label ids.
     ALTER TABLE clips ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
+", "
+    -- People in an upload who aren't on Klipt, by name: JSON list.
+    ALTER TABLE pending_uploads ADD COLUMN guests TEXT NOT NULL DEFAULT '[]';
 "];
 
 /// Queries that select more after these read them from index 34 on.
@@ -701,11 +704,11 @@ impl Library {
     pub fn add_pending_upload(&self, p: &PendingUpload) -> Result<()> {
         let visibility = p.visibility.as_str();
         self.conn.execute(
-            "INSERT INTO pending_uploads (clip_id, title, visibility, tagged, replace, queued_at, high_quality, albums)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO pending_uploads (clip_id, title, visibility, tagged, replace, queued_at, high_quality, albums, guests)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(clip_id) DO UPDATE SET title = excluded.title, visibility = excluded.visibility,
                  tagged = excluded.tagged, replace = excluded.replace, high_quality = excluded.high_quality,
-                 albums = excluded.albums",
+                 albums = excluded.albums, guests = excluded.guests",
             params![
                 p.clip_id,
                 p.title,
@@ -714,7 +717,8 @@ impl Library {
                 p.replace,
                 p.queued_at_ms,
                 p.high_quality,
-                serde_json::to_string(&p.albums)?
+                serde_json::to_string(&p.albums)?,
+                serde_json::to_string(&p.guests)?
             ],
         )?;
         Ok(())
@@ -733,22 +737,24 @@ impl Library {
     /// Unfinished uploads, oldest first.
     pub fn pending_uploads(&self) -> Result<Vec<PendingUpload>> {
         let mut stmt = self.conn.prepare(
-            "SELECT clip_id, title, visibility, tagged, replace, queued_at, high_quality, albums FROM pending_uploads
+            "SELECT clip_id, title, visibility, tagged, replace, queued_at, high_quality, albums, guests FROM pending_uploads
              ORDER BY queued_at, clip_id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 (row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?),
                 (row.get::<_, bool>(4)?, row.get::<_, i64>(5)?, row.get::<_, bool>(6)?, row.get::<_, String>(7)?),
+                row.get::<_, String>(8)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let ((clip_id, title, visibility, tagged), (replace, queued_at_ms, high_quality, albums)) = row?;
+            let ((clip_id, title, visibility, tagged), (replace, queued_at_ms, high_quality, albums), guests) = row?;
             let visibility = crate::upload::Visibility::parse(&visibility);
             let tagged = serde_json::from_str(&tagged).unwrap_or_default();
             let albums = serde_json::from_str(&albums).unwrap_or_default();
-            out.push(PendingUpload { clip_id, title, visibility, tagged, replace, queued_at_ms, high_quality, albums });
+            let guests = serde_json::from_str(&guests).unwrap_or_default();
+            out.push(PendingUpload { clip_id, title, visibility, tagged, replace, queued_at_ms, high_quality, albums, guests });
         }
         Ok(out)
     }
@@ -1182,6 +1188,7 @@ mod tests {
             queued_at_ms: at,
             high_quality: true,
             albums: vec!["album0000001".into()],
+            guests: vec!["Erik".into()],
         }
     }
 

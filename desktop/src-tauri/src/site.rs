@@ -287,7 +287,7 @@ pub async fn set_upload_tags(app: AppHandle, id: String, tagged: Vec<String>, gu
 }
 
 /// The longest name of someone not on Klipt (the server's limit).
-const GUEST_NAME_MAX: usize = 40;
+pub(crate) const GUEST_NAME_MAX: usize = 40;
 
 /// Names of people not on Klipt as the server takes them: trimmed, inner spaces collapsed, 1-40 characters.
 fn guest_names(names: &[String]) -> Result<Vec<String>> {

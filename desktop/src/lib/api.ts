@@ -23,6 +23,8 @@ export interface PendingUpload {
   queuedAtMs: number;
   /** Server albums it goes into once it's online, by id. */
   albums: string[];
+  /** People in it who aren't on Klipt, by name (missing from an older core). */
+  guests?: string[];
   /** What the core does with it: running, queued for its resume pass, waiting for a login, or
    * stopped and tried again in a while. */
   status: "running" | "queued" | "needsLogin" | "waiting";
@@ -866,7 +868,8 @@ export const api = {
     more = false,
     highQuality = false,
     albums: string[] = [],
-  ) => invoke<void>("upload_clip", { id, title, visibility, tagged, replace, more, highQuality, albums }),
+    guests: string[] = [],
+  ) => invoke<void>("upload_clip", { id, title, visibility, tagged, replace, more, highQuality, albums, guests }),
   /** The server's users, for tagging friends in a clip. */
   listUsers: () => invoke<Person[]>("list_users"),
   listFriends: () => invoke<FriendList>("list_friends"),

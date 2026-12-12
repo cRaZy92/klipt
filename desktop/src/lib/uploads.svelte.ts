@@ -154,10 +154,12 @@ const replaceFor: Record<string, boolean> = {};
 const highQualityFor: Record<string, boolean> = {};
 /** Server albums each upload goes into, kept for retries. */
 const albumsFor: Record<string, string[]> = {};
+/** People not on Klipt tagged in each upload, kept for retries. */
+const guestsFor: Record<string, string[]> = {};
 
 /**
  * Starts (or retries, resuming where it stopped) an upload. `tagged`, `replace`,
- * `highQuality` and `albums` are kept for retries.
+ * `highQuality`, `albums` and `guests` are kept for retries.
  */
 export async function startUpload(
   id: string,
@@ -168,6 +170,7 @@ export async function startUpload(
   more = false,
   highQuality?: boolean,
   albums?: string[],
+  guests?: string[],
 ) {
   stoppedByLogout.delete(id);
   requested[id] = { title, visibility };
@@ -175,6 +178,7 @@ export async function startUpload(
   if (replace !== undefined) replaceFor[id] = replace;
   if (highQuality !== undefined) highQualityFor[id] = highQuality;
   if (albums) albumsFor[id] = albums;
+  if (guests) guestsFor[id] = guests;
   const previous = uploads[id];
   try {
     await api.uploadClip(
@@ -186,6 +190,7 @@ export async function startUpload(
       more,
       highQualityFor[id] ?? false,
       albumsFor[id] ?? [],
+      guestsFor[id] ?? [],
     );
   } catch (e) {
     // "Already uploading" means the core is still on it: leave what's shown alone; its
@@ -248,6 +253,7 @@ export async function loadPendingUploads() {
     taggedFor[row.clipId] = row.tagged;
     replaceFor[row.clipId] = row.replace;
     albumsFor[row.clipId] = row.albums ?? [];
+    guestsFor[row.clipId] = row.guests ?? [];
     // An event that arrived meanwhile is newer.
     if (!uploads[row.clipId]) {
       const status: UploadStatus =

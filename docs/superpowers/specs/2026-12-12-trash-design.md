@@ -88,7 +88,7 @@ with other clipping apps (2026-12-08) and wants it to cover both places.
 
 ## PC (desktop core)
 
-- `library.db` migration: `clips.deleted_at INTEGER NULL` (ms) and `clips.trash_path TEXT NULL`.
+- `library.db` migration: a twin table `trashed_clips` (every `clips` column + `deleted_at` ms + `trash_path`); a deleted clip's row moves there, so no existing read needs a filter (plan decision, 2026-12-13).
 - **Delete "from this PC"** and **"everywhere"** (local part), and the **automatic cleanup**, move
   the video file to `<clips>/.trash/<id>.<ext>`. The folder is hidden on Windows (attribute) and
   dot-named on Linux. The row stays, with `deleted_at` and the original path. The thumbnail,

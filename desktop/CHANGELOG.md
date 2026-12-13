@@ -23,6 +23,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   instead of staying frozen; if it keeps stopping, Klipt plays it straight from the server.
 - The editor tries once more by itself when its video fails, and "Retry" under the error loads it
   again without closing the clip.
+- Klipt uses far less CPU while a friend with the pulsing avatar frame is on screen (Linux): the
+  frame pulses a few times when it shows up and while you hover it, instead of nonstop.
 - In the editor, a picture that stops while the sound plays on (after you press play, or when the
   clip's data stops coming) gets a nudge, then reloads at the playhead, again if it has to.
 

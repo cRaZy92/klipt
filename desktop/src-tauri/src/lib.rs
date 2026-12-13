@@ -144,6 +144,8 @@ pub fn run() {
             }
             app.manage(hotkey::start_for_app(app.handle(), hotkey::Keys::from_settings(&settings)));
             update::start(app.handle());
+            #[cfg(unix)]
+            quit_on_sigterm(app.handle());
             cleanup::start(app.handle());
             import_date::start_repair(app.handle());
             feed_watch::start(app.handle());
@@ -345,6 +347,25 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// SIGTERM (e.g. from the Linux update script, which restarts Klipt after installing) quits the
+/// way the tray's Quit does, so the exit handler stops the recorder helper and ffmpeg jobs.
+#[cfg(unix)]
+fn quit_on_sigterm(app: &AppHandle) {
+    use tokio::signal::unix::{signal, SignalKind};
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                if term.recv().await.is_some() {
+                    crate::elog!("klipt: SIGTERM, quitting");
+                    app.exit(0);
+                }
+            }
+            Err(e) => crate::elog!("klipt: can't listen for SIGTERM: {e}"),
+        }
+    });
 }
 
 /// Turns starting with the OS on or off to match `startWithOs` (at launch and when Settings

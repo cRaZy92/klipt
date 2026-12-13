@@ -33,7 +33,7 @@ tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 thiserror = "2.0.21"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-tokio = { version = "1.54.1", features = ["fs", "io-util", "time", "rt", "macros", "sync"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "time", "rt", "macros", "sync", "signal"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 # Settings → Resources: the app's own processes (RAM, CPU; GPU on Windows, see below).
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }

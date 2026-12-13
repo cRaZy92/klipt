@@ -43,4 +43,24 @@ makepkg --noconfirm
 sudo pacman -U --noconfirm $(makepkg --packagelist)
 
 echo
-echo "Klipt is updated. Quit Klipt from the tray and start it again to use the new version."
+# Restart a running Klipt (only this user's) on the new version. SIGTERM quits it the way the
+# tray's Quit does; a copy that doesn't stop in time is killed (its recorder helper stops with it).
+pids=$(pgrep -x -u "$(id -u)" klipt-desktop || true)
+if [ -z "$pids" ]; then
+  echo "Klipt is updated. Start it to use the new version."
+  exit 0
+fi
+echo "Klipt is updated. Restarting Klipt in 5 seconds (Ctrl+C to restart it yourself later)..."
+sleep 5
+# shellcheck disable=SC2086 # one PID per word
+kill $pids 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  # shellcheck disable=SC2086
+  kill -0 $pids 2>/dev/null || break
+  sleep 0.5
+done
+# shellcheck disable=SC2086
+if kill -0 $pids 2>/dev/null; then kill -9 $pids 2>/dev/null || true; sleep 0.5; fi
+# Detached from this terminal, so closing it doesn't take Klipt along.
+setsid -f klipt-desktop >/dev/null 2>&1 </dev/null
+echo "Klipt restarted on the new version."

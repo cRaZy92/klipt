@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { purgeTrash, restoreClip, trashClip } from '../src/clips/trash.js';
 import { clipFavorites, clipReactions, clips, clipTags, userNotices } from '../src/db/schema.js';
-import { createAlbum } from '../src/albums/repo.js';
+import { createAlbum, reorderAlbum } from '../src/albums/repo.js';
 import { serverStats } from '../src/achievements/stats.js';
 import { getActivity, getGameShares } from '../src/admin/queries.js';
 import { HiddenClips } from '../src/safety/hidden.js';
@@ -68,7 +68,6 @@ describe('deleting your clip moves it to the trash', () => {
     expect((await row(id))?.deletedAt).not.toBeNull();
     expect((await get(`/api/clips/${id}`, a.h)).statusCode).toBe(404);
     expect((await get(`/media/${id}.mp4`)).statusCode).toBe(404);
-    expect((await get(`/media/${id}.jpg`)).statusCode).toBe(404);
     const mine = (await get('/api/clips?scope=mine', a.h)).json() as { items: { id: string }[] };
     expect(mine.items.map((c) => c.id)).not.toContain(id);
   });
@@ -307,5 +306,36 @@ describe('Recently deleted API', () => {
     const desk = await sessionFor(t.db, a.id, 'desktop');
     expect((await del(x, desk.headers)).statusCode).toBe(204);
     expect((await trash(a.h)).map((i) => i.id)).toEqual([x]);
+  });
+});
+
+describe('review fixes', () => {
+  beforeEach(() => setup());
+  afterEach(() => t.close());
+
+  it("a trashed clip's thumbnail still loads (for the trash lists), its video doesn't; a hidden one's thumbnail doesn't", async () => {
+    const x = await addClip(a.id);
+    await del(x, a.h);
+    expect((await get(`/media/${x}.jpg`)).statusCode).toBe(200);
+    expect((await get(`/media/${x}.mp4`)).statusCode).toBe(404);
+    const y = await addClip(a.id);
+    await t.db.update(clips).set({ hiddenAt: new Date() }).where(eq(clips.id, y));
+    t.app.hiddenClips.set(y, true);
+    expect((await get(`/media/${y}.jpg`)).statusCode).toBe(404);
+  });
+
+  it('reordering an album works while one of its clips is in the trash', async () => {
+    const x = await addClip(a.id);
+    const y = await addClip(a.id);
+    const z = await addClip(b.id);
+    const albumId = await createAlbum(t.db, a.id, 'Mix', [x, y, z]);
+    await del(z, b.h);
+    expect(await reorderAlbum(t.db, albumId, [y, x])).toBe(true);
+    const album = (await get(`/api/albums/${albumId}`, a.h)).json() as { clips: { id: string }[] };
+    expect(album.clips.map((c) => c.id)).toEqual([y, x]);
+    // Restored, it comes back at the end.
+    await t.app.inject({ method: 'POST', url: `/api/clips/${z}/restore`, headers: b.h });
+    const again = (await get(`/api/albums/${albumId}`, a.h)).json() as { clips: { id: string }[] };
+    expect(again.clips.map((c) => c.id)).toEqual([y, x, z]);
   });
 });

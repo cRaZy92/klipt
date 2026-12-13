@@ -102,7 +102,7 @@
     let failed = 0;
     let reason = "";
     for (const row of list) {
-      const out = await forgetRow(row, api);
+      const out = await forgetRow(row, api, place);
       if (out.failed.length > 0) {
         failed++;
         reason ||= out.error ?? "";
@@ -117,6 +117,7 @@
 
   /** Bytes the rows' videos take on this PC (what Delete forever frees here). */
   function pcBytes(list: TrashRow[]): number {
+    if (place === "server") return 0;
     return list.reduce((n, r) => n + (r.local && !r.local.fileMissing ? r.local.sizeBytes : 0), 0);
   }
 

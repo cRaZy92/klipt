@@ -106,16 +106,20 @@ export async function restoreRow(
   return { failed, error };
 }
 
-/** Removes a row for good, both sides. Same failure handling as `restoreRow`. */
+/**
+ * Removes a row for good: the side `place` shows ("pc" or "server"), both under "all". Emptying the
+ * PC side to free disk space mustn't kill the upload's link. Same failure handling as `restoreRow`.
+ */
 export async function forgetRow(
   row: TrashRow,
   api: { deleteUploadForever(id: string): Promise<unknown>; deleteClipForever(id: string): Promise<unknown> },
+  place: TrashPlace = "all",
 ): Promise<{ failed: ("server" | "pc")[]; error: string | null }> {
   const failed: ("server" | "pc")[] = [];
   let error: string | null = null;
   for (const [side, run] of [
-    ["server", row.upload ? () => api.deleteUploadForever(row.upload!.id) : null],
-    ["pc", row.local ? () => api.deleteClipForever(row.local!.id) : null],
+    ["server", row.upload && place !== "pc" ? () => api.deleteUploadForever(row.upload!.id) : null],
+    ["pc", row.local && place !== "server" ? () => api.deleteClipForever(row.local!.id) : null],
   ] as const) {
     if (!run) continue;
     try {

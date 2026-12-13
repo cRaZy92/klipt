@@ -34,19 +34,32 @@ pub struct TrashedClip {
 }
 
 /// Moves a file, also to another drive (rename can't, so it copies and then removes the original).
+/// Any other rename failure (the file is open in a player, no permission) is returned as it is:
+/// copying a big video only to find it can't be removed would stall everything meanwhile.
 pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(_) if from.is_file() => {
-            fs::copy(from, to)?;
-            if let Err(e) = fs::remove_file(from) {
-                let _ = fs::remove_file(to);
-                return Err(e);
-            }
-            Ok(())
-        }
+        Err(e) if copy_instead(&e) => copy_then_remove(from, to),
         Err(e) => Err(e),
     }
+}
+
+/// Whether a failed rename means "another drive", where copying is the only way.
+fn copy_instead(e: &std::io::Error) -> bool {
+    e.kind() == ErrorKind::CrossesDevices
+}
+
+/// Copies `from` to `to`, then removes `from`. A half-made copy never stays.
+fn copy_then_remove(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Err(e) = fs::copy(from, to) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    if let Err(e) = fs::remove_file(from) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// `dir/stem.ext`, or `stem (2).ext`, `stem (3).ext`… if that's taken.
@@ -186,8 +199,12 @@ impl Library {
         let cols = self.clip_columns()?;
         let saved = (|| -> Result<()> {
             let tx = self.conn.unchecked_transaction()?;
-            tx.execute(&format!("INSERT INTO clips ({cols}) SELECT {cols} FROM trashed_clips WHERE id = ?1"), [id])?;
-            tx.execute("UPDATE clips SET path = ?2 WHERE id = ?1", params![id, to.to_string_lossy()])?;
+            // The new path goes in with the row: `clips.path` is unique, and the old one may be taken.
+            let values = cols.split(", ").map(|c| if c == "path" { "?2" } else { c }).collect::<Vec<_>>().join(", ");
+            tx.execute(
+                &format!("INSERT INTO clips ({cols}) SELECT {values} FROM trashed_clips WHERE id = ?1"),
+                params![id, to.to_string_lossy()],
+            )?;
             tx.execute("DELETE FROM trashed_clips WHERE id = ?1", [id])?;
             tx.commit()?;
             Ok(())
@@ -356,6 +373,36 @@ mod tests {
     }
 
     #[test]
+    fn restore_picks_a_free_name_when_another_clip_holds_the_path() {
+        let f = setup();
+        let id = add(&f, "a.mp4");
+        f.lib.trash(&id, &f.clips, 5_000).unwrap();
+        // The same file imported again: a new library entry now owns a.mp4.
+        let again = add(&f, "a.mp4");
+        let back = f.lib.restore(&id, &f.clips).unwrap();
+        assert_eq!(back.path, f.clips.join("a (2).mp4"));
+        assert_eq!(f.lib.get(&again).unwrap().path, f.clips.join("a.mp4"));
+    }
+
+    #[test]
+    fn only_a_move_to_another_drive_falls_back_to_copying() {
+        assert!(copy_instead(&std::io::Error::from(std::io::ErrorKind::CrossesDevices)));
+        assert!(!copy_instead(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
+        assert!(!copy_instead(&std::io::Error::from(std::io::ErrorKind::ResourceBusy)));
+    }
+
+    #[test]
+    fn a_failed_copy_leaves_no_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("a.mp4");
+        fs::write(&from, b"v").unwrap();
+        let to = dir.path().join("missing").join("b.mp4");
+        assert!(copy_then_remove(&from, &to).is_err());
+        assert!(from.is_file());
+        assert!(!to.exists());
+    }
+
+    #[test]
     fn restore_uses_clips_dir_when_folder_gone() {
         let f = setup();
         let id = add_at(&f, f.clips.join("Imported").join("a.mp4"));
@@ -422,6 +469,20 @@ mod tests {
         f.lib.trash(&id, &f.clips, 5_000).unwrap();
         f.lib.unlink_server_clip("srv-1").unwrap();
         assert_eq!(f.lib.trashed().unwrap()[0].view.clip.server_clip_id.as_deref(), Some("srv-1"));
+    }
+
+    #[test]
+    fn a_server_restore_links_the_clip_again() {
+        let f = setup();
+        let id = add(&f, "a.mp4");
+        f.lib.mark_uploaded(&id, "srv-1", "https://k/c/srv-1", "friends").unwrap();
+        // Deleted from the server only: the clip on this PC stays, unlinked.
+        f.lib.unlink_server_clip("srv-1").unwrap();
+        assert_eq!(f.lib.get(&id).unwrap().server_clip_id, None);
+        f.lib.relink_server_clip("srv-1", "https://k/c/srv-1", "friends").unwrap();
+        let clip = f.lib.get(&id).unwrap();
+        assert_eq!(clip.server_clip_id.as_deref(), Some("srv-1"));
+        assert_eq!(clip.share_url.as_deref(), Some("https://k/c/srv-1"));
     }
 
     #[test]

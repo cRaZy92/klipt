@@ -426,7 +426,10 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
     if (GIF_FILE.test(file)) return sendGif(app, reply, file);
     if (!MEDIA_FILE.test(file)) return reply.code(404).send({ error: 'not_found' });
     // A clip an admin hid: nobody gets its video or pictures (it's cached privately meanwhile).
-    if (app.hiddenClips.has(file.slice(0, 12))) return reply.code(404).header('cache-control', 'no-store').send({ error: 'not_found' });
+    // A clip in its owner's trash: only its thumbnail, which the trash lists on the website and in
+    // the app show (the id is the secret, as for any clip).
+    const blocked = app.hiddenClips.isHidden(file.slice(0, 12)) || (app.hiddenClips.has(file.slice(0, 12)) && !file.endsWith('.jpg'));
+    if (blocked) return reply.code(404).header('cache-control', 'no-store').send({ error: 'not_found' });
     if (!(await stat(join(clipsDir, file)).catch(() => null))) {
       // An older name of a clip's video (compression replaced it): serve the current one. Discord
       // keeps the og:video URL it saw when the link was posted, often before compression finished.

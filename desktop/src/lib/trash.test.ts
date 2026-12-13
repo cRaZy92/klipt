@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TrashedClip, TrashedUpload } from "./api";
-import { daysLeft, filterTrash, mergeTrash, restoreRow, TRASH_DAYS_MS } from "./trash";
+import { daysLeft, filterTrash, forgetRow, mergeTrash, restoreRow, TRASH_DAYS_MS } from "./trash";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -93,5 +93,21 @@ describe("restoreRow", () => {
     };
     expect(await restoreRow(row, api)).toEqual({ failed: [], error: null });
     expect(order).toEqual(["server", "pc"]);
+  });
+});
+
+describe("forgetRow", () => {
+  it("under the On this PC filter only deletes the PC side; under All, both", async () => {
+    const [row] = mergeTrash([local("a", 1_000, { serverClipId: "srv1" })], [upload("srv1", 2_000)]);
+    const api = { deleteUploadForever: vi.fn().mockResolvedValue(undefined), deleteClipForever: vi.fn().mockResolvedValue(undefined) };
+    await forgetRow(row, api, "pc");
+    expect(api.deleteClipForever).toHaveBeenCalledWith("a");
+    expect(api.deleteUploadForever).not.toHaveBeenCalled();
+    await forgetRow(row, api, "server");
+    expect(api.deleteUploadForever).toHaveBeenCalledWith("srv1");
+    expect(api.deleteClipForever).toHaveBeenCalledTimes(1);
+    await forgetRow(row, api, "all");
+    expect(api.deleteClipForever).toHaveBeenCalledTimes(2);
+    expect(api.deleteUploadForever).toHaveBeenCalledTimes(2);
   });
 });

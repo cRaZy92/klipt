@@ -151,6 +151,11 @@ const MIGRATIONS: &[&str] = &["
     ALTER TABLE trashed_clips ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE trashed_clips ADD COLUMN trash_path TEXT NULL;
     CREATE UNIQUE INDEX trashed_clips_id ON trashed_clips (id);
+", "
+    -- The server clip a clip was unlinked from when that was deleted on the server: if it comes
+    -- back from Recently deleted, the clip is linked to it again.
+    ALTER TABLE clips ADD COLUMN unlinked_server_id TEXT NULL;
+    ALTER TABLE trashed_clips ADD COLUMN unlinked_server_id TEXT NULL;
 "];
 
 /// Queries that select more after these read them from index 34 on.
@@ -684,8 +689,19 @@ impl Library {
     /// The server copy was deleted: local clips uploaded as it count as not uploaded again.
     pub fn unlink_server_clip(&self, server_clip_id: &str) -> Result<()> {
         self.conn.execute(
-            "UPDATE clips SET server_clip_id = NULL, share_url = NULL, visibility = NULL WHERE server_clip_id = ?1",
+            "UPDATE clips SET server_clip_id = NULL, share_url = NULL, visibility = NULL, unlinked_server_id = ?1 WHERE server_clip_id = ?1",
             [server_clip_id],
+        )?;
+        Ok(())
+    }
+
+    /// Links clips that were unlinked from server clip `id` (it was deleted on the server) to it
+    /// again: it came back from Recently deleted with the same link.
+    pub fn relink_server_clip(&self, server_clip_id: &str, share_url: &str, visibility: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE clips SET server_clip_id = ?1, share_url = ?2, visibility = ?3, unlinked_server_id = NULL
+             WHERE unlinked_server_id = ?1 AND server_clip_id IS NULL",
+            params![server_clip_id, share_url, visibility],
         )?;
         Ok(())
     }

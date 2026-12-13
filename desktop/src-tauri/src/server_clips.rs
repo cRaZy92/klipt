@@ -201,10 +201,17 @@ pub async fn server_trash(app: AppHandle) -> Result<Option<Vec<Value>>> {
 pub async fn restore_upload(app: AppHandle, id: String) -> Result<Value> {
     let id = checked_id(&id)?;
     let (saved, client, data_dir) = login(&app, LIST_TIMEOUT)?;
-    client
+    let clip = client
         .post_json(&saved.token, &format!("/api/clips/{id}/restore"), &Value::Null)
         .await
-        .map_err(|e| failed(&data_dir, &saved, e))
+        .map_err(|e| failed(&data_dir, &saved, e))?;
+    // The clip on this PC it was uploaded from (unlinked when it was deleted) is its copy again.
+    if let (Some(url), Some(visibility)) = (clip.get("shareUrl").and_then(Value::as_str), clip.get("visibility").and_then(Value::as_str)) {
+        if let Err(e) = crate::commands::lock(&app.state::<AppState>().library).relink_server_clip(id, url, visibility) {
+            crate::elog!("klipt: can't link clip {id} to its restored upload: {e}");
+        }
+    }
+    Ok(clip)
 }
 
 /// Removes your clip in Recently deleted on the server for good.

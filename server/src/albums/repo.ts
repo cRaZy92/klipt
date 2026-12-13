@@ -148,13 +148,23 @@ export async function removeAlbumClip(db: Db, id: string, clipId: string): Promi
   });
 }
 
-/** The album's clips in a new order: `clipIds` must be exactly the clips it holds. False otherwise. */
+/**
+ * The album's clips in a new order: `clipIds` must be exactly the clips it holds, apart from clips
+ * in their owner's trash (nobody sees those): they go after, so a restored one comes back last.
+ * False otherwise.
+ */
 export async function reorderAlbum(db: Db, id: string, clipIds: string[]): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const now = await tx.select({ clipId: albumClips.clipId }).from(albumClips).where(eq(albumClips.albumId, id));
-    const have = new Set(now.map((r) => r.clipId));
+    const now = await tx
+      .select({ clipId: albumClips.clipId, deleted: sql<boolean>`${clips.deletedAt} is not null` })
+      .from(albumClips)
+      .innerJoin(clips, eq(clips.id, albumClips.clipId))
+      .where(eq(albumClips.albumId, id))
+      .orderBy(asc(albumClips.position));
+    const have = new Set(now.filter((r) => !r.deleted).map((r) => r.clipId));
     if (clipIds.length !== have.size || new Set(clipIds).size !== have.size || !clipIds.every((c) => have.has(c))) return false;
-    for (const [position, clipId] of clipIds.entries()) {
+    const order = [...clipIds, ...now.filter((r) => r.deleted).map((r) => r.clipId)];
+    for (const [position, clipId] of order.entries()) {
       await tx.update(albumClips).set({ position }).where(and(eq(albumClips.albumId, id), eq(albumClips.clipId, clipId)));
     }
     await touch(tx, id);

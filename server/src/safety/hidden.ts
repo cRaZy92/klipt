@@ -24,6 +24,11 @@ export class HiddenClips {
     return this.hidden.has(clipId) || this.trashed.has(clipId);
   }
 
+  /** Hidden by an admin (nothing of it is served). */
+  isHidden(clipId: string): boolean {
+    return this.hidden.has(clipId);
+  }
+
   set(clipId: string, hidden: boolean): void {
     if (hidden) this.hidden.add(clipId);
     else this.hidden.delete(clipId);

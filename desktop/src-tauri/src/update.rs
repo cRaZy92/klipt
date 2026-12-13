@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 
+use crate::settings::UpdateChannel;
+
 #[allow(unused_imports)] // AppError is only used off Windows.
 use crate::errors::{AppError, Result};
 
@@ -30,6 +32,8 @@ pub struct Available {
     version: String,
     /// Linux: the shell command that installs the update. Absent where Klipt installs it itself.
     command: Option<String>,
+    /// The update is an older version: the way back to Stable after the Dev channel.
+    downgrade: bool,
 }
 
 /// The newest update announced, so a window opened later (after it was released, see
@@ -76,7 +80,7 @@ mod imp {
             loop {
                 match check(&app).await {
                     Ok(Some(version)) => {
-                        super::announce(&app, Available { version, command: None });
+                        super::announce(&app, Available { version, command: None, downgrade: false });
                     }
                     Ok(None) => {}
                     Err(e) => {
@@ -133,7 +137,8 @@ pub const LINUX_UPDATE_COMMAND: &str =
 mod imp {
     use tauri::AppHandle;
 
-    use super::{newer_release, Available, CHECK_EVERY, LINUX_UPDATE_COMMAND, REPO_API, RETRY_AFTER};
+    use super::{linux_check, Available, CHECK_EVERY, LINUX_UPDATE_COMMAND, REPO_API, RETRY_AFTER};
+    use crate::settings::UpdateChannel;
 
     pub fn start(app: &AppHandle) {
         let Some(commit) = option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty()) else { return };
@@ -141,10 +146,10 @@ mod imp {
         tauri::async_runtime::spawn(async move {
             let mut retry = RETRY_AFTER;
             loop {
-                match newer_release(REPO_API, commit).await {
+                match linux_check(REPO_API, commit, UpdateChannel::Stable, false).await {
                     Ok(Some(version)) => {
                         let command = Some(LINUX_UPDATE_COMMAND.to_string());
-                        super::announce(&app, Available { version, command });
+                        super::announce(&app, Available { version, command, downgrade: false });
                     }
                     Ok(None) => {}
                     Err(e) => {
@@ -161,6 +166,40 @@ mod imp {
     }
 }
 
+/// The Dev channel's update feed on Windows: a rolling `dev` pre-release that CI replaces with the
+/// newest signed build of `main` (.github/workflows/desktop-windows.yml).
+#[allow(dead_code)]
+pub(crate) const DEV_FEED: &str = "https://github.com/cRaZy92/klipt/releases/download/dev/latest.json";
+
+/// What a Windows check asks the updater for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(crate) struct Feed {
+    /// `None`: the configured (stable) feed.
+    pub endpoint: Option<&'static str>,
+    /// Accept any version that differs from this one, older too.
+    pub allow_downgrade: bool,
+}
+
+/// The feed for `channel`; `leaving_dev`: the first check after switching Dev → Stable, which may
+/// go back to the (older) release.
+#[allow(dead_code)]
+pub(crate) fn windows_feed(channel: UpdateChannel, leaving_dev: bool) -> Feed {
+    match channel {
+        UpdateChannel::Stable => Feed { endpoint: None, allow_downgrade: leaving_dev },
+        UpdateChannel::Dev => Feed { endpoint: Some(DEV_FEED), allow_downgrade: false },
+    }
+}
+
+/// The Linux update command for `channel`: Dev makes `update.sh` build `main`.
+#[allow(dead_code)]
+pub(crate) fn linux_update_command(channel: UpdateChannel) -> String {
+    match channel {
+        UpdateChannel::Stable => LINUX_UPDATE_COMMAND.to_string(),
+        UpdateChannel::Dev => format!("{LINUX_UPDATE_COMMAND} klipt-update dev"),
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Release {
     tag_name: String,
@@ -168,14 +207,29 @@ struct Release {
 
 #[derive(serde::Deserialize)]
 struct Comparison {
-    /// Commits the release has that `commit` doesn't.
+    /// `identical`, `ahead`, `behind` or `diverged` (the target compared with `commit`).
+    #[serde(default)]
+    status: String,
+    /// Commits the target has that `commit` doesn't.
     ahead_by: u64,
 }
 
-/// The latest release's version if it has commits that `commit` lacks (Linux package check).
-/// `api` is the repo's GitHub API base, e.g. `https://api.github.com/repos/owner/name`.
+#[derive(serde::Deserialize)]
+struct Commit {
+    sha: String,
+}
+
+/// What a Linux package built from `commit` should update to, if anything: the newest release
+/// when it has commits this build lacks (Stable); when `leaving_dev`, the release whenever this
+/// build isn't exactly it (the way back from Dev); `main (<sha>)` when `main` has commits this build
+/// lacks (Dev). `api` is the repo's GitHub API base, e.g. `https://api.github.com/repos/owner/name`.
 #[allow(dead_code)]
-pub(crate) async fn newer_release(api: &str, commit: &str) -> std::result::Result<Option<String>, String> {
+pub(crate) async fn linux_check(
+    api: &str,
+    commit: &str,
+    channel: UpdateChannel,
+    leaving_dev: bool,
+) -> std::result::Result<Option<String>, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let http = reqwest::Client::builder()
         .user_agent("klipt-desktop")
@@ -197,11 +251,19 @@ pub(crate) async fn newer_release(api: &str, commit: &str) -> std::result::Resul
             Ok(res)
         }
     };
+    if channel == UpdateChannel::Dev {
+        let main: Commit = get(format!("{api}/commits/main")).await?.json().await.map_err(|e| e.to_string())?;
+        let cmp: Comparison =
+            get(format!("{api}/compare/{commit}...main")).await?.json().await.map_err(|e| e.to_string())?;
+        let short: String = main.sha.chars().take(7).collect();
+        return Ok((cmp.ahead_by > 0).then(|| format!("main ({short})")));
+    }
     let release: Release = get(format!("{api}/releases/latest")).await?.json().await.map_err(|e| e.to_string())?;
     let tag = release.tag_name;
     let cmp: Comparison =
         get(format!("{api}/compare/{commit}...{tag}")).await?.json().await.map_err(|e| e.to_string())?;
-    Ok((cmp.ahead_by > 0).then(|| tag.trim_start_matches('v').to_string()))
+    let offer = if leaving_dev { cmp.status != "identical" } else { cmp.ahead_by > 0 };
+    Ok(offer.then(|| tag.trim_start_matches('v').to_string()))
 }
 
 /// Which Klipt this is, for Settings → About.
@@ -248,7 +310,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
     {
         return match imp::check(&app).await {
             Ok(Some(version)) => {
-                announce(&app, Available { version: version.clone(), command: None });
+                announce(&app, Available { version: version.clone(), command: None, downgrade: false });
                 Ok(CheckResult::Available { version, command: None })
             }
             Ok(None) => Ok(CheckResult::UpToDate),
@@ -265,10 +327,10 @@ pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
             };
             return Ok(CheckResult::Unsupported { reason });
         };
-        return match newer_release(REPO_API, commit).await {
+        return match linux_check(REPO_API, commit, UpdateChannel::Stable, false).await {
             Ok(Some(version)) => {
                 let command = Some(LINUX_UPDATE_COMMAND.to_string());
-                announce(&app, Available { version: version.clone(), command: command.clone() });
+                announce(&app, Available { version: version.clone(), command: command.clone(), downgrade: false });
                 Ok(CheckResult::Available { version, command })
             }
             Ok(None) => Ok(CheckResult::UpToDate),
@@ -309,20 +371,34 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::newer_release;
+    use super::{linux_check, linux_update_command, windows_feed, Available, Feed, DEV_FEED, LINUX_UPDATE_COMMAND};
+    use crate::settings::UpdateChannel::{Dev, Stable};
 
     async fn github(ahead_by: u64) -> MockServer {
+        github_with(ahead_by, "ahead").await
+    }
+
+    /// GitHub with release v0.1.11, `main` at 0123456789abcdef, and both compared with abc123.
+    async fn github_with(ahead_by: u64, status: &str) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/releases/latest"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "tag_name": "v0.1.11" })))
             .mount(&server)
             .await;
+        for target in ["v0.1.11", "main"] {
+            Mock::given(method("GET"))
+                .and(path(format!("/compare/abc123...{target}")))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({ "status": status, "ahead_by": ahead_by })),
+                )
+                .mount(&server)
+                .await;
+        }
         Mock::given(method("GET"))
-            .and(path("/compare/abc123...v0.1.11"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "status": "x", "ahead_by": ahead_by })),
-            )
+            .and(path("/commits/main"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "sha": "0123456789abcdef" })))
             .mount(&server)
             .await;
         server
@@ -331,13 +407,13 @@ mod tests {
     #[tokio::test]
     async fn reports_a_release_the_build_lacks() {
         let server = github(3).await;
-        assert_eq!(newer_release(&server.uri(), "abc123").await, Ok(Some("0.1.11".into())));
+        assert_eq!(linux_check(&server.uri(), "abc123", Stable, false).await, Ok(Some("0.1.11".into())));
     }
 
     #[tokio::test]
     async fn quiet_when_the_build_has_the_release() {
         let server = github(0).await;
-        assert_eq!(newer_release(&server.uri(), "abc123").await, Ok(None));
+        assert_eq!(linux_check(&server.uri(), "abc123", Stable, false).await, Ok(None));
     }
 
     #[test]
@@ -357,6 +433,52 @@ mod tests {
     #[tokio::test]
     async fn unknown_commit_is_an_error() {
         let server = github(0).await;
-        assert!(newer_release(&server.uri(), "zzz").await.is_err());
+        assert!(linux_check(&server.uri(), "zzz", Stable, false).await.is_err());
+    }
+
+    #[test]
+    fn windows_feed_picks_the_feed() {
+        assert_eq!(windows_feed(Stable, false), Feed { endpoint: None, allow_downgrade: false });
+        assert_eq!(windows_feed(Dev, false), Feed { endpoint: Some(DEV_FEED), allow_downgrade: false });
+        assert_eq!(windows_feed(Stable, true), Feed { endpoint: None, allow_downgrade: true });
+        assert_eq!(windows_feed(Dev, true), Feed { endpoint: Some(DEV_FEED), allow_downgrade: false });
+    }
+
+    #[test]
+    fn linux_command_adds_dev() {
+        assert_eq!(linux_update_command(Stable), LINUX_UPDATE_COMMAND);
+        assert_eq!(linux_update_command(Dev), format!("{LINUX_UPDATE_COMMAND} klipt-update dev"));
+    }
+
+    #[tokio::test]
+    async fn stable_leaving_dev_offers_the_release_when_not_identical() {
+        let server = github_with(0, "behind").await;
+        assert_eq!(linux_check(&server.uri(), "abc123", Stable, true).await, Ok(Some("0.1.11".into())));
+        let server = github_with(0, "identical").await;
+        assert_eq!(linux_check(&server.uri(), "abc123", Stable, true).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn dev_reports_newer_main() {
+        let server = github(2).await;
+        assert_eq!(linux_check(&server.uri(), "abc123", Dev, false).await, Ok(Some("main (0123456)".into())));
+        let server = github(0).await;
+        assert_eq!(linux_check(&server.uri(), "abc123", Dev, false).await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn dev_check_errors_on_http_failure() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/commits/main")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+        assert!(linux_check(&server.uri(), "abc123", Dev, false).await.is_err());
+    }
+
+    #[test]
+    fn available_serializes_downgrade() {
+        let a = Available { version: "1.15.1".into(), command: None, downgrade: true };
+        assert_eq!(
+            serde_json::to_value(a).unwrap(),
+            serde_json::json!({ "version": "1.15.1", "command": null, "downgrade": true })
+        );
     }
 }

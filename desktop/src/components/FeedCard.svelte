@@ -9,6 +9,8 @@
   import TopReaction from "./TopReaction.svelte";
   import Icon from "./Icon.svelte";
   import ProcessingPill from "./ProcessingPill.svelte";
+  import PreviewVideo from "./PreviewVideo.svelte";
+  import { HoverPreview, serverPreviewUrl } from "../lib/hoverPreview.svelte";
 
   // A server clip on the Feed or a profile; `clip` null draws its loading placeholder. The owner's
   // picture and name open their profile and show their hover card, unless `ownerLink` is false
@@ -41,6 +43,21 @@
     iconFailed = !!iconUrl && failedIcons.has(iconUrl);
   });
 
+  // Hover preview from the server's small copy of the clip (the one link embeds use); a clip without
+  // one (or an older server) keeps its picture.
+  const preview = new HoverPreview();
+
+  function startHover() {
+    const url = clip?.previewUrl;
+    if (!url || clip?.kind === "screenshot") return;
+    preview.start(() => serverPreviewUrl(url));
+  }
+
+  function play() {
+    preview.stop();
+    onplay?.();
+  }
+
   function iconError() {
     if (iconUrl) failedIcons.add(iconUrl);
     iconFailed = true;
@@ -61,8 +78,16 @@
 {:else}
   {@const owner = nameOf(clip.owner)}
   <article class="card rise" style:--i={index}>
-    <button class="thumb" onclick={onplay} aria-label={t("common.playTitle", { title: clip.title })}>
+    <button
+      class="thumb"
+      class:previewing={preview.playing}
+      onclick={play}
+      onmouseenter={startHover}
+      onmouseleave={() => preview.stop()}
+      aria-label={t("common.playTitle", { title: clip.title })}
+    >
       <img src={clip.thumbnailUrl} alt="" loading="lazy" decoding="async" />
+      <PreviewVideo {preview} />
       <span class="play"><Icon name={clip.kind === "screenshot" ? "image" : "play"} size={22} /></span>
       <ProcessingPill state={clip.processing} />
       <span class="dur">{clip.kind === "screenshot" ? t("card.screenshot") : formatDuration(clip.durationMs)}</span>
@@ -244,6 +269,11 @@
   .thumb:focus-visible .play {
     opacity: 1;
     transform: translate(-50%, -50%);
+  }
+
+  /* A playing hover preview shows the clip itself: the play button steps aside. */
+  .thumb.previewing .play {
+    opacity: 0;
   }
 
   .dur {

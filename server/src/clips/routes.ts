@@ -48,6 +48,7 @@ export const visitorRefused = (reply: FastifyReply) =>
 
 export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
   const { clip: row, owner, views, tagged, taggedNames, taggedGuests, favorite, labels, reactions } = item;
+  const preview = previewUrl(row, baseUrl);
   return {
     id: row.id,
     ...(row.visitor ? { visitor: true as const } : {}),
@@ -73,6 +74,8 @@ export function toClip(item: ClipWithOwner, baseUrl: string): Clip {
     shareUrl: `${baseUrl}/c/${row.id}`,
     videoUrl: `${baseUrl}/media/${mediaFileName(row)}`,
     thumbnailUrl: thumbnailUrl(row, baseUrl),
+    // Left out, not null, when there is none: older apps never see the field, newer ones read absent as none.
+    ...(preview ? { previewUrl: preview } : {}),
     ...(row.hiddenAt ? { hidden: true } : {}),
     // Only for the owner: labels are private.
     ...(labels ? { labels } : {}),
@@ -111,6 +114,15 @@ export function thumbQuery(row: Pick<ClipRow, 'mediaVersion' | 'thumbVersion'>):
 /** A clip's thumbnail URL (`baseUrl` '' gives a path on this site). */
 export function thumbnailUrl(row: Pick<ClipRow, 'id' | 'mediaVersion' | 'thumbVersion'>, baseUrl: string): string {
   return `${baseUrl}/media/${row.id}.jpg${thumbQuery(row)}`;
+}
+
+/**
+ * The clip's small link-embed copy (`<id>.embed.mp4`, a few MB at 720p/30 fps), which the app plays
+ * as a hover preview; null when it has none (a screenshot, a clip too long for one, or not made yet).
+ */
+export function previewUrl(row: Pick<ClipRow, 'id' | 'kind' | 'mediaVersion' | 'embedVersion'>, baseUrl: string): string | null {
+  if (row.kind !== 'clip' || row.embedVersion === 0) return null;
+  return `${baseUrl}/media/${embedFileName(row.id)}${versionQuery(row)}`;
 }
 
 /** Whether the server is still compressing the clip (it plays meanwhile). */

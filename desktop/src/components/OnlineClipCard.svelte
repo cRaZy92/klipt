@@ -10,6 +10,8 @@
   import LabelPills from "./LabelPills.svelte";
   import { WHERE } from "../lib/myClips";
   import ProcessingPill from "./ProcessingPill.svelte";
+  import PreviewVideo from "./PreviewVideo.svelte";
+  import { HoverPreview, serverPreviewUrl } from "../lib/hoverPreview.svelte";
   import "./clip-card.css";
 
   // One of your uploads that isn't on this PC: it plays from the server and can be downloaded.
@@ -66,8 +68,19 @@
       e.preventDefault();
       onselect(e);
     } else {
+      preview.stop();
       onplay();
     }
+  }
+
+  // Hover preview from the server's small copy of the clip (the one link embeds use); a clip without
+  // one (or an older server) keeps its picture.
+  const preview = new HoverPreview();
+
+  function startHover() {
+    const url = upload.previewUrl;
+    if (!url || upload.kind === "screenshot" || selecting) return;
+    preview.start(() => serverPreviewUrl(url));
   }
 
   let menuOpen = $state(false);
@@ -107,8 +120,9 @@
 </script>
 
 
-<article class="card clip-card rise" class:menu-open={menuOpen} class:selected class:selecting style:--i={index} {oncontextmenu}>
-  <div class="thumb">
+<article class="card clip-card rise" class:menu-open={menuOpen} class:selected class:selecting class:previewing={preview.playing} style:--i={index} {oncontextmenu}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="thumb" onmouseenter={startHover} onmouseleave={() => preview.stop()}>
     {#if onselect}
       <button
         class="select"
@@ -126,6 +140,7 @@
     {:else}
       <div class="placeholder"><Icon name="film" size={30} /></div>
     {/if}
+    <PreviewVideo {preview} />
     <button class="open" onclick={open} aria-label={t("common.playTitle", { title: upload.title })}>
       <span class="open-pill">
         {#if selecting}<Icon name="check" size={15} /> {selected ? t("card.unselect") : t("card.select")}{:else}<Icon name="play" size={15} /> {t("player.play")}{/if}

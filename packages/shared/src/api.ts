@@ -408,6 +408,11 @@ export interface Clip {
   shareUrl: string;
   videoUrl: string;
   thumbnailUrl: string;
+  /**
+   * A small, fast-loading copy of the video (the one link embeds use), for hover previews. Absent
+   * when the clip has none (screenshots, very long clips, not made yet) and from older servers.
+   */
+  previewUrl?: string;
   /** An admin hid it after a report: only you (its owner) and admins see it. */
   hidden?: boolean;
   /** "My honest reaction" counts and the viewer's own pick. Missing from older servers. */

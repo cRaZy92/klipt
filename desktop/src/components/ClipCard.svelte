@@ -8,10 +8,11 @@
   import { formatDuration, hueOf, relativeDate } from "../lib/format";
   import { forgetUpload, fraction, isBusy, retryUpload, statusLabel, transferLabel, uploads } from "../lib/uploads.svelte";
   import { menu } from "../lib/a11y";
-  import { releaseVideo } from "../lib/releaseVideo";
+  import { HoverPreview } from "../lib/hoverPreview.svelte";
   import Icon from "./Icon.svelte";
   import LabelPills from "./LabelPills.svelte";
   import ProcessingPill from "./ProcessingPill.svelte";
+  import PreviewVideo from "./PreviewVideo.svelte";
   import "./clip-card.css";
 
   let {
@@ -94,48 +95,15 @@
   const length = $derived(formatDuration(editedLength(clip, clip.durationMs)));
   const recorded = $derived(formatDuration(clip.durationMs));
 
-  // Hover preview: resting on the picture plays the clip muted (its kept part, looping), to find
-  // "the one where…" without opening it. Not for screenshots, missing files, or while selecting.
-  const HOVER_DELAY_MS = 450;
-  let previewUrl = $state<string | null>(null);
-  let previewPlaying = $state(false);
-  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // Hover preview of the recording on disk (its kept part). Not for screenshots, missing files,
+  // or while selecting.
+  const preview = new HoverPreview();
   const keptFrom = $derived((clip.trimStartMs ?? 0) / 1000);
   const keptTo = $derived(clip.trimEndMs === null ? null : clip.trimEndMs / 1000);
 
   function startHover() {
     if (clip.kind === "screenshot" || clip.fileMissing || selecting || busy) return;
-    clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(async () => {
-      try {
-        const url = await api.clipPreviewUrl(clip.id);
-        if (hoverTimer !== undefined) previewUrl = url;
-      } catch {
-        // No preview; the picture stays.
-      }
-    }, HOVER_DELAY_MS);
-  }
-
-  let previewVideo = $state<HTMLVideoElement>();
-
-  function stopHover() {
-    clearTimeout(hoverTimer);
-    hoverTimer = undefined;
-    releaseVideo(previewVideo);
-    previewUrl = null;
-    previewPlaying = false;
-  }
-
-  $effect(() => () => clearTimeout(hoverTimer));
-
-  function previewLoaded(e: Event) {
-    (e.currentTarget as HTMLVideoElement).currentTime = keptFrom;
-  }
-
-  /** Loops the kept part instead of the whole recording. */
-  function previewTime(e: Event) {
-    const video = e.currentTarget as HTMLVideoElement;
-    if (keptTo !== null && video.currentTime >= keptTo) video.currentTime = keptFrom;
+    preview.start(() => api.clipPreviewUrl(clip.id));
   }
 
   function closeMenuOutside(e: MouseEvent) {
@@ -164,7 +132,7 @@
       onselect(e);
     } else {
       // The card's screen is hidden, not removed, so a preview left running would play on behind.
-      stopHover();
+      preview.stop();
       action();
     }
   }
@@ -203,9 +171,9 @@
   {selected ? t("card.unselect") : t("card.select")}
 {/snippet}
 
-<article class="card clip-card rise" class:missing={clip.fileMissing} class:menu-open={menuOpen} class:selected class:selecting class:previewing={previewPlaying} style:--i={index} {oncontextmenu}>
+<article class="card clip-card rise" class:missing={clip.fileMissing} class:menu-open={menuOpen} class:selected class:selecting class:previewing={preview.playing} style:--i={index} {oncontextmenu}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="thumb" onmouseenter={startHover} onmouseleave={stopHover}>
+  <div class="thumb" onmouseenter={startHover} onmouseleave={() => preview.stop()}>
     {#if onselect}
       <button
         class="select"
@@ -223,22 +191,7 @@
     {:else}
       <div class="placeholder"><Icon name={clip.fileMissing ? "alert" : "film"} size={30} /></div>
     {/if}
-    {#if previewUrl}
-      <video
-        bind:this={previewVideo}
-        class="preview"
-        class:shown={previewPlaying}
-        src={previewUrl}
-        muted
-        autoplay
-        loop
-        playsinline
-        disablepictureinpicture
-        onloadedmetadata={previewLoaded}
-        onplaying={() => (previewPlaying = true)}
-        ontimeupdate={previewTime}
-      ></video>
-    {/if}
+    <PreviewVideo {preview} from={keptFrom} to={keptTo} />
     {#if onview && !clip.fileMissing}
       <button class="open" onclick={(e) => open(e, onview)} aria-label={t("card.viewAria", { title: clip.title })}>
         <span class="open-pill">{#if selecting}{@render selectPill()}{:else}<Icon name="image" size={15} /> {t("common.view")}{/if}</span>

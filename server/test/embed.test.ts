@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EMBED_VERSION, EmbedBackfill, embedPlan } from '../src/clips/embed.js';
-import { shareReadyOf } from '../src/clips/routes.js';
+import { previewUrl, shareReadyOf } from '../src/clips/routes.js';
 import { embedFileName } from '../src/clips/files.js';
 import { probeVideo } from '../src/clips/media.js';
 import { clips } from '../src/db/schema.js';
@@ -206,6 +206,18 @@ describe('shareReadyOf', () => {
   });
 });
 
+describe('previewUrl', () => {
+  const clip = { id: 'abcdefghijkl', kind: 'clip' as const, mediaVersion: 0, embedVersion: EMBED_VERSION };
+  it('is the embed copy, versioned with the video like the thumbnail', () => {
+    expect(previewUrl(clip, 'https://k')).toBe('https://k/media/abcdefghijkl.embed.mp4');
+    expect(previewUrl({ ...clip, mediaVersion: 2 }, 'https://k')).toBe('https://k/media/abcdefghijkl.embed.mp4?v=2');
+  });
+  it('is null without a copy, and for screenshots', () => {
+    expect(previewUrl({ ...clip, embedVersion: 0 }, 'https://k')).toBeNull();
+    expect(previewUrl({ ...clip, kind: 'screenshot' }, 'https://k')).toBeNull();
+  });
+});
+
 describe('embed copies with compression on', () => {
   let t: TestApp;
   let dir: string;
@@ -229,7 +241,8 @@ describe('embed copies with compression on', () => {
       headers: { authorization: `Bearer ${token}` },
       payload: { uploadId, title: 'Ace' },
     });
-    const { id } = res.json() as { id: string };
+    const { id, previewUrl: preview } = res.json() as { id: string; previewUrl?: string };
+    expect(preview).toBe(`http://localhost/media/${embedFileName(id)}`);
     await t.app.transcoder.idle();
     await t.app.embedBackfill!.idle();
     await t.app.transcoder.start(); // what a restart does: sweep leftover files
@@ -249,12 +262,21 @@ describe('embed copies with compression on', () => {
       payload: { uploadId, title: 'Long' },
     });
     expect(res.statusCode).toBe(201);
-    const { id, shareReady } = res.json() as { id: string; shareReady: boolean };
+    const made = res.json() as { id: string; shareReady: boolean };
+    const { id, shareReady } = made;
     expect(shareReady).toBe(false);
+    // No copy yet: the field is left out (not null), so older apps never see it.
+    expect('previewUrl' in made).toBe(false);
     await t.app.embedBackfill!.idle();
     expect(existsSync(join(t.dataDir, 'clips', embedFileName(id)))).toBe(true);
     const get = await t.app.inject({ url: `/api/clips/${id}`, headers: { authorization: `Bearer ${token}` } });
     expect((get.json() as { shareReady: boolean }).shareReady).toBe(true);
+    const preview = (get.json() as { previewUrl?: string }).previewUrl!;
+    // ?v= once compression has replaced the video.
+    expect(preview).toMatch(new RegExp(`^http://localhost/media/${embedFileName(id).replace(/\./g, '\\.')}(\\?v=\\d+)?$`));
+    const media = await t.app.inject({ url: new URL(preview).pathname });
+    expect(media.statusCode).toBe(200);
+    expect(media.headers['content-type']).toContain('video/mp4');
     const page = await t.app.inject({ url: `/c/${id}` });
     expect(page.body).toContain(`<meta property="og:video" content="http://localhost/media/${embedFileName(id)}`);
   }, 60_000);

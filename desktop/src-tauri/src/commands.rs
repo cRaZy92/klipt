@@ -2467,6 +2467,7 @@ async fn server_get(app: &AppHandle, path: &str, query: Vec<(&str, String)>) -> 
 
 /// Drops feed clips whose links or media aren't on the server itself. The page may load images
 /// and video from any http(s) address (CSP), so a server can't point them elsewhere this way.
+/// A hover preview (`previewUrl`, newer servers) elsewhere is dropped alone: the card keeps its picture.
 pub(crate) fn keep_own_media(page: &mut serde_json::Value, client: &ApiClient) {
     if let Some(items) = page.get_mut("items").and_then(|v| v.as_array_mut()) {
         items.retain(|clip| {
@@ -2474,6 +2475,14 @@ pub(crate) fn keep_own_media(page: &mut serde_json::Value, client: &ApiClient) {
                 .iter()
                 .all(|key| clip.get(key).and_then(|v| v.as_str()).is_some_and(|url| client.same_origin(url)))
         });
+        for clip in items.iter_mut() {
+            let foreign = clip.get("previewUrl").is_some_and(|v| !v.as_str().is_some_and(|url| client.same_origin(url)));
+            if foreign {
+                if let Some(obj) = clip.as_object_mut() {
+                    obj.remove("previewUrl");
+                }
+            }
+        }
     }
 }
 
@@ -2596,6 +2605,33 @@ mod feed_tests {
         let items = page["items"].as_array().unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["thumbnailUrl"], "https://k.example/media/a.jpg");
+    }
+
+    #[test]
+    fn a_hover_preview_elsewhere_is_dropped_but_the_clip_stays() {
+        let client = ApiClient::new("https://k.example").unwrap();
+        let clip = |preview: serde_json::Value| {
+            serde_json::json!({
+                "shareUrl": "https://k.example/c/a",
+                "videoUrl": "https://k.example/media/a.mp4",
+                "thumbnailUrl": "https://k.example/media/a.jpg",
+                "previewUrl": preview,
+            })
+        };
+        let mut page = serde_json::json!({
+            "items": [
+                clip("https://k.example/media/a.embed.mp4".into()),
+                clip("https://tracker.example/a.mp4".into()),
+                clip(serde_json::Value::Null),
+            ],
+            "nextCursor": null,
+        });
+        keep_own_media(&mut page, &client);
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["previewUrl"], "https://k.example/media/a.embed.mp4");
+        assert!(items[1].get("previewUrl").is_none());
+        assert!(items[2].get("previewUrl").is_none());
     }
 }
 

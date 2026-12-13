@@ -597,6 +597,9 @@ export interface FeedClip {
   shareUrl: string;
   videoUrl: string;
   thumbnailUrl: string;
+  /** A small, fast-loading copy of the video (the one link embeds use), played as the card's hover
+   * preview. Missing when the clip has none and from older servers. */
+  previewUrl?: string;
   /** Friends who watched it (each once, never the owner) plus logged-out plays. */
   views: number;
   /** Friends in the clip, by username. Missing from older servers. */

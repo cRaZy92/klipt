@@ -52,4 +52,32 @@ describe('error handler', () => {
     expect(last!.statusCode).toBe(429);
     expect(last!.json()).toMatchObject({ statusCode: 429, error: 'Too Many Requests' });
   });
+
+  it('refuses a NUL character in the path, query or JSON body instead of failing in the database', async () => {
+    const u = await createUser(t.db, { username: 'alice' });
+    const { headers } = await sessionFor(t.db, u.id);
+    const inPath = await t.app.inject({ method: 'GET', url: '/api/users/a%00b/profile' });
+    expect(inPath.statusCode).toBe(400);
+    expect(inPath.json()).toEqual({ error: 'invalid_request' });
+    const inQuery = await t.app.inject({ method: 'GET', url: '/?q=%00' });
+    expect(inQuery.statusCode).toBe(404);
+    expect(inQuery.headers['content-type']).toContain('text/html');
+    const page = await t.app.inject({ method: 'GET', url: '/u/a%00' });
+    expect(page.statusCode).toBe(404);
+    const inBody = await t.app.inject({ method: 'PATCH', url: '/api/me', headers, payload: { displayName: 'a\u0000b' } });
+    expect(inBody.statusCode).toBe(400);
+    const nested = await t.app.inject({ method: 'POST', url: '/api/clips', headers, payload: { uploadId: 'x', title: 'ok', tagged: ['b\u0000'] } });
+    expect(nested.statusCode).toBe(400);
+  });
+
+  it('sends safety headers, and forbids framing on pages', async () => {
+    const page = await t.app.inject({ method: 'GET', url: '/login' });
+    expect(page.headers['x-content-type-options']).toBe('nosniff');
+    expect(page.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    expect(page.headers['x-frame-options']).toBe('DENY');
+    expect(page.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+    const api = await t.app.inject({ method: 'GET', url: '/api/health' });
+    expect(api.headers['x-content-type-options']).toBe('nosniff');
+    expect(api.headers['x-frame-options']).toBeUndefined();
+  });
 });

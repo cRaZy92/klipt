@@ -21,4 +21,18 @@ describe('request logs', () => {
     expect(log).toContain('"url":"/media/:file"');
     expect(log).not.toMatch(/SecretShareId42|SecretInviteCode7|SecretPath/);
   });
+
+  it("leaves a failed query's values out of the error log", async () => {
+    const lines: string[] = [];
+    t = await makeTestApp({ logStream: { write: (line) => void lines.push(line) } });
+    t.app.get('/api/test-query', async () => {
+      const cause = new Error('duplicate key value violates unique constraint "x_pk"');
+      throw new Error('Failed query: insert into "sessions" ("token_hash") values ($1)\nparams: a title\nSecretTokenHash99', { cause });
+    });
+    expect((await t.app.inject({ method: 'GET', url: '/api/test-query' })).statusCode).toBe(500);
+    const log = lines.join('');
+    expect(log).not.toContain('SecretTokenHash99');
+    expect(log).toContain('Failed query: insert into');
+    expect(log).toContain('duplicate key value violates unique constraint');
+  });
 });

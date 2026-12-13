@@ -1,5 +1,8 @@
 import { trashRoutes } from './clips/trash.js';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import { refuseNul } from './nul.js';
+import { safetyHeaders } from './headers.js';
+import { loggedError } from './logErrors.js';
 import type { HealthResponse } from '@klipt/shared';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
@@ -59,6 +62,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           ...(deps.logStream ? { stream: deps.logStream } : {}),
           serializers: {
             req: (req: FastifyRequest) => ({ method: req.method, url: loggedUrl(req), remoteAddress: req.ip }),
+            err: (err: unknown) => loggedError(err),
           },
         }
       : false,
@@ -123,6 +127,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       .header('cache-control', 'no-store')
       .send(ServerErrorPage({ user: req.user ?? null }) as string);
   });
+  refuseNul(app);
+  safetyHeaders(app);
   await registerAuth(app);
   registerLegacyVisibility(app);
 

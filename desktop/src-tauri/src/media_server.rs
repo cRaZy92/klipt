@@ -19,8 +19,9 @@ use crate::player_cache::PlayerCache;
 
 /// The longest a request's line and headers may be. The editor's requests are a few hundred bytes.
 const MAX_HEAD_BYTES: u64 = 8 * 1024;
-/// More connections than the editor ever opens at once (a video and two audio tracks).
-const MAX_CONNECTIONS: usize = 32;
+/// Far more connections than the app opens at once (the editor's video and two audio tracks, a
+/// player, a hover preview), with room for ones a closed player's pipeline still holds open.
+const MAX_CONNECTIONS: usize = 64;
 /// A client that sends nothing for this long is dropped.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// A client that stops reading for this long is dropped. Generous: a paused player may stop
@@ -47,8 +48,10 @@ enum Served {
     /// A file on this PC.
     File {
         path: PathBuf,
-        /// Served as picture-only: the offsets of its audio tracks' handler types (see `mp4_mute`).
-        video_only: Option<Arc<[u64]>>,
+        /// Served as picture-only: its audio tracks' handler types are swapped (see `mp4_mute`).
+        /// Where they are is read again for each request, so a file replaced at the same path
+        /// (a moved or re-imported clip) is never patched at the old file's offsets.
+        video_only: bool,
     },
     /// A clip on the server, through the read-ahead cache.
     Remote { url: String },
@@ -75,11 +78,21 @@ impl MediaServer {
             for stream in listener.incoming().flatten() {
                 if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                     open.fetch_sub(1, Ordering::SeqCst);
-                    continue; // dropping the stream closes it
+                    // Answered, not just closed: a player reports a clear error instead of a
+                    // broken stream, and the log says why a clip didn't play.
+                    crate::elog!("klipt: media server busy ({MAX_CONNECTIONS} connections), refusing one");
+                    let mut stream = stream;
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                    let _ = respond_status(&mut stream, "503 Service Unavailable");
+                    continue;
                 }
                 let (files, open, cache) = (shared.clone(), open.clone(), cache.clone());
                 let spawned = std::thread::Builder::new().name("klipt-media-conn".into()).spawn(move || {
-                    let _ = handle(stream, &files, &cache);
+                    if let Err(e) = handle(stream, &files, &cache) {
+                        if !player_went_away(&e) {
+                            crate::elog!("klipt: media request failed: {e}");
+                        }
+                    }
                     open.fetch_sub(1, Ordering::SeqCst);
                 });
                 if spawned.is_err() {
@@ -126,20 +139,33 @@ impl MediaServer {
     fn register(&self, path: &Path, video_only: bool) -> String {
         let mut files = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((token, _)) = files.iter().find(|(_, s)| {
-            matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && v.is_some() == video_only)
+            matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && *v == video_only)
         }) {
             return format!("http://127.0.0.1:{}/{}", self.port, token);
         }
-        let video_only = video_only.then(|| {
-            let offsets = File::open(path).and_then(|mut f| crate::mp4_mute::audio_handler_offsets(&mut f));
-            Arc::from(offsets.unwrap_or_else(|e| {
+        if video_only {
+            if let Err(e) = File::open(path).and_then(|mut f| crate::mp4_mute::audio_handler_offsets(&mut f)) {
                 crate::elog!("klipt: can't read the tracks of {}, serving it with sound: {e}", path.display());
-                Vec::new()
-            }))
-        });
+            }
+        }
         let token = uuid::Uuid::new_v4().simple().to_string();
         files.insert(token.clone(), Served::File { path: path.to_path_buf(), video_only });
         format!("http://127.0.0.1:{}/{}", self.port, token)
+    }
+}
+
+/// Errors that only mean the player stopped reading or asking (it seeked, stayed paused, or
+/// closed): normal. A socket timeout shows up as WouldBlock on Linux and TimedOut on Windows; the
+/// cache's own "too slow" is a real failure.
+fn player_went_away(e: &io::Error) -> bool {
+    match e.kind() {
+        io::ErrorKind::BrokenPipe
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::UnexpectedEof
+        | io::ErrorKind::WouldBlock => true,
+        io::ErrorKind::TimedOut => e.get_ref().is_none(),
+        _ => false,
     }
 }
 
@@ -190,8 +216,10 @@ fn handle(stream: TcpStream, files: &Mutex<HashMap<String, Served>>, cache: &Pla
     if method == "HEAD" || len == 0 {
         return Ok(());
     }
+    // This file's own offsets (unreadable tracks: served as it is, as logged at registration).
+    let offsets = if video_only { crate::mp4_mute::audio_handler_offsets(&mut file).unwrap_or_default() } else { Vec::new() };
     file.seek(SeekFrom::Start(start))?;
-    match video_only.filter(|offsets| !offsets.is_empty()) {
+    match (!offsets.is_empty()).then_some(offsets) {
         None => {
             io::copy(&mut file.take(len), &mut out)?;
         }
@@ -501,6 +529,23 @@ mod tests {
         let (from, to) = (offsets[0] + 2, offsets[0] + 9);
         let part = body(&muted, &format!("Range: bytes={from}-{to}\r\n"));
         assert_eq!(part, expected[from as usize..=to as usize]);
+    }
+
+    #[test]
+    fn a_video_only_file_replaced_at_its_path_is_patched_at_its_own_offsets() {
+        let fixture = crate::ffmpeg::tests::fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        std::fs::write(&path, vec![b'x'; 4096]).unwrap(); // no tracks to find yet
+        let server = test_server();
+        let url = server.url_for_video_only(&path);
+        std::fs::copy(fixture, &path).unwrap(); // a different file at the same path
+
+        let (_, data) = split(&fetch(&server, &url, ""));
+        let mut expected = std::fs::read(fixture).unwrap();
+        let offsets = crate::mp4_mute::audio_handler_offsets(&mut File::open(fixture).unwrap()).unwrap();
+        crate::mp4_mute::apply(&mut expected, 0, &offsets);
+        assert_eq!(data, expected);
     }
 
     #[test]

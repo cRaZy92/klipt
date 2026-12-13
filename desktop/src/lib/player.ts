@@ -64,3 +64,33 @@ export function savePlayerPrefs(prefs: PlayerPrefs): void {
     // Storage blocked: the next launch starts at full volume.
   }
 }
+
+/** A clip asked to play that is still paused this long after the last play() is asked again (ms). */
+export const START_RETRY_MS = 1500;
+/** A clip that makes no progress at all for this long (nothing loads, nothing moves) is reloaded (ms). */
+export const START_STALL_MS = 6000;
+
+export type StartAction = "wait" | "play" | "reload" | "give-up";
+
+/**
+ * What the clip player does next to get a clip going. WebKitGTK sometimes drops a play() asked
+ * for right after the metadata, and sometimes a pipeline never gets going at all, so the player
+ * watches the clip until it really plays: it asks again while the clip stays paused, reloads it
+ * once if nothing has happened for a while (no data arriving, no position change), and gives up
+ * (another source, or an error with Retry) if the reload didn't help either. A slow download
+ * keeps reporting progress, so it is waited for, not reloaded.
+ */
+export function startAction(s: {
+  now: number;
+  /** When play() was last asked for. */
+  lastPlay: number;
+  /** When the clip last showed any progress: data arrived, it got further along, or moved. */
+  lastProgress: number;
+  paused: boolean;
+  /** Reloads done for this source already. */
+  reloads: number;
+}): StartAction {
+  if (s.now - s.lastProgress >= START_STALL_MS) return s.reloads < 1 ? "reload" : "give-up";
+  if (s.paused && s.now - s.lastPlay >= START_RETRY_MS) return "play";
+  return "wait";
+}

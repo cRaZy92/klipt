@@ -19,11 +19,11 @@ async function mk(name: string) {
 }
 
 /** An animated GIF made by ffmpeg, `seconds` long. */
-async function gif(seconds = 2): Promise<Buffer> {
+async function gif(seconds = 2, size = '320x180'): Promise<Buffer> {
   const dir = await mkdtemp(join(tmpdir(), 'klipt-gif-'));
   const path = join(dir, 'g.gif');
   execFileSync(process.env.FFMPEG_PATH ?? 'ffmpeg', [
-    '-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=320x180:rate=10:duration=${seconds}`, '-loop', '0', path,
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=size=${size}:rate=10:duration=${seconds}`, '-loop', '0', path,
   ]);
   return readFile(path);
 }
@@ -67,6 +67,10 @@ describe('GIFs', () => {
     const long = await post(a.h, await gif(12));
     expect(long.statusCode).toBe(422);
     expect(long.json().error).toBe('gif_too_long');
+    // A small file can claim a picture far too big to show: refused by its size, not its bytes.
+    const huge = await post(a.h, await gif(0.2, '4000x16'));
+    expect(huge.statusCode).toBe(422);
+    expect(huge.json().error).toBe('gif_too_big');
     expect((await t.app.inject({ method: 'GET', url: '/api/gifs', headers: a.h })).json()).toEqual([]);
   });
 

@@ -53,25 +53,29 @@ export async function createDropLink(
   opts: { kind: DropKind; maxClips?: number; note?: string | null },
   now = new Date(),
 ): Promise<DropLinkRow> {
-  const open = await listDropLinkRows(db, userId);
-  if (open.filter((l) => dropLinkState(l, now) === 'open').length >= MAX_OPEN_DROP_LINKS) throw new TooManyDropLinksError();
-  const single = opts.kind === 'single';
-  const [row] = await db
-    .insert(dropLinks)
-    .values({
-      code: randomBytes(18).toString('base64url'),
-      userId,
-      note: opts.note?.trim() || null,
-      kind: opts.kind,
-      maxClips: single ? 1 : Math.min(Math.max(opts.maxClips ?? 2, 2), MAX_DROP_CLIPS),
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + (single ? SINGLE_TTL_MS : MULTI_TTL_MS)),
-    })
-    .returning();
-  return row!;
+  // Under a lock on the maker: requests sent at once would otherwise all pass the count.
+  return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
+    const open = await listDropLinkRows(tx, userId);
+    if (open.filter((l) => dropLinkState(l, now) === 'open').length >= MAX_OPEN_DROP_LINKS) throw new TooManyDropLinksError();
+    const single = opts.kind === 'single';
+    const [row] = await tx
+      .insert(dropLinks)
+      .values({
+        code: randomBytes(18).toString('base64url'),
+        userId,
+        note: opts.note?.trim() || null,
+        kind: opts.kind,
+        maxClips: single ? 1 : Math.min(Math.max(opts.maxClips ?? 2, 2), MAX_DROP_CLIPS),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + (single ? SINGLE_TTL_MS : MULTI_TTL_MS)),
+      })
+      .returning();
+    return row!;
+  });
 }
 
-export async function listDropLinkRows(db: Db, userId: string): Promise<DropLinkRow[]> {
+export async function listDropLinkRows(db: Pick<Db, 'select'>, userId: string): Promise<DropLinkRow[]> {
   return db.select().from(dropLinks).where(eq(dropLinks.userId, userId)).orderBy(desc(dropLinks.createdAt));
 }
 

@@ -6,12 +6,12 @@ import { clips, gifs } from '../src/db/schema.js';
 import { createUser, makeTestApp, sessionFor, type TestApp } from './helpers.js';
 
 /** Reads a stored (uncompressed) zip through its central directory: name → contents, checking each CRC. */
-function unzip(zip: Buffer): Map<string, { data: Buffer; date: number }> {
+function unzip(zip: Buffer): Map<string, { data: Buffer; date: number; time: number }> {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   expect(end).toBe(zip.length - 22);
   const count = zip.readUInt16LE(end + 10);
   let at = zip.readUInt32LE(end + 16);
-  const files = new Map<string, { data: Buffer; date: number }>();
+  const files = new Map<string, { data: Buffer; date: number; time: number }>();
   for (let i = 0; i < count; i++) {
     expect(zip.readUInt32LE(at)).toBe(0x02014b50);
     const crc = zip.readUInt32LE(at + 16);
@@ -25,7 +25,7 @@ function unzip(zip: Buffer): Map<string, { data: Buffer; date: number }> {
     const start = offset + 30 + zip.readUInt16LE(offset + 26) + zip.readUInt16LE(offset + 28);
     const data = zip.subarray(start, start + size);
     expect(crc32(data)).toBe(crc);
-    files.set(name, { data, date: zip.readUInt16LE(at + 14) });
+    files.set(name, { data, date: zip.readUInt16LE(at + 14), time: zip.readUInt16LE(at + 12) });
     at += 46 + nameLength + extra;
   }
   return files;
@@ -76,6 +76,18 @@ describe('download all my clips', () => {
     expect(files.get('GIFs/2026-12-03 Loop.gif')!.data.toString()).toBe('gif');
     // 2026-12-01 as an MS-DOS date.
     expect(files.get('Clips/2026-12-01 Clutch_ 1v4_.mp4')!.date).toBe(((2026 - 1980) << 9) | (12 << 5) | 1);
+  });
+
+  it("names and dates files in Slovak time, where the site shows its dates", async () => {
+    const alice = await createUser(t.db, { username: 'alice' });
+    const { headers } = await sessionFor(t.db, alice.id);
+    // 23:30 UTC on 1 Dec is 00:30 on 2 Dec in Slovakia.
+    await addClip(alice.id, 'aaaaaaaaaaa5', { title: 'Late', recordedAt: new Date('2026-12-01T23:30:10Z') }, 'aaaaaaaaaaa5.mp4', 'late');
+    const files = unzip((await t.app.inject({ method: 'GET', url: '/api/me/clips.zip', headers })).rawPayload);
+    const late = files.get('Clips/2026-12-02 Late.mp4');
+    expect(late).toBeDefined();
+    expect(late!.date).toBe(((2026 - 1980) << 9) | (12 << 5) | 2);
+    expect(late!.time).toBe((0 << 11) | (30 << 5) | (10 >> 1));
   });
 
   it('says so when there is nothing to download, and needs a login', async () => {

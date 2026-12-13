@@ -88,6 +88,8 @@ impl PlayerCache {
         if let Some(d) = downloads.get(url) {
             let phase = lock(&d.progress).phase;
             if phase == Phase::Running || (phase == Phase::Done && d.done.is_file()) {
+                // Back to a clip whose download was just cancelled (and hasn't stopped yet): keep it.
+                d.cancelled.store(false, Ordering::SeqCst);
                 return d.clone();
             }
         }
@@ -223,10 +225,12 @@ impl Download {
     }
 
     fn finish(&self, ok: bool) {
-        self.update(|p| p.phase = if ok { Phase::Done } else { Phase::Failed });
+        // The partial file goes before the failure shows: a new open of the clip may then start a
+        // download into the same path, which this must not delete.
         if !ok {
             let _ = std::fs::remove_file(&self.part);
         }
+        self.update(|p| p.phase = if ok { Phase::Done } else { Phase::Failed });
     }
 
     /// Waits until `ready` holds, the download fails, or `timeout` passes.
@@ -432,6 +436,21 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(parts(), 0, "the cancelled download's partial file is gone");
+    }
+
+    #[test]
+    fn going_back_to_a_clip_before_its_download_stopped_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, count) = serve_at(1_000_000, vec![Answer::Body], Duration::from_millis(200));
+        let (second, _) = serve(300_000, vec![Answer::Body]);
+        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let a = cache.open(&first);
+        a.wait_for(64 * 1024, T).unwrap();
+        cache.open(&second);
+        let again = cache.open(&first);
+        assert!(Arc::ptr_eq(&a, &again), "the running download is reused");
+        again.wait_for(1_000_000, T).unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1, "downloaded once");
     }
 
     #[test]

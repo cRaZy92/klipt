@@ -50,6 +50,12 @@ describe('making drop links', () => {
     expect(res.json()).toMatchObject({ error: 'too_many_drop_links' });
   });
 
+  it('at most 10 open links, also when asked for many at once', async () => {
+    const codes = (await Promise.all(Array.from({ length: 15 }, () => make({ kind: 'single' })))).map((r) => r.statusCode);
+    expect(codes.filter((c) => c === 201)).toHaveLength(10);
+    expect(codes.filter((c) => c === 409)).toHaveLength(5);
+  });
+
   it('lists your links only', async () => {
     await make({ kind: 'single' });
     await make({ kind: 'single' }, bob);

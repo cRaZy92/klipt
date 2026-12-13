@@ -405,8 +405,11 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .share-people a:hover { color: var(--accent-text); }
 .reactions { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 16px; padding: 16px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--border); }
 .reactions h2 { margin: 0; font-size: 1rem; letter-spacing: -0.01em; }
-.rx-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.rx { display: inline-flex; align-items: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 14px var(--font); cursor: pointer; transition: transform .12s var(--ease-out), border-color .12s, background .12s; }
+/* Six even columns: as wrapping buttons the sixth fell onto a line of its own, in the side panel
+   and on phones alike. */
+.rx-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 360px) { .rx-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rx { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 44px; min-width: 0; padding: 0 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 14px var(--font); cursor: pointer; transition: transform .12s var(--ease-out), border-color .12s, background .12s; }
 .rx:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-2); }
 .rx:active:not(:disabled) { transform: scale(.94); }
 .rx.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
@@ -758,8 +761,16 @@ kbd { font-family: var(--font); font-weight: 650; font-size: .82em; padding: 2px
 .frame-silver { --ring: linear-gradient(140deg, #ffffff, #8e97a6 50%, #e4e8ef); }
 .frame-gold { --ring: linear-gradient(140deg, #fff1a8, #d39b18 50%, #ffd75e); box-shadow: 0 0 12px rgba(255, 201, 77, 0.35); }
 .frame-rainbow { --ring: conic-gradient(#ff5d6c, #ffb547, #ffe66d, #3ccf8e, #4dabff, #9b7bff, #ff5d6c); }
-.frame-pulse { --ring: linear-gradient(140deg, #ffd6f5, #c04cff 50%, #5b8cff); animation: klipt-pulse 2.4s ease-in-out infinite; }
+/* Pulses a few times when it shows up, and while hovered. Never endlessly: in Klipt's window on
+   Linux (WebKitGTK) any running animation redraws the whole window every frame, so one pulsing
+   avatar on screen kept the app busy as long as it was there (no matter how it was animated). */
+.frame-pulse { --ring: linear-gradient(140deg, #ffd6f5, #c04cff 50%, #5b8cff); animation: klipt-pulse 2.4s ease-in-out 3; }
+.frame-pulse:hover { animation: klipt-pulse-hover 2.4s ease-in-out infinite; }
 @keyframes klipt-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(192, 76, 255, 0.5); }
+  50% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); }
+}
+@keyframes klipt-pulse-hover {
   0%, 100% { box-shadow: 0 0 0 0 rgba(192, 76, 255, 0.5); }
   50% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); }
 }

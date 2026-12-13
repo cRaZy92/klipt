@@ -37,7 +37,7 @@ import { mediaFileName } from '../clips/files.js';
 import { removeTusFiles } from '../uploads/tus.js';
 import { avatarUrl } from './ref.js';
 import { listNotices } from './notices.js';
-import { zipSize, zipStream, type ZipEntry } from './zip.js';
+import { wallDay, zipSize, zipStream, type ZipEntry } from './zip.js';
 
 const deleteBody = z.object({ password: z.string().min(1).max(1024) });
 
@@ -288,7 +288,7 @@ export async function clipArchiveEntries(db: Db, dataDir: string, userId: string
   for (const item of items) {
     const info = await stat(item.path).catch(() => null);
     if (!info?.isFile()) continue;
-    const day = item.when.toISOString().slice(0, 10);
+    const day = wallDay(item.when);
     const title = item.title.replace(UNSAFE_NAME, '_').replace(/[. ]+$/, '').trim().slice(0, 100) || 'Untitled';
     const base = `${item.folder}/${day} ${title}`;
     let name = `${base}.${item.ext}`;

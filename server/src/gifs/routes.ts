@@ -19,6 +19,11 @@ import { addNotice } from '../users/notices.js';
 export const MAX_GIF_BYTES = 15 * 1024 * 1024;
 /** The longest GIF kept, with some room over the app's 10 s for rounding. */
 export const MAX_GIF_MS = 11_000;
+/**
+ * The longest side a GIF may have. The app makes them at most 480 px; a tiny file can claim a
+ * huge picture, and every frame of it would take hundreds of MB to show.
+ */
+export const MAX_GIF_SIDE = 2048;
 /** A name `/media/` serves as a GIF: `<id>.gif`. Group 1 is the id. */
 export const GIF_FILE = /^([A-Za-z0-9_-]{12})\.gif$/;
 
@@ -91,6 +96,9 @@ export async function gifRoutes(app: FastifyInstance): Promise<void> {
       await writeFile(tmp, body);
       const info = await probeGif(tmp);
       if (!info) return reply.code(422).send({ error: 'not_a_gif', message: "That file isn't a GIF." });
+      if (info.width > MAX_GIF_SIDE || info.height > MAX_GIF_SIDE) {
+        return reply.code(422).send({ error: 'gif_too_big', message: `A GIF can be at most ${MAX_GIF_SIDE} pixels wide and high.` });
+      }
       if (info.durationMs > MAX_GIF_MS) {
         return reply.code(422).send({ error: 'gif_too_long', message: 'A GIF can be at most 10 seconds long.' });
       }

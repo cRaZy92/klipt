@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clockLabel, loadPlayerPrefs, nextSpeed, playerKey, savePlayerPrefs } from "./player";
+import { START_RETRY_MS, START_STALL_MS, clockLabel, loadPlayerPrefs, nextSpeed, playerKey, savePlayerPrefs, startAction } from "./player";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -83,5 +83,25 @@ describe("player prefs", () => {
     storage.setItem("klipt.player", "{nope");
     vi.stubGlobal("localStorage", storage);
     expect(loadPlayerPrefs()).toEqual({ volume: 1, muted: false });
+  });
+});
+
+describe("startAction", () => {
+  const base = { now: 10_000, lastPlay: 10_000, lastProgress: 10_000, paused: true, reloads: 0 };
+  it("waits right after play() was asked for", () => {
+    expect(startAction(base)).toBe("wait");
+  });
+  it("asks again while the clip stays paused", () => {
+    expect(startAction({ ...base, now: base.now + START_RETRY_MS })).toBe("play");
+    expect(startAction({ ...base, now: base.now + START_RETRY_MS, paused: false })).toBe("wait");
+  });
+  it("reloads once when nothing happens, then gives up", () => {
+    const stuck = { ...base, now: base.now + START_STALL_MS };
+    expect(startAction(stuck)).toBe("reload");
+    expect(startAction({ ...stuck, reloads: 1 })).toBe("give-up");
+  });
+  it("waits for a slow download that keeps making progress", () => {
+    const now = base.now + START_STALL_MS * 3;
+    expect(startAction({ ...base, now, lastPlay: now - 100, lastProgress: now - 500 })).toBe("wait");
   });
 });

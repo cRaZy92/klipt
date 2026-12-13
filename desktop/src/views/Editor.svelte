@@ -60,6 +60,7 @@
   import { editorKeyAction, keyTarget, RELEASES_FOCUS } from "../lib/editorKeys";
   import { toast } from "../lib/toasts.svelte";
   import { pickThumbnailImage } from "../lib/thumbnailImage";
+  import { releaseVideo } from "../lib/releaseVideo";
   import { isBusy, uploads } from "../lib/uploads.svelte";
   import DeleteClipDialog from "../components/DeleteClipDialog.svelte";
   import Icon from "../components/Icon.svelte";
@@ -848,7 +849,20 @@
   }
 
   let unfreezeTimer: ReturnType<typeof setTimeout> | undefined;
-  function unfreezeAfterPaint() {
+  /**
+   * Changes the video's speed (to follow the audio) behind the last frame: on WebKitGTK each rate
+   * change restarts the video's pipeline for a moment, which showed as a black flicker.
+   */
+  function setRate(rate: number) {
+    if (!video || video.playbackRate === rate) return;
+    const cover = !video.paused && !video.seeking;
+    if (cover) freezeFrame();
+    video.playbackRate = rate;
+    if (cover) unfreezeAfterPaint(2);
+  }
+
+  /** Hides the frozen frame once the video has painted `frames` new frames (or a moment passed). */
+  function unfreezeAfterPaint(frames = 1) {
     clearTimeout(unfreezeTimer);
     const done = () => {
       clearTimeout(unfreezeTimer);
@@ -860,8 +874,13 @@
       }
     };
     const v = video as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | undefined;
-    v?.requestVideoFrameCallback?.(() => requestAnimationFrame(done));
-    unfreezeTimer = setTimeout(done, 250);
+    // A frame already on its way when the change was asked for can come first: wait for more.
+    const onFrame = (left: number) => () => {
+      if (left <= 1) requestAnimationFrame(done);
+      else v?.requestVideoFrameCallback?.(onFrame(left - 1));
+    };
+    v?.requestVideoFrameCallback?.(onFrame(frames));
+    unfreezeTimer = setTimeout(done, frames > 1 ? 400 : 250);
   }
 
   /** Moves the video's picture (not the audio). */
@@ -1023,6 +1042,8 @@
   }
 
   function pause() {
+    // The stuck-video watch starts over on the next play.
+    stuckAt = -1;
     const wasStarting = starting;
     starting = false;
     clearTimeout(startTimer);
@@ -1055,9 +1076,45 @@
     video.pause();
   }
 
+  // Playing, but the picture doesn't move (WebKitGTK sometimes ignores play(), its pipeline hangs,
+  // or the data stops coming): ask again after a moment, then reload the video where the playhead
+  // is, again while it stays stuck. A seek or reload that never lands counts too: with no data a
+  // seek stays pending for good, and the editor's catch-up seeks kept it that way.
+  const BUSY = -2;
+  let stuckAt = -1;
+  let stuckSince = 0;
+  let stuckPlayed = false;
+  const STUCK_PLAY_MS = 2000;
+  const STUCK_RELOAD_MS = 6000;
+  function kickStuckVideo() {
+    if (!video || mediaError) {
+      stuckAt = -1;
+      return;
+    }
+    const now = performance.now();
+    const busy = video.seeking || pendingSeek !== null || reloadAtMs !== null;
+    const at = busy ? BUSY : video.currentTime;
+    if (at !== stuckAt) {
+      stuckAt = at;
+      stuckSince = now;
+      stuckPlayed = false;
+      return;
+    }
+    const still = now - stuckSince;
+    if (still >= STUCK_RELOAD_MS) {
+      stuckSince = now;
+      stuckPlayed = false;
+      reloadVideo();
+    } else if (!busy && !stuckPlayed && still >= STUCK_PLAY_MS) {
+      stuckPlayed = true;
+      video.play().catch(() => {});
+    }
+  }
+
   /** Each frame while playing: the playhead follows the audio, and the video follows both. */
   function follow() {
     if (!video) return;
+    kickStuckVideo();
     if (silent) {
       followVideo();
       return;
@@ -1103,9 +1160,9 @@
     if (video.seeking || pendingSeek !== null) return;
     const correction = videoCorrection(video.currentTime * 1000, ms, seekAverageMs, seg.to, video.playbackRate);
     if (!correction) {
-      if (video.playbackRate !== 1) video.playbackRate = 1;
+      setRate(1);
     } else if ("rate" in correction) {
-      if (video.playbackRate !== correction.rate) video.playbackRate = correction.rate;
+      setRate(correction.rate);
     } else {
       video.playbackRate = 1;
       seekVideo(correction.seekMs);
@@ -1125,10 +1182,44 @@
     startPlayback(position >= last.end - 50 ? playRanges[0].start : position);
   }
 
-  /** The video can't be played: stop the sound too, or it would play on with no way to pause. */
+  /**
+   * The video can't be played: stop the sound too, or it would play on with no way to pause.
+   * WebKitGTK's pipeline sometimes fails once for no lasting reason (after a suspend, say), so the
+   * first error reloads the video where it was; only a second one shows the error.
+   */
   function onmediaerror() {
-    mediaError = true;
     if (playing) pause();
+    if (!video || mediaReloads >= 1) {
+      mediaError = true;
+      frozen = false;
+      reloadAtMs = null;
+      return;
+    }
+    mediaReloads++;
+    reloadVideo();
+  }
+
+  /** Errors reloaded since the clip opened (or since Retry). */
+  let mediaReloads = 0;
+  /** Where a reloaded video goes back to (ms). */
+  let reloadAtMs: number | null = null;
+
+  /** Loads the video again and puts it back at the playhead (playing on, if it was). */
+  function reloadVideo() {
+    if (!video) return;
+    // Seeks of the old load never land: the reload goes to the playhead instead.
+    pendingSeek = null;
+    seekStartedAt = null;
+    reloadAtMs = position;
+    // The last frame stays up until the reloaded video lands there (its `seeked`).
+    freezeFrame();
+    video.load();
+  }
+
+  function retryMedia() {
+    mediaError = false;
+    mediaReloads = 0;
+    reloadVideo();
   }
 
   function onseeked() {
@@ -1150,10 +1241,23 @@
     unfreezeAfterPaint();
   }
 
+  // Closed: let go of the video's player now (WebKitGTK keeps it until garbage collection, and
+  // left-behind pipelines made the next clips start black or not at all).
+  $effect(() => {
+    const v = video;
+    return () => releaseVideo(v);
+  });
+
   function onloadedmetadata() {
     if (!video) return;
     // A (re)loaded video shows its own picture, not one left from a scrub.
     scrubFrame = null;
+    if (reloadAtMs !== null) {
+      seekStartedAt = performance.now();
+      video.currentTime = reloadAtMs / 1000;
+      reloadAtMs = null;
+      if (playing) video.play().catch(() => {});
+    }
     videoSize = { width: video.videoWidth, height: video.videoHeight };
     // The engine plays the sound: the video's own audio stays off (and muted) for good.
     const tracks = (video as HTMLVideoElement & { audioTracks?: Iterable<{ enabled: boolean }> }).audioTracks;
@@ -1918,6 +2022,7 @@
         <div class="media-error">
           <Icon name="alert" size={28} />
           <p>{t("editor.cantPlay")}</p>
+          <button class="btn btn-sm" onclick={retryMedia}><Icon name="retry" size={15} /> {t("common.retry")}</button>
         </div>
       {/if}
     </div>

@@ -174,7 +174,11 @@
                       autofocus
                       onkeydown={(e) => {
                         if (e.key === "Enter") void saveRename();
-                        if (e.key === "Escape") renaming = null;
+                        if (e.key === "Escape") {
+                          // Stops the renaming, not the whole dialog.
+                          e.preventDefault();
+                          renaming = null;
+                        }
                       }}
                       onblur={saveRename}
                     />

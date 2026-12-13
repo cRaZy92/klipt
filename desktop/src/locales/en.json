@@ -1125,6 +1125,7 @@
   "picker.thumbnail": "Choose a picture for the thumbnail",
   "player.adminDeleteBody": "Its link stops working for everyone. {name} keeps their own copy, if they have one.",
   "player.albumTitle": "Put it in one of your albums",
+  "player.cantPlay": "This clip won't play right now.",
   "player.controls": "Player controls",
   "player.deleteAdmin": "Delete (admin)",
   "player.deletedToast": "Deleted “{title}” from the server",

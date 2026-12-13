@@ -15,6 +15,26 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Clips start playing more reliably in the player: if the video doesn't get going, Klipt asks
+  again, reloads it, then tries the server directly, and shows "Retry" instead of a black box.
+- Fewer black flashes: the thumbnail stays up until the first frame is on screen, and the last
+  frame stays up while you skip around in the player or while the editor keeps the picture in
+  step with the sound.
+- Closed players and editors let go of their video at once (Linux), so clips you open later no
+  longer start black or not at all.
+- A clip that stops part way in the player gets going again by itself, from where it stopped,
+  instead of staying frozen; if it keeps stopping, Klipt plays it straight from the server.
+- Going straight back to a clip you just left no longer makes it start over or fall back to the
+  slower way of loading it.
+- Escape closes only the window on top: cancelling a "Turn off this link?" question (or renaming
+  a clip in the drop links window) no longer closes the window behind it too.
+- The editor tries once more by itself when its video fails, and "Retry" under the error loads it
+  again without closing the clip.
+- Klipt uses far less CPU while a friend with the pulsing avatar frame is on screen (Linux): the
+  frame pulses a few times when it shows up and while you hover it, instead of nonstop.
+- In the editor, a picture that stops while the sound plays on (after you press play, or when the
+  clip's data stops coming) gets a nudge, then reloads at the playhead, again if it has to.
+
 ## 1.15.1 — 2026-12-12
 
 ### Fixed

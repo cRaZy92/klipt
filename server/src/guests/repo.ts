@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { clipGuestTags, clipTags, clips, invites, tagGuests } from '../db/schema.js';
+import { clipGuestTags, clipTags, clips, invites, tagGuests, users } from '../db/schema.js';
 import { activeInvite } from '../admin/queries.js';
 
 /** The longest name a guest can have. */
@@ -39,6 +39,9 @@ type Tx = Pick<Db, 'select' | 'insert' | 'delete' | 'update'>;
  * cleaned). A name the owner used before is the same guest; a new one is made.
  */
 export async function setGuestTags(tx: Tx, ownerId: string, clipId: string, names: string[]): Promise<void> {
+  // One change to the owner's guests at a time: another clip's change may delete a guest (no
+  // longer in any clip) just as this one tags a clip with it, or both may tag the same clip.
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for('no key update');
   await tx.delete(clipGuestTags).where(eq(clipGuestTags.clipId, clipId));
   if (names.length > 0) {
     await tx

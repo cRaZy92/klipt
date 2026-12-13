@@ -61,6 +61,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 # shellcheck disable=SC2086
 if kill -0 $pids 2>/dev/null; then kill -9 $pids 2>/dev/null || true; sleep 0.5; fi
-# Detached from this terminal, so closing it doesn't take Klipt along.
-setsid -f klipt-desktop >/dev/null 2>&1 </dev/null
+# Detached from this terminal, so closing it doesn't take Klipt along. And in its own
+# app-<app id> systemd scope, the way the app menu starts it: the GlobalShortcuts portal names
+# the app from that scope, so started plainly from here KDE would see the terminal (e.g.
+# "Alacritty") as a new app asking for Klipt's keys, which Klipt itself already holds.
+if command -v systemd-run >/dev/null 2>&1; then
+  setsid -f systemd-run --user --scope --quiet --unit="app-app.klipt.Klipt-$$" klipt-desktop >/dev/null 2>&1 </dev/null
+else
+  setsid -f klipt-desktop >/dev/null 2>&1 </dev/null
+fi
 echo "Klipt restarted on the new version."

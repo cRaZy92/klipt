@@ -19,6 +19,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   step with the sound.
 - Closed players and editors let go of their video at once (Linux), so clips you open later no
   longer start black or not at all.
+- A clip that stops part way in the player gets going again by itself, from where it stopped,
+  instead of staying frozen.
+- The editor tries once more by itself when its video fails, and "Retry" under the error loads it
+  again without closing the clip.
 
 ## 1.15.1 — 2026-12-12
 

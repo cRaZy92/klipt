@@ -170,10 +170,13 @@
   /** Tries the next source: the server's own URL after the cache, then an error with Retry. */
   function failOver() {
     disarmStart();
+    // The next source goes on from here, behind the last frame.
+    if (video && video.currentTime > 0) resumeAt = video.currentTime;
+    holdFrame();
     if (cached) {
       cached = false;
       src = clip.videoUrl;
-      armStart();
+      armStart(started);
       return;
     }
     if (video) releaseVideo(video);
@@ -201,10 +204,14 @@
   let reloads = 0;
   let startWatch: ReturnType<typeof setInterval> | undefined;
 
-  function armStart() {
+  /**
+   * Watches the clip until it plays. `midClip`: it played already and stalled (or a source failed
+   * part way); a pause from the user still ends the watch then.
+   */
+  function armStart(midClip = false) {
     disarmStart();
     starting = true;
-    started = false;
+    started = midClip;
     reloads = 0;
     lastTime = -1;
     lastPlay = lastProgress = performance.now();
@@ -248,6 +255,7 @@
       reloads++;
       lastProgress = now;
       resumeAt = video.currentTime;
+      holdFrame();
       video.load(); // loadedmetadata plays it again
     } else if (action === "give-up") failOver();
   }
@@ -273,6 +281,34 @@
   function oncanplay() {
     progressed();
     if (starting && video?.paused && performance.now() - lastPlay > 300) askPlay();
+  }
+
+  // A clip that stops moving part way (data stopped coming, or WebKitGTK's pipeline hung) is
+  // watched like a starting one: asked again, reloaded where it was, then failed over.
+  let stillSince = 0;
+  let stillAt = -1;
+  const STALL_CHECK_MS = 4000;
+  function checkPlaying() {
+    if (!video || starting || !started || video.paused || video.ended || video.seeking) {
+      stillAt = -1;
+      return;
+    }
+    const now = performance.now();
+    if (video.currentTime !== stillAt) {
+      stillAt = video.currentTime;
+      stillSince = now;
+    } else if (now - stillSince >= STALL_CHECK_MS) {
+      stillAt = -1;
+      armStart(true);
+    }
+  }
+  $effect(() => {
+    const timer = setInterval(checkPlaying, 1000);
+    return () => clearInterval(timer);
+  });
+
+  function onwaiting() {
+    if (started && !starting && video && !video.paused) armStart(true);
   }
 
   function onpause() {
@@ -305,6 +341,13 @@
 
   function onloadeddata() {
     progressed();
+    if (frozen) {
+      // Reloaded behind the last frame: drop it once the new one shows.
+      clearTimeout(unfreezeTimer);
+      unfreezeTimer = afterFrame(() => {
+        if (!video?.seeking) frozen = false;
+      }, 1500);
+    }
     if (!covered) return;
     // Without frame callbacks the first `playing` + time update uncovers it instead.
     if ((video as FrameVideo | undefined)?.requestVideoFrameCallback) afterFrame(() => (covered = false), 4000);
@@ -317,6 +360,11 @@
   }
 
   function onseeking() {
+    holdFrame();
+  }
+
+  /** Puts the frame on screen over the video until a new one is painted (a seek or a reload). */
+  function holdFrame() {
     if (!video || !freeze || frozen || covered || video.videoWidth === 0) return;
     freeze.width = video.videoWidth;
     freeze.height = video.videoHeight;
@@ -621,6 +669,7 @@
           {onseeking}
           {onseeked}
           onprogress={progressed}
+          {onwaiting}
           onerror={onvideoerror}
           onended={() => (ended = true)}
           onplay={() => {

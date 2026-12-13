@@ -1144,10 +1144,37 @@
     startPlayback(position >= last.end - 50 ? playRanges[0].start : position);
   }
 
-  /** The video can't be played: stop the sound too, or it would play on with no way to pause. */
+  /**
+   * The video can't be played: stop the sound too, or it would play on with no way to pause.
+   * WebKitGTK's pipeline sometimes fails once for no lasting reason (after a suspend, say), so the
+   * first error reloads the video where it was; only a second one shows the error.
+   */
   function onmediaerror() {
-    mediaError = true;
     if (playing) pause();
+    if (!video || mediaReloads >= 1) {
+      mediaError = true;
+      return;
+    }
+    mediaReloads++;
+    reloadVideo();
+  }
+
+  /** Errors reloaded since the clip opened (or since Retry). */
+  let mediaReloads = 0;
+  /** Where a reloaded video goes back to (ms). */
+  let reloadAtMs: number | null = null;
+
+  function reloadVideo() {
+    if (!video) return;
+    reloadAtMs = position;
+    frozen = false;
+    video.load();
+  }
+
+  function retryMedia() {
+    mediaError = false;
+    mediaReloads = 0;
+    reloadVideo();
   }
 
   function onseeked() {
@@ -1180,6 +1207,10 @@
     if (!video) return;
     // A (re)loaded video shows its own picture, not one left from a scrub.
     scrubFrame = null;
+    if (reloadAtMs !== null) {
+      video.currentTime = reloadAtMs / 1000;
+      reloadAtMs = null;
+    }
     videoSize = { width: video.videoWidth, height: video.videoHeight };
     // The engine plays the sound: the video's own audio stays off (and muted) for good.
     const tracks = (video as HTMLVideoElement & { audioTracks?: Iterable<{ enabled: boolean }> }).audioTracks;
@@ -1946,6 +1977,7 @@
         <div class="media-error">
           <Icon name="alert" size={28} />
           <p>{t("editor.cantPlay")}</p>
+          <button class="btn btn-sm" onclick={retryMedia}><Icon name="retry" size={15} /> {t("common.retry")}</button>
         </div>
       {/if}
     </div>

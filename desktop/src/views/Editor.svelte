@@ -1042,6 +1042,8 @@
   }
 
   function pause() {
+    // The stuck-video watch starts over on the next play.
+    stuckAt = -1;
     const wasStarting = starting;
     starting = false;
     clearTimeout(startTimer);
@@ -1074,9 +1076,39 @@
     video.pause();
   }
 
+  // Playing, but the picture doesn't move (WebKitGTK sometimes ignores play(), or its pipeline
+  // hangs): ask again after a moment, then reload the video where the playhead is.
+  let stuckAt = -1;
+  let stuckSince = 0;
+  let stuckKicks = 0;
+  const STUCK_PLAY_MS = 2000;
+  const STUCK_RELOAD_MS = 6000;
+  function kickStuckVideo() {
+    if (!video || mediaError || video.seeking || pendingSeek !== null || reloadAtMs !== null) {
+      stuckAt = -1;
+      return;
+    }
+    const now = performance.now();
+    if (video.currentTime !== stuckAt) {
+      stuckAt = video.currentTime;
+      stuckSince = now;
+      stuckKicks = 0;
+      return;
+    }
+    const still = now - stuckSince;
+    if (still >= STUCK_RELOAD_MS && stuckKicks < 2) {
+      stuckKicks = 2;
+      reloadVideo();
+    } else if (still >= STUCK_PLAY_MS && stuckKicks < 1) {
+      stuckKicks = 1;
+      video.play().catch(() => {});
+    }
+  }
+
   /** Each frame while playing: the playhead follows the audio, and the video follows both. */
   function follow() {
     if (!video) return;
+    kickStuckVideo();
     if (silent) {
       followVideo();
       return;
@@ -1153,6 +1185,8 @@
     if (playing) pause();
     if (!video || mediaReloads >= 1) {
       mediaError = true;
+      frozen = false;
+      reloadAtMs = null;
       return;
     }
     mediaReloads++;
@@ -1164,10 +1198,12 @@
   /** Where a reloaded video goes back to (ms). */
   let reloadAtMs: number | null = null;
 
+  /** Loads the video again and puts it back at the playhead (playing on, if it was). */
   function reloadVideo() {
     if (!video) return;
     reloadAtMs = position;
-    frozen = false;
+    // The last frame stays up until the reloaded video lands there (its `seeked`).
+    freezeFrame();
     video.load();
   }
 
@@ -1208,8 +1244,10 @@
     // A (re)loaded video shows its own picture, not one left from a scrub.
     scrubFrame = null;
     if (reloadAtMs !== null) {
+      seekStartedAt = performance.now();
       video.currentTime = reloadAtMs / 1000;
       reloadAtMs = null;
+      if (playing) video.play().catch(() => {});
     }
     videoSize = { width: video.videoWidth, height: video.videoHeight };
     // The engine plays the sound: the video's own audio stays off (and muted) for good.

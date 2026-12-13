@@ -23,6 +23,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   instead of staying frozen.
 - The editor tries once more by itself when its video fails, and "Retry" under the error loads it
   again without closing the clip.
+- In the editor, a picture that stays still after you press play gets a nudge, then reloads at
+  the playhead, instead of the sound playing over a frozen frame.
 
 ## 1.15.1 — 2026-12-12
 

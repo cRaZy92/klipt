@@ -48,8 +48,10 @@ enum Served {
     /// A file on this PC.
     File {
         path: PathBuf,
-        /// Served as picture-only: the offsets of its audio tracks' handler types (see `mp4_mute`).
-        video_only: Option<Arc<[u64]>>,
+        /// Served as picture-only: its audio tracks' handler types are swapped (see `mp4_mute`).
+        /// Where they are is read again for each request, so a file replaced at the same path
+        /// (a moved or re-imported clip) is never patched at the old file's offsets.
+        video_only: bool,
     },
     /// A clip on the server, through the read-ahead cache.
     Remote { url: String },
@@ -137,17 +139,15 @@ impl MediaServer {
     fn register(&self, path: &Path, video_only: bool) -> String {
         let mut files = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((token, _)) = files.iter().find(|(_, s)| {
-            matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && v.is_some() == video_only)
+            matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && *v == video_only)
         }) {
             return format!("http://127.0.0.1:{}/{}", self.port, token);
         }
-        let video_only = video_only.then(|| {
-            let offsets = File::open(path).and_then(|mut f| crate::mp4_mute::audio_handler_offsets(&mut f));
-            Arc::from(offsets.unwrap_or_else(|e| {
+        if video_only {
+            if let Err(e) = File::open(path).and_then(|mut f| crate::mp4_mute::audio_handler_offsets(&mut f)) {
                 crate::elog!("klipt: can't read the tracks of {}, serving it with sound: {e}", path.display());
-                Vec::new()
-            }))
-        });
+            }
+        }
         let token = uuid::Uuid::new_v4().simple().to_string();
         files.insert(token.clone(), Served::File { path: path.to_path_buf(), video_only });
         format!("http://127.0.0.1:{}/{}", self.port, token)
@@ -216,8 +216,10 @@ fn handle(stream: TcpStream, files: &Mutex<HashMap<String, Served>>, cache: &Pla
     if method == "HEAD" || len == 0 {
         return Ok(());
     }
+    // This file's own offsets (unreadable tracks: served as it is, as logged at registration).
+    let offsets = if video_only { crate::mp4_mute::audio_handler_offsets(&mut file).unwrap_or_default() } else { Vec::new() };
     file.seek(SeekFrom::Start(start))?;
-    match video_only.filter(|offsets| !offsets.is_empty()) {
+    match (!offsets.is_empty()).then_some(offsets) {
         None => {
             io::copy(&mut file.take(len), &mut out)?;
         }
@@ -527,6 +529,23 @@ mod tests {
         let (from, to) = (offsets[0] + 2, offsets[0] + 9);
         let part = body(&muted, &format!("Range: bytes={from}-{to}\r\n"));
         assert_eq!(part, expected[from as usize..=to as usize]);
+    }
+
+    #[test]
+    fn a_video_only_file_replaced_at_its_path_is_patched_at_its_own_offsets() {
+        let fixture = crate::ffmpeg::tests::fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        std::fs::write(&path, vec![b'x'; 4096]).unwrap(); // no tracks to find yet
+        let server = test_server();
+        let url = server.url_for_video_only(&path);
+        std::fs::copy(fixture, &path).unwrap(); // a different file at the same path
+
+        let (_, data) = split(&fetch(&server, &url, ""));
+        let mut expected = std::fs::read(fixture).unwrap();
+        let offsets = crate::mp4_mute::audio_handler_offsets(&mut File::open(fixture).unwrap()).unwrap();
+        crate::mp4_mute::apply(&mut expected, 0, &offsets);
+        assert_eq!(data, expected);
     }
 
     #[test]

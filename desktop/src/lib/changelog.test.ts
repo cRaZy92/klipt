@@ -66,3 +66,22 @@ describe("notesToShow", () => {
     expect(compareVersions("1.2.2", "1.2.2")).toBe(0);
   });
 });
+
+describe("dev builds", () => {
+  const entry = (version: string) => ({ version, date: null, groups: [] });
+  const entries = [entry("1.15.2"), entry("1.15.1")];
+
+  it("orders a dev build before its release", () => {
+    expect(compareVersions("1.15.2-dev.412", "1.15.2")).toBeLessThan(0);
+    expect(compareVersions("1.15.2-dev.412", "1.15.1")).toBeGreaterThan(0);
+    expect(compareVersions("1.15.2-dev.413", "1.15.2-dev.412")).toBeGreaterThan(0);
+  });
+
+  it("shows a release's notes after its dev builds", () => {
+    expect(notesToShow(entries, "1.15.2", "1.15.2-dev.412", true).map((e) => e.version)).toEqual(["1.15.2"]);
+  });
+
+  it("shows no notes for a dev build", () => {
+    expect(notesToShow(entries, "1.15.2-dev.412", "1.15.1", true)).toEqual([]);
+  });
+});

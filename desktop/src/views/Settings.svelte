@@ -104,6 +104,10 @@
     { value: "native", label: t("settings.resolutionNative") },
   ]);
 
+  const CHANNELS = $derived<{ value: Settings["updateChannel"]; label: string }[]>([
+    { value: "stable", label: t("settings.updateChannelStable") },
+    { value: "dev", label: t("settings.updateChannelDev") },
+  ]);
   const QUALITIES = $derived<{ value: Quality; label: string }[]>([
     { value: "low", label: t("settings.qualityLow", { mbps: PRESET_KBPS.low / 1000 }) },
     { value: "medium", label: t("settings.qualityMedium", { mbps: PRESET_KBPS.medium / 1000 }) },
@@ -722,6 +726,7 @@
     saveNotification: "general",
     friendNotifications: "general",
     copyLinkOnUpload: "general",
+    updateChannel: "about",
   };
   const tabOf = (field: string): Tab => FIELD_TAB[field] ?? "recording";
   const tabsWithErrors = $derived(new Set(Object.keys(fieldErrors).map(tabOf)));
@@ -1571,6 +1576,13 @@
           <span class="update-result error"><Icon name="alert" size={16} /> {updateCheck.error}</span>
         {/if}
       </div>
+      {#if account.isAdmin}
+        <div class="row channel">
+          <span class="label" id="channel-label">{t("settings.updateChannel")}</span>
+          <Select bind:value={draft.updateChannel} labelledby="channel-label" options={CHANNELS} />
+          <small class="muted">{t("settings.updateChannelHint")}</small>
+        </div>
+      {/if}
       {#if updateCheck.result?.status === "available"}
         {@const found = updateCheck.result}
         <div class="update-found">

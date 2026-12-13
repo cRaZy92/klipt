@@ -1082,7 +1082,7 @@ export const api = {
   /** Closes the hidden window to free its memory; answers `release-window-check`. */
   releaseWindow: () => invoke<void>("release_window"),
   /** The update announced last (`update-available`), for a window that opened after it. */
-  pendingUpdate: () => invoke<{ version: string; command: string | null } | null>("pending_update"),
+  pendingUpdate: () => invoke<{ version: string; command: string | null; downgrade: boolean } | null>("pending_update"),
   /** How many library clips (and bytes) sit in `from`, the old clips folder, to move to the current one. */
   clipsToMove: (from: string) => invoke<{ count: number; bytes: number }>("clips_to_move", { from }),
   /** Starts moving them; returns the move's job id (progress in the Jobs list, `clips-moved` at the end). */
@@ -1147,7 +1147,9 @@ export interface Events {
    * A newer release is out. Windows installs it itself (`installUpdate`); on Linux `command` is
    * what the user runs in a terminal to install it.
    */
-  "update-available": { version: string; command: string | null };
+  "update-available": { version: string; command: string | null; downgrade: boolean };
+  /** The update channel changed: the update announced for the old one no longer applies. */
+  "update-cleared": null;
   /**
    * The window has been hidden a while. Answer with `releaseWindow` when closing it loses
    * nothing; it's asked again every minute while hidden.

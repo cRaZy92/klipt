@@ -47,17 +47,23 @@ export function parseChangelog(text: string): ChangelogEntry[] {
 
 export const CHANGELOG: ChangelogEntry[] = parseChangelog(raw);
 
+/** [major, minor, patch, pre-release number]; a release's pre-release number is Infinity. */
 function parts(v: string): number[] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  return m ? m.slice(1).map(Number) : null;
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z-]+\.(\d+))?$/.exec(v);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? Infinity : Number(m[4])];
 }
 
-/** a < b → negative, equal → 0; anything that isn't X.Y.Z sorts first. */
+/**
+ * a < b → negative, equal → 0; anything that isn't X.Y.Z sorts first. A dev build (X.Y.Z-dev.N)
+ * sorts before the release X.Y.Z, and by N among its kind.
+ */
 export function compareVersions(a: string, b: string): number {
   const x = parts(a);
   const y = parts(b);
   if (!x || !y) return (x ? 1 : 0) - (y ? 1 : 0);
-  return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+  return 0;
 }
 
 /**

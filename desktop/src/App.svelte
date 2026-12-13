@@ -75,7 +75,7 @@
   /** The "Report a problem" dialog from the account menu. */
   let feedbackKind = $state<FeedbackKind | null>(null);
   /** A newer version waiting to be installed; `command` installs it on Linux. */
-  let update = $state<{ version: string; command: string | null; installing: boolean } | null>(null);
+  let update = $state<{ version: string; command: string | null; downgrade: boolean; installing: boolean } | null>(null);
   /** Settings has unsaved changes (the editor saves by itself). */
   let viewDirty = $state(false);
   /** Friends' clips you haven't seen (the Feed tab's badge). */
@@ -168,7 +168,8 @@
       on("achievement", ({ title, body }) =>
         toast(`${title}. ${body}`, "success", { label: t("common.view"), run: () => go({ name: "achievements" }) }),
       ),
-      on("update-available", ({ version, command }) => (update = { version, command, installing: false })),
+      on("update-available", ({ version, command, downgrade }) => (update = { version, command, downgrade, installing: false })),
+      on("update-cleared", () => (update = null)),
       on("feed-new", ({ count }) => (feedNew = count)),
       // Closed to the tray or minimized: nothing keeps playing unseen (the editor pauses itself).
       onWindowHidden(() => {
@@ -569,12 +570,20 @@
         <div class="update-bar" role="status">
           <span class="update-icon"><Icon name="download" size={18} /></span>
           {#if update.command}
-            <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.outRun")}</span>
+            {#if update.downgrade}
+              <span class="update-text"><strong>{t("update.switchToStable", { version: update.version })}</strong> {t("settings.about.runInTerminal")}</span>
+            {:else}
+              <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.outRun")}</span>
+            {/if}
             <code class="update-command" title={update.command}>{update.command}</code>
             <button class="btn btn-sm btn-ghost" onclick={() => (update = null)}>{t("update.later")}</button>
             <button class="btn btn-sm btn-primary" onclick={copyUpdateCommand}>{t("common.copy")}</button>
           {:else}
-            <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.ready")}</span>
+            {#if update.downgrade}
+              <span class="update-text"><strong>{t("update.switchToStable", { version: update.version })}</strong></span>
+            {:else}
+              <span class="update-text"><strong>Klipt {update.version}</strong> {t("update.ready")}</span>
+            {/if}
             <button class="btn btn-sm btn-ghost" onclick={() => (update = null)} disabled={update.installing}>{t("update.later")}</button>
             <button class="btn btn-sm btn-primary" onclick={installUpdate} disabled={update.installing}>
               {#if update.installing}<span class="spinner"></span> {t("update.installing")}{:else}{t("update.restartToInstall")}{/if}

@@ -233,6 +233,8 @@ export interface Settings {
   onboarded: boolean;
   /** "system" (the PC's language) or a language code; changed only by `setLanguage`. */
   language: string;
+  /** Which builds updates come from (admins see the switch). */
+  updateChannel: "stable" | "dev";
 }
 
 /** The editor's input display: where it sits (its centre, as fractions of the frame), its size,

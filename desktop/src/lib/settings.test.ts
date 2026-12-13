@@ -33,6 +33,7 @@ const defaults: Settings = {
   inputCapture: false,
   onboarded: true,
   language: "system",
+  updateChannel: "stable",
 };
 
 const fields = (patch: Partial<Settings>) => validateSettings({ ...defaults, ...patch }).map((e) => e.field);

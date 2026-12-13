@@ -106,6 +106,19 @@ pub struct Settings {
     /// `i18n::LANGUAGES`. A string, not an enum, so a file from a newer Klipt with a language
     /// this one doesn't know still loads (it then follows the PC).
     pub language: String,
+    /// Which builds updates come from. Only admins see the switch; everyone else stays on Stable.
+    pub update_channel: UpdateChannel,
+}
+
+/// Where updates come from (see `update.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    /// The newest release.
+    #[default]
+    Stable,
+    /// The newest build of `main`.
+    Dev,
 }
 
 fn onboarded_when_missing() -> bool {
@@ -187,6 +200,7 @@ impl Default for Settings {
             input_capture: false,
             onboarded: false,
             language: "system".into(),
+            update_channel: UpdateChannel::Stable,
         }
     }
 }
@@ -457,6 +471,30 @@ mod tests {
         assert_eq!(Settings::load(dir.path()), Settings::default());
         assert_eq!(fs::read(dir.path().join(BACKUP_NAME)).unwrap(), b"{ not json");
         assert!(!dir.path().join(FILE_NAME).exists());
+    }
+
+    #[test]
+    fn update_channel_defaults_to_stable() {
+        assert_eq!(Settings::default().update_channel, UpdateChannel::Stable);
+    }
+
+    #[test]
+    fn settings_without_update_channel_load_as_stable() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE_NAME), br#"{"fps": 30}"#).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!(s.fps, 30);
+        assert_eq!(s.update_channel, UpdateChannel::Stable);
+    }
+
+    #[test]
+    fn update_channel_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings { update_channel: UpdateChannel::Dev, ..Settings::default() };
+        s.save(dir.path()).unwrap();
+        assert_eq!(Settings::load(dir.path()).update_channel, UpdateChannel::Dev);
+        let json = fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert!(json.contains(r#""updateChannel": "dev""#) || json.contains(r#""updateChannel":"dev""#), "{json}");
     }
 
     #[test]

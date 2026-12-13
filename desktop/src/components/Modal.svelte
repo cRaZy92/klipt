@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Open dialogs, the topmost last: Escape closes only that one, not the dialog it opened from. */
+  const open: symbol[] = [];
+</script>
+
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
   import type { Snippet } from "svelte";
@@ -24,8 +29,22 @@
     closable?: boolean;
   } = $props();
 
+  const me = Symbol();
+  $effect(() => {
+    open.push(me);
+    return () => {
+      const i = open.indexOf(me);
+      if (i >= 0) open.splice(i, 1);
+    };
+  });
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && closable) onclose();
+    // A field that used the Escape (a list it closed) said so; a dialog opened from this one goes first.
+    if (e.key !== "Escape" || e.defaultPrevented || open.at(-1) !== me) return;
+    if (closable) {
+      e.preventDefault();
+      onclose();
+    }
   }
 </script>
 

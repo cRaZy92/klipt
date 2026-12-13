@@ -23,6 +23,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   instead of staying frozen; if it keeps stopping, Klipt plays it straight from the server.
 - Going straight back to a clip you just left no longer makes it start over or fall back to the
   slower way of loading it.
+- Escape closes only the window on top: cancelling a "Turn off this link?" question (or renaming
+  a clip in the drop links window) no longer closes the window behind it too.
 - The editor tries once more by itself when its video fails, and "Retry" under the error loads it
   again without closing the clip.
 - Klipt uses far less CPU while a friend with the pulsing avatar frame is on screen (Linux): the

@@ -101,10 +101,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build the installer
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
         shell: pwsh
         working-directory: desktop
         run: pnpm tauri build
+
+      # A push to main: a signed build for the app's Dev update channel (desktop/src-tauri/src/update.rs),
+      # versioned X.Y.(Z+1)-dev.<run> (scripts/dev-version.mjs) so each one updates the last and the
+      # next real release updates it.
+      - name: Build the signed dev installer
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "the TAURI_SIGNING_PRIVATE_KEY secret is missing" }
+          $release = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $version = node ../scripts/dev-version.mjs $release ${{ github.run_number }}
+          if ($LASTEXITCODE -ne 0) { throw "no dev version for $release" }
+          "KLIPT_VERSION=$version" >> $env:GITHUB_ENV
+          @{ version = $version; bundle = @{ createUpdaterArtifacts = $true } } |
+            ConvertTo-Json | Set-Content -Encoding utf8NoBOM src-tauri/tauri.release.conf.json
+          pnpm tauri build --config "$PWD/src-tauri/tauri.release.conf.json"
 
       # A release tag vX.Y.Z: the installer is signed for the updater (TAURI_SIGNING_PRIVATE_KEY
       # secret; see docs/RELEASING.md). The tag must match the version in tauri.conf.json, which
@@ -189,6 +209,40 @@ jobs:
           name: klipt-windows-installer
           path: desktop/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+      # The Dev channel's feed: one rolling pre-release, tag `dev`, replaced by every build of main.
+      # Never "latest", so the Stable feed (releases/latest) doesn't see it.
+      - name: Publish the dev pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = 'desktop/target/release/bundle/nsis'
+          $exe = Get-ChildItem "$dir/*-setup.exe" | Select-Object -First 1
+          $sig = Get-Content "$($exe.FullName).sig" -Raw
+          $short = '${{ github.sha }}'.Substring(0, 7)
+          @{
+            version = $env:KLIPT_VERSION
+            notes = "Dev build of $short"
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              'windows-x86_64' = @{
+                signature = $sig.Trim()
+                url = "https://github.com/${{ github.repository }}/releases/download/dev/$($exe.Name)"
+              }
+            }
+          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$dir/latest.json"
+          Get-Content "$dir/latest.json"
+          gh release view dev *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release delete dev --yes --cleanup-tag
+            if ($LASTEXITCODE -ne 0) { throw "couldn't remove the previous dev pre-release" }
+          }
+          gh release create dev $exe.FullName "$dir/latest.json" --prerelease --latest=false `
+            --target '${{ github.sha }}' --title 'Klipt dev' `
+            --notes "Newest build of main ($short), version $($env:KLIPT_VERSION). Not a release: for the app's Dev update channel."
+          if ($LASTEXITCODE -ne 0) { throw "couldn't publish the dev pre-release" }
 
       - name: Publish the GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

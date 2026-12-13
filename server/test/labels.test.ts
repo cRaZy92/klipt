@@ -87,4 +87,12 @@ describe('labels', () => {
     expect((await setClipLabels('bobClip00001', [])).statusCode).toBe(204);
     expect(await clipLabels('bobClip00001')).toEqual([]);
   });
+
+  it('takes the same change sent many times at once', async () => {
+    expect((await putLabel(L1, { name: 'a', color: 'green' })).statusCode).toBe(200);
+    const codes = (await Promise.all(Array.from({ length: 10 }, (_, i) => setClipLabels('bobClip00001', i % 2 ? [L1] : [])))).map((r) => r.statusCode);
+    expect(codes.every((c) => c === 204)).toBe(true);
+    expect((await setClipLabels('bobClip00001', [L1])).statusCode).toBe(204);
+    expect(await clipLabels('bobClip00001')).toEqual([L1]);
+  });
 });

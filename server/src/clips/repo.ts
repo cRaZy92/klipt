@@ -376,8 +376,18 @@ export async function resolveTags(db: Db, ownerId: string, names: string[]): Pro
   return rows.filter((r) => r.id !== ownerId).map((r) => r.id);
 }
 
-/** Replaces the friends tagged in `clipId`. */
-export async function setTags(db: Pick<Db, 'delete' | 'insert'>, clipId: string, userIds: string[]): Promise<void> {
+/**
+ * Locks clip `clipId`'s row until the transaction `tx` ends. Changes that replace a clip's tags or
+ * labels (delete all, insert the new ones) take it first: two at once would both insert the same
+ * row and one would fail.
+ */
+export async function lockClip(tx: Pick<Db, 'select'>, clipId: string): Promise<void> {
+  await tx.select({ id: clips.id }).from(clips).where(eq(clips.id, clipId)).for('no key update');
+}
+
+/** Replaces the friends tagged in `clipId`. Run in a transaction: it locks the clip (see [`lockClip`]). */
+export async function setTags(db: Pick<Db, 'select' | 'delete' | 'insert'>, clipId: string, userIds: string[]): Promise<void> {
+  await lockClip(db, clipId);
   await db.delete(clipTags).where(eq(clipTags.clipId, clipId));
   if (userIds.length > 0) await db.insert(clipTags).values(userIds.map((userId) => ({ clipId, userId })));
 }

@@ -1,5 +1,6 @@
 /** A user's own labels and which of their clips carry them. Private to the owner. */
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import { lockClip } from '../clips/repo.js';
 import type { Label, LabelColor } from '@klipt/shared';
 import type { Db } from '../db/client.js';
 import { clipLabels, labels } from '../db/schema.js';
@@ -36,6 +37,7 @@ export async function setClipLabels(db: Db, userId: string, clipId: string, ids:
     ? (await db.select({ id: labels.id }).from(labels).where(and(eq(labels.userId, userId), inArray(labels.id, wanted)))).map((r) => r.id)
     : [];
   await db.transaction(async (tx) => {
+    await lockClip(tx, clipId);
     await tx.delete(clipLabels).where(eq(clipLabels.clipId, clipId));
     if (own.length) await tx.insert(clipLabels).values(own.map((labelId) => ({ clipId, labelId })));
   });

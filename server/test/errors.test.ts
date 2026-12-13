@@ -69,4 +69,15 @@ describe('error handler', () => {
     const nested = await t.app.inject({ method: 'POST', url: '/api/clips', headers, payload: { uploadId: 'x', title: 'ok', tagged: ['b\u0000'] } });
     expect(nested.statusCode).toBe(400);
   });
+
+  it('sends safety headers, and forbids framing on pages', async () => {
+    const page = await t.app.inject({ method: 'GET', url: '/login' });
+    expect(page.headers['x-content-type-options']).toBe('nosniff');
+    expect(page.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    expect(page.headers['x-frame-options']).toBe('DENY');
+    expect(page.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+    const api = await t.app.inject({ method: 'GET', url: '/api/health' });
+    expect(api.headers['x-content-type-options']).toBe('nosniff');
+    expect(api.headers['x-frame-options']).toBeUndefined();
+  });
 });

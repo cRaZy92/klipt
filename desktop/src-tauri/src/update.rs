@@ -8,6 +8,10 @@
 //! Klipt asks GitHub whether the latest release has commits that build lacks, and if so the UI gets
 //! `update-available` with the command that rebuilds and installs the newest version. Dev builds
 //! have no stamp and never check.
+//!
+//! The update channel (Settings → About, admins only) picks what "newest" means: Stable is the
+//! newest release, Dev the newest build of `main` (Windows: CI's rolling `dev` pre-release; Linux:
+//! `main` itself). Switching Dev → Stable lets the next check go back to the older release, once.
 
 use std::time::Duration;
 
@@ -58,6 +62,86 @@ pub fn pending_update(app: AppHandle) -> Option<Available> {
     app.try_state::<Announced>().and_then(|a| crate::commands::lock(&a.0).clone())
 }
 
+/// Set by a switch from Dev to Stable: the next check may offer the (older) release once.
+#[derive(Default)]
+pub struct LeavingDev(std::sync::atomic::AtomicBool);
+
+impl LeavingDev {
+    /// Whether a downgrade is allowed now; using it clears it.
+    fn take(&self) -> bool {
+        self.0.swap(false, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Puts it back after a check that failed, so the retry may still downgrade.
+    #[allow(dead_code)] // Unused on macOS.
+    fn restore(&self, leaving: bool) {
+        if leaving {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+/// The bookkeeping of a channel switch: Dev → Stable arms one downgrade, any other change disarms
+/// it, and an update announced for the old channel is forgotten.
+fn note_channel_change(leaving: &LeavingDev, announced: &Announced, old: UpdateChannel, new: UpdateChannel) {
+    if old == new {
+        return;
+    }
+    leaving.0.store(old == UpdateChannel::Dev && new == UpdateChannel::Stable, std::sync::atomic::Ordering::SeqCst);
+    *crate::commands::lock(&announced.0) = None;
+}
+
+/// The update channel in the saved settings.
+#[allow(dead_code)] // Unused on macOS.
+fn current_channel(app: &AppHandle) -> UpdateChannel {
+    use tauri::Manager;
+    app.try_state::<crate::state::AppState>()
+        .map(|state| crate::commands::lock(&state.settings).update_channel)
+        .unwrap_or_default()
+}
+
+/// The settings' update channel changed (`set_settings`): forget the old channel's update, hide its
+/// banner (`update-cleared`) and check the new channel at once.
+pub fn channel_changed(app: &AppHandle, old: UpdateChannel, new: UpdateChannel) {
+    use tauri::{Emitter, Manager};
+    if old == new {
+        return;
+    }
+    if let (Some(leaving), Some(announced)) = (app.try_state::<LeavingDev>(), app.try_state::<Announced>()) {
+        note_channel_change(&leaving, &announced, old, new);
+    }
+    #[cfg(windows)]
+    imp::forget(app);
+    let _ = app.emit("update-cleared", ());
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            match check_once(&app).await {
+                Ok(Some(available)) => announce(&app, available),
+                Ok(None) => {}
+                Err(e) => crate::elog!("klipt: update check after switching to {new:?} failed: {e}"),
+            }
+        });
+    }
+}
+
+/// One check of the channel in the settings. `Ok(None)`: up to date. Linux builds without a commit
+/// stamp never get here (see [`start`] and [`check_for_update`]).
+#[cfg(any(windows, target_os = "linux"))]
+async fn check_once(app: &AppHandle) -> std::result::Result<Option<Available>, String> {
+    use tauri::Manager;
+    let channel = current_channel(app);
+    let leaving = app.try_state::<LeavingDev>().is_some_and(|l| l.take());
+    let found = imp::check(app, channel, leaving).await;
+    if found.is_err() {
+        if let Some(l) = app.try_state::<LeavingDev>() {
+            l.restore(leaving);
+        }
+    }
+    found
+}
+
 #[cfg(windows)]
 mod imp {
     use std::sync::Mutex;
@@ -65,8 +149,9 @@ mod imp {
     use tauri::{AppHandle, Manager};
     use tauri_plugin_updater::{Update, UpdaterExt};
 
-    use super::{Available, CHECK_EVERY, RETRY_AFTER};
+    use super::{windows_feed, Available, CHECK_EVERY, RETRY_AFTER};
     use crate::errors::{AppError, Result};
+    use crate::settings::UpdateChannel;
 
     /// The update found by the last check, waiting for the user.
     #[derive(Default)]
@@ -78,10 +163,8 @@ mod imp {
         tauri::async_runtime::spawn(async move {
             let mut retry = RETRY_AFTER;
             loop {
-                match check(&app).await {
-                    Ok(Some(version)) => {
-                        super::announce(&app, Available { version, command: None, downgrade: false });
-                    }
+                match super::check_once(&app).await {
+                    Ok(Some(available)) => super::announce(&app, available),
                     Ok(None) => {}
                     Err(e) => {
                         crate::elog!("klipt: update check failed: {e}");
@@ -96,11 +179,33 @@ mod imp {
         });
     }
 
-    pub(super) async fn check(app: &AppHandle) -> std::result::Result<Option<String>, tauri_plugin_updater::Error> {
-        let Some(update) = app.updater()?.check().await? else { return Ok(None) };
+    /// Asks `channel`'s feed for an update (see [`windows_feed`]); a found one waits in [`Pending`].
+    pub(super) async fn check(
+        app: &AppHandle,
+        channel: UpdateChannel,
+        leaving_dev: bool,
+    ) -> std::result::Result<Option<Available>, String> {
+        let feed = windows_feed(channel, leaving_dev);
+        let mut builder = app.updater_builder();
+        if let Some(url) = feed.endpoint {
+            let url = url.parse::<tauri::Url>().map_err(|e| format!("{url}: {e}"))?;
+            builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+        }
+        if feed.allow_downgrade {
+            builder = builder.version_comparator(|current, remote| remote.version != current);
+        }
+        let updater = builder.build().map_err(|e| e.to_string())?;
+        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else { return Ok(None) };
         let version = update.version.clone();
         *app.state::<Pending>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(update);
-        Ok(Some(version))
+        Ok(Some(Available { version, command: None, downgrade: feed.allow_downgrade }))
+    }
+
+    /// Drops an update found for the channel that was left.
+    pub(super) fn forget(app: &AppHandle) {
+        if let Some(pending) = app.try_state::<Pending>() {
+            *pending.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
     }
 
     pub async fn install(app: &AppHandle) -> Result<()> {
@@ -137,20 +242,39 @@ pub const LINUX_UPDATE_COMMAND: &str =
 mod imp {
     use tauri::AppHandle;
 
-    use super::{linux_check, Available, CHECK_EVERY, LINUX_UPDATE_COMMAND, REPO_API, RETRY_AFTER};
+    use super::{linux_check, linux_update_command, Available, CHECK_EVERY, REPO_API, RETRY_AFTER};
     use crate::settings::UpdateChannel;
 
+    /// The commit this package was built from; `None` for `pnpm tauri dev` and unpackaged builds.
+    pub(super) fn commit() -> Option<&'static str> {
+        option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty())
+    }
+
+    /// Whether `channel` has something this build lacks (see [`linux_check`]).
+    pub(super) async fn check(
+        _app: &AppHandle,
+        channel: UpdateChannel,
+        leaving_dev: bool,
+    ) -> std::result::Result<Option<Available>, String> {
+        let Some(commit) = commit() else { return Ok(None) };
+        let found = linux_check(REPO_API, commit, channel, leaving_dev).await?;
+        Ok(found.map(|version| Available {
+            version,
+            command: Some(linux_update_command(channel)),
+            downgrade: leaving_dev && channel == UpdateChannel::Stable,
+        }))
+    }
+
     pub fn start(app: &AppHandle) {
-        let Some(commit) = option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty()) else { return };
+        if commit().is_none() {
+            return;
+        }
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let mut retry = RETRY_AFTER;
             loop {
-                match linux_check(REPO_API, commit, UpdateChannel::Stable, false).await {
-                    Ok(Some(version)) => {
-                        let command = Some(LINUX_UPDATE_COMMAND.to_string());
-                        super::announce(&app, Available { version, command, downgrade: false });
-                    }
+                match super::check_once(&app).await {
+                    Ok(Some(available)) => super::announce(&app, available),
                     Ok(None) => {}
                     Err(e) => {
                         crate::elog!("klipt: update check failed: {e}");
@@ -306,31 +430,18 @@ pub enum CheckResult {
 /// the banner comes back even after "Later".
 #[tauri::command]
 pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
-    #[cfg(windows)]
-    {
-        return match imp::check(&app).await {
-            Ok(Some(version)) => {
-                announce(&app, Available { version: version.clone(), command: None, downgrade: false });
-                Ok(CheckResult::Available { version, command: None })
-            }
-            Ok(None) => Ok(CheckResult::UpToDate),
-            Err(e) => Err(AppError::Network(format!("couldn't check for updates: {e}"))),
-        };
-    }
     #[cfg(target_os = "linux")]
+    if imp::commit().is_none() {
+        let reason =
+            if cfg!(debug_assertions) { crate::i18n::t("update.devBuild") } else { crate::i18n::t("update.notPackaged") };
+        return Ok(CheckResult::Unsupported { reason });
+    }
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        let Some(commit) = option_env!("KLIPT_COMMIT").filter(|c| !c.is_empty()) else {
-            let reason = if cfg!(debug_assertions) {
-                crate::i18n::t("update.devBuild")
-            } else {
-                crate::i18n::t("update.notPackaged")
-            };
-            return Ok(CheckResult::Unsupported { reason });
-        };
-        return match linux_check(REPO_API, commit, UpdateChannel::Stable, false).await {
-            Ok(Some(version)) => {
-                let command = Some(LINUX_UPDATE_COMMAND.to_string());
-                announce(&app, Available { version: version.clone(), command: command.clone(), downgrade: false });
+        return match check_once(&app).await {
+            Ok(Some(available)) => {
+                let (version, command) = (available.version.clone(), available.command.clone());
+                announce(&app, available);
                 Ok(CheckResult::Available { version, command })
             }
             Ok(None) => Ok(CheckResult::UpToDate),
@@ -347,6 +458,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<CheckResult> {
 /// Starts the periodic update check (no-op on dev builds and other platforms).
 pub fn start(app: &AppHandle) {
     tauri::Manager::manage(app, Announced::default());
+    tauri::Manager::manage(app, LeavingDev::default());
     #[cfg(any(windows, target_os = "linux"))]
     imp::start(app);
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -371,7 +483,10 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{linux_check, linux_update_command, windows_feed, Available, Feed, DEV_FEED, LINUX_UPDATE_COMMAND};
+    use super::{
+        linux_check, linux_update_command, note_channel_change, windows_feed, Announced, Available, Feed, LeavingDev,
+        DEV_FEED, LINUX_UPDATE_COMMAND,
+    };
     use crate::settings::UpdateChannel::{Dev, Stable};
 
     async fn github(ahead_by: u64) -> MockServer {
@@ -480,5 +595,35 @@ mod tests {
             serde_json::to_value(a).unwrap(),
             serde_json::json!({ "version": "1.15.1", "command": null, "downgrade": true })
         );
+    }
+
+    fn some_update() -> Option<Available> {
+        Some(Available { version: "9.9.9".into(), command: None, downgrade: false })
+    }
+
+    #[test]
+    fn switching_dev_to_stable_arms_one_downgrade() {
+        let (leaving, announced) = (LeavingDev::default(), Announced::default());
+        note_channel_change(&leaving, &announced, Dev, Stable);
+        assert!(leaving.take(), "the first check may go back to the release");
+        assert!(!leaving.take(), "only once");
+    }
+
+    #[test]
+    fn switching_back_to_dev_cancels_the_downgrade() {
+        let (leaving, announced) = (LeavingDev::default(), Announced::default());
+        note_channel_change(&leaving, &announced, Dev, Stable);
+        note_channel_change(&leaving, &announced, Stable, Dev);
+        assert!(!leaving.take());
+    }
+
+    #[test]
+    fn switching_channel_forgets_the_announced_update() {
+        let (leaving, announced) = (LeavingDev::default(), Announced::default());
+        *announced.0.lock().unwrap() = some_update();
+        note_channel_change(&leaving, &announced, Stable, Stable);
+        assert!(announced.0.lock().unwrap().is_some(), "no change, nothing forgotten");
+        note_channel_change(&leaving, &announced, Stable, Dev);
+        assert!(announced.0.lock().unwrap().is_none());
     }
 }

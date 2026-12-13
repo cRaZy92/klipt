@@ -330,6 +330,7 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
         return Err(e);
     }
 
+    crate::update::channel_changed(&app, old.update_channel, new.update_channel);
     allow_clip_folder(&app, &new.output_dir);
     crate::inputs::set_shortcuts(&[&new.hotkey, &new.screenshot_hotkey, &new.record_hotkey]);
     crate::inputs::apply(new.input_capture, new.buffer_seconds, &state.data_dir);

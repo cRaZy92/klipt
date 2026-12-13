@@ -343,14 +343,33 @@
         await api('PATCH', '/api/clips/' + clipRow.dataset.clipId, { tagged: tagged, guests: guests });
         location.reload();
       } else if (action === 'delete') {
-        if (!confirm('Delete this clip? This cannot be undone.')) return;
+        // Your own clip goes to Recently deleted; an admin deleting someone else's removes it.
+        var own = btn.dataset.own !== '0';
+        if (!confirm(own ? "Move to Recently deleted? It's removed for good after 30 days." : 'Delete this clip for good?')) return;
         await api('DELETE', '/api/clips/' + clipRow.dataset.clipId);
         if (btn.dataset.redirect) { location.assign(safeNext(btn.dataset.redirect)); return; }
         var list = clipRow.parentElement;
         clipRow.remove();
         // The last one on the page: reload for the empty state (or the next page of clips).
         if (list && !list.querySelector('[data-clip-id]')) { location.reload(); return; }
-        toast('Deleted');
+        toast(own ? 'Moved to Recently deleted' : 'Deleted');
+      } else if (action === 'trash-restore' || action === 'trash-forever') {
+        var forever = action === 'trash-forever';
+        if (forever && !confirm('Delete this clip forever?')) return;
+        if (forever) await api('DELETE', '/api/clips/' + clipRow.dataset.clipId + '?forever=1');
+        else await api('POST', '/api/clips/' + clipRow.dataset.clipId + '/restore');
+        if (btn.dataset.reload) { location.reload(); return; }
+        var rows = clipRow.parentElement;
+        clipRow.remove();
+        if (rows && !rows.querySelector('[data-clip-id]')) { location.reload(); return; }
+        toast(forever ? 'Deleted forever' : 'Restored');
+      } else if (action === 'trash-empty') {
+        // Empties what the page shows (a search or a filter narrows it).
+        var n = Number(btn.dataset.count);
+        if (!confirm(n === 1 ? 'Delete 1 clip forever?' : 'Delete ' + n + ' clips forever?')) return;
+        var trashIds = (btn.dataset.ids || '').split(',').filter(Boolean);
+        for (var ti = 0; ti < trashIds.length; ti++) await api('DELETE', '/api/clips/' + trashIds[ti] + '?forever=1');
+        location.reload();
       } else if (action === 'revoke-session') {
         var s = btn.closest('[data-session-id]');
         if (!confirm('Sign out this session?')) return;

@@ -340,7 +340,13 @@ export function SharePage(props: {
               Download
             </a>
             {props.canDelete ? (
-              <button type="button" class="btn ghost small danger" data-action="delete" data-redirect="/">
+              <button
+                type="button"
+                class="btn ghost small danger"
+                data-action="delete"
+                data-redirect="/"
+                data-own={props.user?.username === props.clip.owner.username ? '1' : '0'}
+              >
                 <Icon d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13" />
                 Delete
               </button>

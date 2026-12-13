@@ -1,3 +1,5 @@
+import { listTrash, trashCount } from '../clips/trash.js';
+import { DeletedPage, TrashedClipPage } from './pages/deleted.js';
 import { existsSync } from 'node:fs';
 import { DropPage } from './pages/drop.js';
 import { dropLinkState, findDropLink, listDropLinks, remainingSlots } from '../drops/repo.js';
@@ -209,6 +211,9 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const found = /^[A-Za-z0-9_-]{12}$/.test(id) ? await getClip(db, id, req.user?.id, req.user ? null : visitorIdOf(req)) : null;
     if (!found || !mayOpenHidden(found.clip, req.user)) {
+      // Your own clip in Recently deleted: say so, with Restore. Everyone else: gone.
+      const trashed = !found && req.user && /^[A-Za-z0-9_-]{12}$/.test(id) ? (await listTrash(db, req.user.id, config.baseUrl)).find((c) => c.id === id) : undefined;
+      if (trashed) return html(reply, TrashedClipPage({ user: req.user!, clip: trashed }) as string);
       return html(reply, NotFoundPage({ user: req.user, message: "This clip doesn't exist or was deleted." }) as string, 404);
     }
     const canDelete = !!req.user && (req.user.id === found.clip.userId || req.user.isAdmin);
@@ -299,8 +304,20 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
     const data = await load(req, 'mine');
-    const [storage, drops] = await Promise.all([getUserStorage(db, user.id), listDropLinks(db, user.id, config.baseUrl)]);
-    return html(reply, MePage({ user, ...data, storage, drops }) as string);
+    const [storage, drops, trashed] = await Promise.all([getUserStorage(db, user.id), listDropLinks(db, user.id, config.baseUrl), trashCount(db, user.id)]);
+    return html(reply, MePage({ user, ...data, storage, drops, trashed }) as string);
+  });
+
+  app.get('/me/deleted', async (req, reply) => {
+    if (!guard(req, reply)) return reply;
+    const q = req.query as { kind?: string; q?: string };
+    const kind = q.kind === 'clip' || q.kind === 'screenshot' ? q.kind : undefined;
+    const search = typeof q.q === 'string' ? q.q.trim().slice(0, 100) : '';
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const items = (await listTrash(db, req.user!.id, config.baseUrl)).filter(
+      (c) => (!kind || c.kind === kind) && words.every((w) => `${c.title} ${c.gameName ?? ''}`.toLowerCase().includes(w)),
+    );
+    return html(reply, DeletedPage({ user: req.user!, items, kind, search: search || undefined, now: new Date() }) as string);
   });
 
   app.get('/account', async (req, reply) => {

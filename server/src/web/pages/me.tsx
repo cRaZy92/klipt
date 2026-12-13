@@ -83,6 +83,8 @@ export function MePage(props: {
   favorites?: boolean;
   storage: MyStorage;
   drops: DropLink[];
+  /** How many of your clips are in Recently deleted. */
+  trashed?: number;
 }): JSX.Element {
   const { storage } = props;
   const base = myBase(props.kind, !!props.favorites);
@@ -102,6 +104,13 @@ export function MePage(props: {
         </div>
         <div class="page-head-tools">
           <SearchBox basePath="/me" search={props.search} game={props.game} kind={props.kind} favorites={props.favorites} />
+          {props.trashed ? (
+            <a class="btn ghost" href="/me/deleted">
+              {`Recently deleted (${props.trashed})`}
+            </a>
+          ) : (
+            ''
+          )}
           <button type="button" class="btn" data-action="drop-link-new" title="A link someone without an account sends you a video through">
             Drop link
           </button>

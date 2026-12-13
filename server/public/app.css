@@ -405,8 +405,11 @@ a.card:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 
 .share-people a:hover { color: var(--accent-text); }
 .reactions { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 16px; padding: 16px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--border); }
 .reactions h2 { margin: 0; font-size: 1rem; letter-spacing: -0.01em; }
-.rx-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.rx { display: inline-flex; align-items: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 14px var(--font); cursor: pointer; transition: transform .12s var(--ease-out), border-color .12s, background .12s; }
+/* Six even columns: as wrapping buttons the sixth fell onto a line of its own, in the side panel
+   and on phones alike. */
+.rx-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 360px) { .rx-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rx { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 44px; min-width: 0; padding: 0 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 14px var(--font); cursor: pointer; transition: transform .12s var(--ease-out), border-color .12s, background .12s; }
 .rx:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-2); }
 .rx:active:not(:disabled) { transform: scale(.94); }
 .rx.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }

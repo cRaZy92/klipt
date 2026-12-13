@@ -12,6 +12,14 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Clips start playing more reliably in the player: if the video doesn't get going, Klipt asks
+  again, reloads it, then tries the server directly, and shows "Retry" instead of a black box.
+- Fewer black flashes: the thumbnail stays up until the first frame is on screen, and the last
+  frame stays up while you skip around in the player or while the editor keeps the picture in
+  step with the sound.
+- Closed players and editors let go of their video at once (Linux), so clips you open later no
+  longer start black or not at all.
+
 ## 1.15.1 — 2026-12-12
 
 ### Fixed

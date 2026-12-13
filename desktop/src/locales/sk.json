@@ -1171,6 +1171,7 @@
   "picker.thumbnail": "Vyber obrázok na náhľad",
   "player.adminDeleteBody": "Jeho odkaz prestane fungovať pre všetkých. {name} si ponechá vlastnú kópiu, ak ju má.",
   "player.albumTitle": "Vložiť do jedného z tvojich albumov",
+  "player.cantPlay": "Tento klip sa teraz nedá prehrať.",
   "player.controls": "Ovládanie prehrávača",
   "player.deleteAdmin": "Vymazať (admin)",
   "player.deletedToast": "„{title}“ vymazaný zo servera",

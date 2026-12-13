@@ -60,6 +60,7 @@
   import { editorKeyAction, keyTarget, RELEASES_FOCUS } from "../lib/editorKeys";
   import { toast } from "../lib/toasts.svelte";
   import { pickThumbnailImage } from "../lib/thumbnailImage";
+  import { releaseVideo } from "../lib/releaseVideo";
   import { isBusy, uploads } from "../lib/uploads.svelte";
   import DeleteClipDialog from "../components/DeleteClipDialog.svelte";
   import Icon from "../components/Icon.svelte";
@@ -848,7 +849,20 @@
   }
 
   let unfreezeTimer: ReturnType<typeof setTimeout> | undefined;
-  function unfreezeAfterPaint() {
+  /**
+   * Changes the video's speed (to follow the audio) behind the last frame: on WebKitGTK each rate
+   * change restarts the video's pipeline for a moment, which showed as a black flicker.
+   */
+  function setRate(rate: number) {
+    if (!video || video.playbackRate === rate) return;
+    const cover = !video.paused && !video.seeking;
+    if (cover) freezeFrame();
+    video.playbackRate = rate;
+    if (cover) unfreezeAfterPaint(2);
+  }
+
+  /** Hides the frozen frame once the video has painted `frames` new frames (or a moment passed). */
+  function unfreezeAfterPaint(frames = 1) {
     clearTimeout(unfreezeTimer);
     const done = () => {
       clearTimeout(unfreezeTimer);
@@ -860,8 +874,13 @@
       }
     };
     const v = video as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | undefined;
-    v?.requestVideoFrameCallback?.(() => requestAnimationFrame(done));
-    unfreezeTimer = setTimeout(done, 250);
+    // A frame already on its way when the change was asked for can come first: wait for more.
+    const onFrame = (left: number) => () => {
+      if (left <= 1) requestAnimationFrame(done);
+      else v?.requestVideoFrameCallback?.(onFrame(left - 1));
+    };
+    v?.requestVideoFrameCallback?.(onFrame(frames));
+    unfreezeTimer = setTimeout(done, frames > 1 ? 400 : 250);
   }
 
   /** Moves the video's picture (not the audio). */
@@ -1103,9 +1122,9 @@
     if (video.seeking || pendingSeek !== null) return;
     const correction = videoCorrection(video.currentTime * 1000, ms, seekAverageMs, seg.to, video.playbackRate);
     if (!correction) {
-      if (video.playbackRate !== 1) video.playbackRate = 1;
+      setRate(1);
     } else if ("rate" in correction) {
-      if (video.playbackRate !== correction.rate) video.playbackRate = correction.rate;
+      setRate(correction.rate);
     } else {
       video.playbackRate = 1;
       seekVideo(correction.seekMs);
@@ -1149,6 +1168,13 @@
     // `seeked`); fall back to a short delay where requestVideoFrameCallback is missing.
     unfreezeAfterPaint();
   }
+
+  // Closed: let go of the video's player now (WebKitGTK keeps it until garbage collection, and
+  // left-behind pipelines made the next clips start black or not at all).
+  $effect(() => {
+    const v = video;
+    return () => releaseVideo(v);
+  });
 
   function onloadedmetadata() {
     if (!video) return;

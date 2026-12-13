@@ -5,7 +5,8 @@
   import { api, errorMessage, nameOf, type FeedClip } from "../lib/api";
   import { navKey } from "../lib/clipNav";
   import { hueOf, clipWhen, clipWhenTitle, viewsLabel } from "../lib/format";
-  import { loadPlayerPrefs, playerKey } from "../lib/player";
+  import { loadPlayerPrefs, playerKey, startAction } from "../lib/player";
+  import { releaseVideo } from "../lib/releaseVideo";
   import { toast } from "../lib/toasts.svelte";
   import AlbumDialog from "./AlbumDialog.svelte";
   import ReportDialog from "./ReportDialog.svelte";
@@ -125,10 +126,17 @@
   // URL if the cache can't be used.
   let src = $state<string | null>(null);
   let cached = false;
+  /** The clip couldn't be played from any source: an error with Retry shows. */
+  let failed = $state(false);
+  /** Bumped by Retry: asks the cache for the clip again. */
+  let attempt = $state(0);
   $effect(() => {
     const direct = videoUrl;
+    void attempt;
     src = null;
     cached = false;
+    failed = false;
+    covered = true;
     if (isShot) return;
     let live = true;
     api.playerVideoUrl(direct).then(
@@ -136,30 +144,203 @@
         if (!live) return;
         src = url;
         cached = true;
+        armStart();
       },
       () => {
-        if (live) src = direct;
+        if (!live) return;
+        src = direct;
+        armStart();
       },
     );
     return () => {
       live = false;
+      disarmStart();
+      // Let go of this clip's player now: WebKitGTK keeps a pipeline (and its connection to the
+      // media server) until garbage collection, and left-behind ones made later clips stay black.
+      if (video) releaseVideo(video);
     };
   });
 
-  function onvideoerror() {
-    if (!cached) return;
-    cached = false;
-    src = clip.videoUrl;
+  // Closed: free the player at once too.
+  $effect(() => {
+    const v = video;
+    return () => releaseVideo(v);
+  });
+
+  /** Tries the next source: the server's own URL after the cache, then an error with Retry. */
+  function failOver() {
+    disarmStart();
+    if (cached) {
+      cached = false;
+      src = clip.videoUrl;
+      armStart();
+      return;
+    }
+    if (video) releaseVideo(video);
+    failed = true;
   }
+
+  function onvideoerror() {
+    // Errors while no source is set (a released player) mean nothing.
+    if (!src || !video?.error) return;
+    failOver();
+  }
+
+  function retry() {
+    attempt++;
+  }
+
+  // Getting a clip going. WebKitGTK sometimes drops the first play() or never starts a pipeline,
+  // so until the clip really plays, a watch asks again, reloads it once, then fails over (see
+  // `startAction`). It ends once the clip plays, or when the user pauses after that.
+  let starting = false;
+  let started = false;
+  let lastPlay = 0;
+  let lastProgress = 0;
+  let lastTime = -1;
+  let reloads = 0;
+  let startWatch: ReturnType<typeof setInterval> | undefined;
+
+  function armStart() {
+    disarmStart();
+    starting = true;
+    started = false;
+    reloads = 0;
+    lastTime = -1;
+    lastPlay = lastProgress = performance.now();
+    startWatch = setInterval(checkStart, 250);
+  }
+
+  function disarmStart() {
+    starting = false;
+    clearInterval(startWatch);
+    startWatch = undefined;
+  }
+
+  /** Data arrived or the clip moved: it isn't stuck. */
+  function progressed() {
+    lastProgress = performance.now();
+  }
+
+  function askPlay() {
+    if (!video) return;
+    lastPlay = performance.now();
+    video.play().catch(() => {}); // refused or cut short by the next clip: the watch asks again
+  }
+
+  function checkStart() {
+    if (!starting || !video) return;
+    const now = performance.now();
+    const time = video.currentTime;
+    if (time !== lastTime) {
+      // Moving on while not paused: it plays.
+      if (lastTime >= 0 && time > lastTime && !video.paused) {
+        started = true;
+        disarmStart();
+        return;
+      }
+      lastTime = time;
+      progressed();
+    }
+    const action = startAction({ now, lastPlay, lastProgress, paused: video.paused, reloads });
+    if (action === "play") askPlay();
+    else if (action === "reload") {
+      reloads++;
+      lastProgress = now;
+      resumeAt = video.currentTime;
+      video.load(); // loadedmetadata plays it again
+    } else if (action === "give-up") failOver();
+  }
+
+  /** Where a reloaded clip goes on from. */
+  let resumeAt = 0;
 
   // Started from here: WebKit's `autoplay` doesn't always start it.
   function onloadedmetadata() {
     if (!video) return;
+    progressed();
     const prefs = loadPlayerPrefs();
     video.volume = prefs.volume;
     video.muted = prefs.muted;
-    video.play().catch(() => {}); // refused or cut short by the next clip: the bar shows Play
+    if (resumeAt > 0) {
+      video.currentTime = resumeAt;
+      resumeAt = 0;
+    }
+    if (starting) askPlay();
   }
+
+  /** More of the clip is ready: if it should be playing and isn't, ask again now. */
+  function oncanplay() {
+    progressed();
+    if (starting && video?.paused && performance.now() - lastPlay > 300) askPlay();
+  }
+
+  function onpause() {
+    paused = true;
+    // Paused by the user once it played: don't start it again.
+    if (started) disarmStart();
+  }
+
+  // The thumbnail stays over the video until its first frame is on screen (WebKitGTK shows black
+  // in between), and the last frame stays up while a seek decodes the new one.
+  let covered = $state(true);
+  let freeze = $state<HTMLCanvasElement>();
+  let frozen = $state(false);
+  let unfreezeTimer: ReturnType<typeof setTimeout> | undefined;
+  type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+
+  /** Calls `done` once the video has put a new frame on screen (or after `fallbackMs`). */
+  function afterFrame(done: () => void, fallbackMs: number) {
+    let called = false;
+    const once = () => {
+      if (called) return;
+      called = true;
+      clearTimeout(timer);
+      done();
+    };
+    const timer = setTimeout(once, fallbackMs);
+    (video as FrameVideo | undefined)?.requestVideoFrameCallback?.(() => requestAnimationFrame(once));
+    return timer;
+  }
+
+  function onloadeddata() {
+    progressed();
+    if (!covered) return;
+    // Without frame callbacks the first `playing` + time update uncovers it instead.
+    if ((video as FrameVideo | undefined)?.requestVideoFrameCallback) afterFrame(() => (covered = false), 4000);
+  }
+
+  function ontimeupdate() {
+    if (covered && video && !video.paused && video.currentTime > 0 && !(video as FrameVideo).requestVideoFrameCallback) {
+      covered = false;
+    }
+  }
+
+  function onseeking() {
+    if (!video || !freeze || frozen || covered || video.videoWidth === 0) return;
+    freeze.width = video.videoWidth;
+    freeze.height = video.videoHeight;
+    try {
+      freeze.getContext("2d")?.drawImage(video, 0, 0);
+      frozen = true;
+    } catch {
+      // No snapshot: the seek shows what WebKit shows.
+    }
+  }
+
+  function onseeked() {
+    progressed();
+    if (!frozen) return;
+    clearTimeout(unfreezeTimer);
+    unfreezeTimer = afterFrame(() => {
+      if (!video?.seeking) frozen = false;
+    }, 300);
+  }
+
+  $effect(() => () => {
+    clearTimeout(unfreezeTimer);
+    disarmStart();
+  });
 
   function toggle() {
     if (!video) return;
@@ -212,7 +393,7 @@
     ended = false;
     if (!video) return;
     video.currentTime = 0;
-    void video.play();
+    video.play().catch(() => {});
   }
 
   async function copyLink() {
@@ -434,6 +615,12 @@
           onclick={toggle}
           ondblclick={() => setFullscreen(!fullscreen)}
           {onloadedmetadata}
+          {onloadeddata}
+          {oncanplay}
+          {ontimeupdate}
+          {onseeking}
+          {onseeked}
+          onprogress={progressed}
           onerror={onvideoerror}
           onended={() => (ended = true)}
           onplay={() => {
@@ -442,8 +629,18 @@
             countView();
             wake();
           }}
-          onpause={() => (paused = true)}
+          {onpause}
         ></video>
+        <canvas bind:this={freeze} class="cover" class:show={frozen} aria-hidden="true"></canvas>
+        {#if covered && clip.thumbnailUrl}
+          <img class="cover show" src={clip.thumbnailUrl} alt="" aria-hidden="true" />
+        {/if}
+        {#if failed}
+          <div class="play-failed" role="alert">
+            <span>{t("player.cantPlay")}</span>
+            <button class="btn btn-sm" onclick={retry}><Icon name="retry" size={15} /> {t("common.retry")}</button>
+          </div>
+        {/if}
         {#if video}
           <PlayerBar
             {video}
@@ -624,6 +821,35 @@
     max-height: calc(100vh - 12rem);
     background: #000;
     border-radius: var(--radius);
+  }
+
+  /* Over the video's box: the thumbnail before the first frame, the last frame during a seek. */
+  .cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    border-radius: var(--radius);
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .cover.show {
+    visibility: visible;
+  }
+
+  .play-failed {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.7);
   }
 
   .up-next {

@@ -177,7 +177,7 @@ function DropLinks(props: { drops: DropLink[] }): JSX.Element {
               <strong>{d.note ? e(d.note) : 'Drop link'}</strong>
               <div class="meta">
                 <span>{dropLinkLabel(d)}</span>
-                <span>{d.state === 'open' ? `until ${new Date(d.expiresAt).toLocaleString('sk-SK', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>
+                <span>{d.state === 'open' ? `until ${new Date(d.expiresAt).toLocaleString('sk-SK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Bratislava' })}` : ''}</span>
               </div>
               {d.clips.length > 0 ? (
                 <ul class="plain drop-link-clips">

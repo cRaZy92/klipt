@@ -46,13 +46,38 @@ function centralExtra(e: ZipEntry, offset: number): Buffer {
   return b;
 }
 
-/** MS-DOS date and time (local fields, 2-second steps), clamped to 1980–2107. */
+const WALL_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Bratislava',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+  second: 'numeric',
+});
+
+/** `d` on a clock in Slovakia, where the site shows its dates (the server itself runs in UTC). */
+export function wallClock(d: Date): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  const parts = WALL_CLOCK.formatToParts(d);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+}
+
+/** "2026-12-13": `d`'s day in Slovakia. */
+export function wallDay(d: Date): string {
+  const c = wallClock(d);
+  return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.day).padStart(2, '0')}`;
+}
+
+/** MS-DOS date and time (local fields, here Slovak time; 2-second steps), clamped to 1980–2107. */
 function dosTime(d: Date): { time: number; date: number } {
-  const year = Math.min(Math.max(d.getUTCFullYear(), 1980), 2107);
-  if (year !== d.getUTCFullYear()) return { time: 0, date: ((year - 1980) << 9) | (1 << 5) | 1 };
+  const c = wallClock(d);
+  const year = Math.min(Math.max(c.year, 1980), 2107);
+  if (year !== c.year) return { time: 0, date: ((year - 1980) << 9) | (1 << 5) | 1 };
   return {
-    time: (d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | (d.getUTCSeconds() >> 1),
-    date: ((year - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate(),
+    time: (c.hour << 11) | (c.minute << 5) | (c.second >> 1),
+    date: ((year - 1980) << 9) | (c.month << 5) | c.day,
   };
 }
 

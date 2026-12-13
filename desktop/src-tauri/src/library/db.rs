@@ -12,11 +12,14 @@ use super::{MAX_SUBTITLE_CHARS, MIN_AUDIO_RANGE_MS, MAX_ZOOM, MIN_BLUR_MS, MIN_S
 use crate::errors::{AppError, Result};
 
 mod labels;
+mod trash;
+pub use trash::{move_file, TrashedClip, TRASH_DAYS, TRASH_DIR};
 
 /// Per-track volume range the editor offers (0–200 %).
 pub const MAX_VOLUME: f32 = 2.0;
 
-/// Schema migrations; `PRAGMA user_version` records how many have run. Only ever append.
+/// Schema migrations; `PRAGMA user_version` records how many have run. Only ever append. A column
+/// added to `clips` goes on `trashed_clips` too (a test checks).
 const MIGRATIONS: &[&str] = &["
     CREATE TABLE clips (
         id             TEXT PRIMARY KEY,
@@ -141,6 +144,13 @@ const MIGRATIONS: &[&str] = &["
 ", "
     -- People in an upload who aren't on Klipt, by name: JSON list.
     ALTER TABLE pending_uploads ADD COLUMN guests TEXT NOT NULL DEFAULT '[]';
+", "
+    -- Recently deleted: a deleted clip's row, with when it was deleted and where its video went
+    -- (see db/trash.rs). A column added to `clips` must be added here too, in the same migration.
+    CREATE TABLE trashed_clips AS SELECT * FROM clips WHERE 0;
+    ALTER TABLE trashed_clips ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE trashed_clips ADD COLUMN trash_path TEXT NULL;
+    CREATE UNIQUE INDEX trashed_clips_id ON trashed_clips (id);
 "];
 
 /// Queries that select more after these read them from index 34 on.

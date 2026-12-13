@@ -1076,31 +1076,37 @@
     video.pause();
   }
 
-  // Playing, but the picture doesn't move (WebKitGTK sometimes ignores play(), or its pipeline
-  // hangs): ask again after a moment, then reload the video where the playhead is.
+  // Playing, but the picture doesn't move (WebKitGTK sometimes ignores play(), its pipeline hangs,
+  // or the data stops coming): ask again after a moment, then reload the video where the playhead
+  // is, again while it stays stuck. A seek or reload that never lands counts too: with no data a
+  // seek stays pending for good, and the editor's catch-up seeks kept it that way.
+  const BUSY = -2;
   let stuckAt = -1;
   let stuckSince = 0;
-  let stuckKicks = 0;
+  let stuckPlayed = false;
   const STUCK_PLAY_MS = 2000;
   const STUCK_RELOAD_MS = 6000;
   function kickStuckVideo() {
-    if (!video || mediaError || video.seeking || pendingSeek !== null || reloadAtMs !== null) {
+    if (!video || mediaError) {
       stuckAt = -1;
       return;
     }
     const now = performance.now();
-    if (video.currentTime !== stuckAt) {
-      stuckAt = video.currentTime;
+    const busy = video.seeking || pendingSeek !== null || reloadAtMs !== null;
+    const at = busy ? BUSY : video.currentTime;
+    if (at !== stuckAt) {
+      stuckAt = at;
       stuckSince = now;
-      stuckKicks = 0;
+      stuckPlayed = false;
       return;
     }
     const still = now - stuckSince;
-    if (still >= STUCK_RELOAD_MS && stuckKicks < 2) {
-      stuckKicks = 2;
+    if (still >= STUCK_RELOAD_MS) {
+      stuckSince = now;
+      stuckPlayed = false;
       reloadVideo();
-    } else if (still >= STUCK_PLAY_MS && stuckKicks < 1) {
-      stuckKicks = 1;
+    } else if (!busy && !stuckPlayed && still >= STUCK_PLAY_MS) {
+      stuckPlayed = true;
       video.play().catch(() => {});
     }
   }
@@ -1201,6 +1207,9 @@
   /** Loads the video again and puts it back at the playhead (playing on, if it was). */
   function reloadVideo() {
     if (!video) return;
+    // Seeks of the old load never land: the reload goes to the playhead instead.
+    pendingSeek = null;
+    seekStartedAt = null;
     reloadAtMs = position;
     // The last frame stays up until the reloaded video lands there (its `seeked`).
     freezeFrame();

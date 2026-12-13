@@ -111,7 +111,7 @@ pub struct Settings {
 }
 
 /// Where updates come from (see `update.rs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateChannel {
     /// The newest release.
@@ -119,6 +119,17 @@ pub enum UpdateChannel {
     Stable,
     /// The newest build of `main`.
     Dev,
+}
+
+/// A channel this version doesn't know (one from a newer Klipt) reads as Stable, so going back to an
+/// older version (Dev → Stable) never throws the settings file away.
+impl<'de> Deserialize<'de> for UpdateChannel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "dev" => UpdateChannel::Dev,
+            _ => UpdateChannel::Stable,
+        })
+    }
 }
 
 fn onboarded_when_missing() -> bool {
@@ -482,6 +493,17 @@ mod tests {
     fn settings_without_update_channel_load_as_stable() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(FILE_NAME), br#"{"fps": 30}"#).unwrap();
+        let s = Settings::load(dir.path());
+        assert_eq!(s.fps, 30);
+        assert_eq!(s.update_channel, UpdateChannel::Stable);
+    }
+
+    #[test]
+    fn an_unknown_update_channel_reads_as_stable_and_keeps_the_rest() {
+        // A newer Klipt may add channels; going back to an older one (Dev → Stable) must not
+        // throw the whole settings file away.
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE_NAME), br#"{"fps": 30, "updateChannel": "beta"}"#).unwrap();
         let s = Settings::load(dir.path());
         assert_eq!(s.fps, 30);
         assert_eq!(s.update_channel, UpdateChannel::Stable);

@@ -47,22 +47,25 @@ export function parseChangelog(text: string): ChangelogEntry[] {
 
 export const CHANGELOG: ChangelogEntry[] = parseChangelog(raw);
 
-/** [major, minor, patch, pre-release number]; a release's pre-release number is Infinity. */
+/**
+ * [major, minor, patch, pre-release number, commits past the release]. A release's pre-release
+ * number is Infinity; a Linux package built past a release (X.Y.Z+rN.g<commit>) counts N commits.
+ */
 function parts(v: string): number[] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z-]+\.(\d+))?$/.exec(v);
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z-]+\.(\d+))?(?:\+(?:r(\d+))?[0-9A-Za-z.-]*)?$/.exec(v);
   if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? Infinity : Number(m[4])];
+  return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? Infinity : Number(m[4]), Number(m[5] ?? 0)];
 }
 
 /**
  * a < b → negative, equal → 0; anything that isn't X.Y.Z sorts first. A dev build (X.Y.Z-dev.N)
- * sorts before the release X.Y.Z, and by N among its kind.
+ * sorts before the release X.Y.Z, and by N among its kind; a build of main (X.Y.Z+rN…) after it.
  */
 export function compareVersions(a: string, b: string): number {
   const x = parts(a);
   const y = parts(b);
   if (!x || !y) return (x ? 1 : 0) - (y ? 1 : 0);
-  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
   return 0;
 }
 
@@ -79,7 +82,8 @@ export function notesToShow(
   onboarded: boolean,
 ): ChangelogEntry[] {
   if (seen === current || (seen === null && !onboarded)) return [];
-  if (seen === null) return entries.filter((e) => e.version === current);
+  // Never seen, or a version this can't read: only the current version's notes.
+  if (seen === null || !parts(seen)) return entries.filter((e) => e.version === current);
   return entries.filter((e) => compareVersions(e.version, seen) > 0 && compareVersions(e.version, current) <= 0);
 }
 

@@ -210,10 +210,11 @@ jobs:
           path: desktop/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
-      # The Dev channel's feed: one rolling pre-release, tag `dev`, replaced by every build of main.
-      # Never "latest", so the Stable feed (releases/latest) doesn't see it.
+      # The Dev channel's feed: one rolling pre-release, tag `dev`, replaced by every build of main
+      # and by every release (so Dev users move to the release once it's out). Never "latest", so
+      # the Stable feed (releases/latest) doesn't see it.
       - name: Publish the dev pre-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,6 +223,8 @@ jobs:
           $exe = Get-ChildItem "$dir/*-setup.exe" | Select-Object -First 1
           $sig = Get-Content "$($exe.FullName).sig" -Raw
           $short = '${{ github.sha }}'.Substring(0, 7)
+          # Its own folder: on a release run, $dir/latest.json is the Stable feed, published below.
+          $feed = New-Item -ItemType Directory -Force "$dir/dev-feed"
           @{
             version = $env:KLIPT_VERSION
             notes = "Dev build of $short"
@@ -232,16 +235,16 @@ jobs:
                 url = "https://github.com/${{ github.repository }}/releases/download/dev/$($exe.Name)"
               }
             }
-          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$dir/latest.json"
-          Get-Content "$dir/latest.json"
+          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM "$feed/latest.json"
+          Get-Content "$feed/latest.json"
           gh release view dev *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release delete dev --yes --cleanup-tag
             if ($LASTEXITCODE -ne 0) { throw "couldn't remove the previous dev pre-release" }
           }
-          gh release create dev $exe.FullName "$dir/latest.json" --prerelease --latest=false `
+          gh release create dev $exe.FullName "$feed/latest.json" --prerelease --latest=false `
             --target '${{ github.sha }}' --title 'Klipt dev' `
-            --notes "Newest build of main ($short), version $($env:KLIPT_VERSION). Not a release: for the app's Dev update channel."
+            --notes "Newest build for the app's Dev update channel: $($env:KLIPT_VERSION) ($short). Not a release."
           if ($LASTEXITCODE -ne 0) { throw "couldn't publish the dev pre-release" }
 
       - name: Publish the GitHub Release

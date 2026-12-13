@@ -85,3 +85,22 @@ describe("dev builds", () => {
     expect(notesToShow(entries, "1.15.2-dev.412", "1.15.1", true)).toEqual([]);
   });
 });
+
+describe("Linux builds past a release", () => {
+  const entry = (version: string) => ({ version, date: null, groups: [] });
+  const entries = [entry("1.15.2"), entry("1.15.1"), entry("1.15.0"), entry("1.14.0")];
+
+  it("orders a build of main after its release and before the next", () => {
+    expect(compareVersions("1.15.1+r5.gabc1234", "1.15.1")).toBeGreaterThan(0);
+    expect(compareVersions("1.15.1+r5.gabc1234", "1.15.2")).toBeLessThan(0);
+    expect(compareVersions("1.15.1+r6.gdef5678", "1.15.1+r5.gabc1234")).toBeGreaterThan(0);
+  });
+
+  it("shows only the new release's notes after a build of main", () => {
+    expect(notesToShow(entries, "1.15.2", "1.15.1+r5.gabc1234", true).map((e) => e.version)).toEqual(["1.15.2"]);
+  });
+
+  it("shows only the current notes when the last seen version can't be read", () => {
+    expect(notesToShow(entries, "1.15.2", "something odd", true).map((e) => e.version)).toEqual(["1.15.2"]);
+  });
+});

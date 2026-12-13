@@ -176,6 +176,8 @@
     if (cached) {
       cached = false;
       src = clip.videoUrl;
+      // A new source: it gets its own reload.
+      lastReload = -Infinity;
       armStart(started);
       return;
     }
@@ -202,6 +204,12 @@
   let lastProgress = 0;
   let lastTime = -1;
   let reloads = 0;
+  /** When the clip was last reloaded. */
+  let lastReload = -Infinity;
+  const RELOAD_FORGIVEN_MS = 30_000;
+  /** A watch started mid-clip ends once the clip plays past this (s); -1: on the first move. */
+  let watchUntil = -1;
+  const MID_CLIP_RECOVERED_S = 2;
   let startWatch: ReturnType<typeof setInterval> | undefined;
 
   /**
@@ -212,7 +220,12 @@
     disarmStart();
     starting = true;
     started = midClip;
-    reloads = 0;
+    // A source that keeps stalling soon after a reload fails over instead of reloading forever;
+    // one that played well for a while gets its reload back.
+    if (!midClip || performance.now() - lastReload > RELOAD_FORGIVEN_MS) reloads = 0;
+    // Mid-clip, a stall is often noticed while the clip still plays out what it has: the watch
+    // ends only once it has got well past where it was.
+    watchUntil = midClip && video ? video.currentTime + MID_CLIP_RECOVERED_S : -1;
     lastTime = -1;
     lastPlay = lastProgress = performance.now();
     startWatch = setInterval(checkStart, 250);
@@ -241,7 +254,7 @@
     const time = video.currentTime;
     if (time !== lastTime) {
       // Moving on while not paused: it plays.
-      if (lastTime >= 0 && time > lastTime && !video.paused) {
+      if (lastTime >= 0 && time > lastTime && !video.paused && time >= watchUntil) {
         started = true;
         disarmStart();
         return;
@@ -253,6 +266,7 @@
     if (action === "play") askPlay();
     else if (action === "reload") {
       reloads++;
+      lastReload = now;
       lastProgress = now;
       resumeAt = video.currentTime;
       holdFrame();
@@ -307,8 +321,12 @@
     return () => clearInterval(timer);
   });
 
+  /** Waiting for data, or none arriving: watch it (it only acts if the clip stops moving). */
   function onwaiting() {
-    if (started && !starting && video && !video.paused) armStart(true);
+    if (!started || !video || video.paused) return;
+    // Already watching: it has to get past this point too.
+    if (starting) watchUntil = Math.max(watchUntil, video.currentTime + MID_CLIP_RECOVERED_S);
+    else armStart(true);
   }
 
   function onpause() {
@@ -670,6 +688,7 @@
           {onseeked}
           onprogress={progressed}
           {onwaiting}
+          onstalled={onwaiting}
           onerror={onvideoerror}
           onended={() => (ended = true)}
           onplay={() => {

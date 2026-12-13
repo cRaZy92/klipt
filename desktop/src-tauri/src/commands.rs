@@ -723,16 +723,29 @@ fn set_clip_game_now(app: &AppHandle, state: &AppState, id: &str, name: Option<S
     Ok(())
 }
 
+/// Removes a clip from My clips. With `delete_file` it goes to Recently deleted (its video into
+/// the clips folder's `.trash/`); without, only the library entry goes and the file stays.
 #[tauri::command]
 pub async fn delete_clip(app: AppHandle, id: String, delete_file: bool) -> Result<()> {
     if app.state::<Uploads>().is_active(&id) {
         return Err(AppError::AlreadyUploading);
     }
+    if delete_file {
+        crate::move_clips::check_not_moving()?;
+    }
     // Stops the clip's filmstrip ffmpeg first (it holds the video open, and writes into the cache
     // being deleted); that waits for ffmpeg to exit, so it all runs off the command thread.
     tauri::async_runtime::spawn_blocking(move || -> Result<()> {
         app.state::<filmstrip::Jobs>().stop(&id);
-        lock(&app.state::<AppState>().library).remove(&id, delete_file)?;
+        let state = app.state::<AppState>();
+        let clips_dir = lock(&state.settings).output_dir.clone();
+        let library = lock(&state.library);
+        if delete_file {
+            library.trash(&id, &clips_dir, now_ms())?;
+        } else {
+            library.remove(&id, false)?;
+        }
+        drop(library);
         if let Ok(cache) = cache_dir(&app) {
             editor::remove_edit_cache(&cache, &id);
         }
@@ -740,6 +753,64 @@ pub async fn delete_clip(app: AppHandle, id: String, delete_file: bool) -> Resul
     })
     .await
     .map_err(|e| AppError::Internal(format!("deleting the clip failed: {e}")))?
+}
+
+/// Recently deleted on this PC, the most recently deleted first.
+#[tauri::command]
+pub async fn local_trash(app: AppHandle) -> Result<Vec<crate::library::TrashedClip>> {
+    off_main(move || lock(&app.state::<AppState>().library).trashed()).await?
+}
+
+/// Brings a clip back from Recently deleted on this PC.
+#[tauri::command]
+pub async fn restore_clip(app: AppHandle, id: String) -> Result<ClipView> {
+    crate::move_clips::check_not_moving()?;
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let clips_dir = lock(&state.settings).output_dir.clone();
+        let clip = lock(&state.library).restore(&id, &clips_dir)?;
+        let thumb = lock(&state.library).thumb_path(&clip.id);
+        Ok(ClipView { file_missing: !clip.path.is_file(), thumb_path: thumb.is_file().then_some(thumb), clip })
+    })
+    .await?
+}
+
+/// Removes a clip in Recently deleted on this PC for good.
+#[tauri::command]
+pub async fn delete_clip_forever(app: AppHandle, id: String) -> Result<()> {
+    off_main(move || lock(&app.state::<AppState>().library).forget(&id)).await?
+}
+
+/// Removes these clips in Recently deleted on this PC for good; returns the bytes freed.
+#[tauri::command]
+pub async fn empty_local_trash(app: AppHandle, ids: Vec<String>) -> Result<u64> {
+    off_main(move || {
+        let state = app.state::<AppState>();
+        let library = lock(&state.library);
+        let sizes: std::collections::HashMap<String, u64> = library
+            .trashed()?
+            .into_iter()
+            .map(|t| (t.view.clip.id, t.trash_path.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())))
+            .collect();
+        let mut freed = 0;
+        for id in ids {
+            match library.forget(&id) {
+                Ok(()) => freed += sizes.get(&id).copied().unwrap_or(0),
+                Err(e) => crate::elog!("klipt: can't remove clip {id} from the trash: {e}"),
+            }
+        }
+        Ok(freed)
+    })
+    .await?
+}
+
+/// How many bytes the videos in Recently deleted on this PC take.
+#[tauri::command]
+pub async fn local_trash_size(app: AppHandle) -> Result<u64> {
+    let dir = lock(&app.state::<AppState>().settings).output_dir.join(crate::library::TRASH_DIR);
+    tauri::async_runtime::spawn_blocking(move || crate::cleanup::folder_size(&dir))
+        .await
+        .map_err(|e| AppError::Internal(format!("trash size failed: {e}")))
 }
 
 #[tauri::command]

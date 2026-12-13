@@ -1,9 +1,10 @@
 //! Automatic cleanup of old clips on this PC (Settings → Clips folder), and the folder's size.
 //!
-//! When it's on, clips saved more than `cleanup_days` days ago are deleted (file, library row
-//! and thumbnail) at startup, every few hours, and right after the setting is saved. Only the kinds
+//! When it's on, clips saved more than `cleanup_days` days ago go to Recently deleted (see
+//! `library::db::trash`) at startup, every few hours, and right after the setting is saved. Only the kinds
 //! checked in Settings are deleted (see [`CleanupKinds`]). Imported clips and clips with an upload
-//! in progress or paused are always kept.
+//! in progress or paused are always kept. Each run also removes clips that were in Recently
+//! deleted for 30 days for good ([`purge`]), even with the cleanup off.
 
 use std::collections::HashSet;
 use std::fs;
@@ -15,7 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::Uploads;
-use crate::library::{Clip, Library};
+use crate::library::{Clip, Library, TRASH_DAYS};
 use crate::settings::Settings;
 use crate::state::AppState;
 
@@ -29,8 +30,11 @@ pub const CLIPS_CLEANED: &str = "clips-cleaned";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
+    /// Old clips moved to Recently deleted.
     pub deleted: u32,
     pub freed_bytes: u64,
+    /// Clips removed for good after their 30 days in Recently deleted.
+    pub purged: u32,
 }
 
 /// Which kinds of clips the cleanup may delete (Settings → Cleanup).
@@ -95,7 +99,7 @@ pub fn clean(
             Ok(now) if kinds.allows(on_server, &now) => {}
             _ => continue,
         }
-        match library.remove(&clip.id, true) {
+        match library.trash(&clip.id, &settings.output_dir, now_ms) {
             Ok(()) => {
                 report.deleted += 1;
                 report.freed_bytes += size;
@@ -108,6 +112,25 @@ pub fn clean(
         crate::elog!("klipt: cleanup deleted {} old clips ({} bytes)", report.deleted, report.freed_bytes);
     }
     report
+}
+
+/// Removes clips that were in Recently deleted for [`TRASH_DAYS`] for good. Returns how many.
+pub fn purge(library: &Mutex<Library>, now_ms: i64) -> u32 {
+    let due = match lock(library).trash_due(now_ms - TRASH_DAYS * DAY_MS) {
+        Ok(ids) => ids,
+        Err(e) => {
+            crate::elog!("klipt: can't list the trash: {e}");
+            return 0;
+        }
+    };
+    let mut purged = 0;
+    for id in due {
+        match lock(library).forget(&id) {
+            Ok(()) => purged += 1,
+            Err(e) => crate::elog!("klipt: can't remove clip {id} from the trash: {e}"),
+        }
+    }
+    purged
 }
 
 /// Runs [`clean`] with the app's current settings and tells the UI when clips went away.
@@ -124,8 +147,10 @@ pub fn run_now(app: &AppHandle) -> Report {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    let report = clean(&state.library, &settings, now_ms, &on_server, |id| uploads.is_active(id));
-    if report.deleted > 0 {
+    let mut report = clean(&state.library, &settings, now_ms, &on_server, |id| uploads.is_active(id));
+    // Recently deleted empties itself after 30 days, whether or not the cleanup is on.
+    report.purged = purge(&state.library, now_ms);
+    if report.deleted > 0 || report.purged > 0 {
         let _ = app.emit(CLIPS_CLEANED, report);
     }
     report
@@ -203,12 +228,15 @@ mod tests {
         let off = Settings { cleanup_enabled: false, cleanup_days: 30, ..Settings::default() };
         assert_eq!(clean(&library, &off, now, &HashSet::new(), |_| false), Report::default());
 
-        let on = Settings { cleanup_enabled: true, cleanup_days: 30, cleanup_local: true, ..Settings::default() };
+        let on = Settings { cleanup_enabled: true, cleanup_days: 30, cleanup_local: true, output_dir: dir.path().to_path_buf(), ..Settings::default() };
         let report = clean(&library, &on, now, &HashSet::new(), |id| id == busy);
-        assert_eq!(report, Report { deleted: 1, freed_bytes: 100 });
+        assert_eq!(report, Report { deleted: 1, freed_bytes: 100, purged: 0 });
         assert!(!dir.path().join("old.mp4").exists());
+        // It went to Recently deleted, not away for good.
+        assert!(dir.path().join(crate::library::TRASH_DIR).join(format!("{old}.mp4")).is_file());
         let library = lock(&library);
         assert!(library.get(&old).is_err());
+        assert_eq!(library.trashed().unwrap().iter().map(|t| t.view.clip.id.clone()).collect::<Vec<_>>(), [old.clone()]);
         assert!(library.get(&busy).is_ok());
         assert!(library.get(&recent).is_ok());
     }
@@ -270,15 +298,34 @@ mod tests {
             lib.set_favorite(&fav, true).unwrap();
         }
         // The defaults: uploaded clips only, once the server confirmed them.
-        let on = Settings { cleanup_enabled: true, cleanup_days: 30, ..Settings::default() };
+        let on = Settings { cleanup_enabled: true, cleanup_days: 30, output_dir: dir.path().to_path_buf(), ..Settings::default() };
         assert_eq!(clean(&library, &on, now, &HashSet::new(), |_| false).deleted, 0);
         assert!(lock(&library).get(&uploaded).is_ok());
         let on_server: HashSet<String> = ["s1".into()].into();
         assert_eq!(clean(&library, &on, now, &on_server, |_| false).deleted, 1);
         let lib = lock(&library);
         assert!(lib.get(&uploaded).is_err());
+        assert_eq!(lib.trashed().unwrap().len(), 1);
         assert!(lib.get(&local).is_ok());
         assert!(lib.get(&fav).is_ok());
+    }
+
+    #[test]
+    fn purge_forgets_trash_older_than_30_days_even_when_cleanup_is_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Mutex::new(Library::open(&dir.path().join("library.db")).unwrap());
+        let now = 100 * DAY_MS;
+        let old = add(&library, dir.path(), "old.mp4", 0);
+        let recent = add(&library, dir.path(), "recent.mp4", 0);
+        {
+            let lib = lock(&library);
+            lib.trash(&old, dir.path(), now - 31 * DAY_MS).unwrap();
+            lib.trash(&recent, dir.path(), now - 29 * DAY_MS).unwrap();
+        }
+        assert_eq!(purge(&library, now), 1);
+        let ids: Vec<_> = lock(&library).trashed().unwrap().into_iter().map(|t| t.view.clip.id).collect();
+        assert_eq!(ids, [recent]);
+        assert!(!dir.path().join(crate::library::TRASH_DIR).join(format!("{old}.mp4")).exists());
     }
 
     #[test]

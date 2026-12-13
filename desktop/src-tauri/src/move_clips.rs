@@ -33,7 +33,7 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 /// Copy in pieces this big, so Cancel and the bar respond during a big file.
 const CHUNK: usize = 8 * 1024 * 1024;
 /// Klipt's own folders inside the clips folder, removed from the old one once empty.
-const OWN_DIRS: &[&str] = &["Recordings", "Imported"];
+const OWN_DIRS: &[&str] = &["Recordings", "Imported", crate::library::TRASH_DIR];
 
 /// A move is running: work that reads or writes clip files waits.
 pub fn is_moving() -> bool {
@@ -71,6 +71,8 @@ struct Planned {
     /// Where it sits under the old folder.
     rel: PathBuf,
     bytes: u64,
+    /// A deleted clip's video in `.trash/`: its new place goes to `trashed_clips`.
+    trashed: bool,
 }
 
 /// `path` relative to `root`, comparing them as written and, failing that, as resolved on disk.
@@ -93,9 +95,16 @@ fn plan(rows: &[(String, PathBuf)], old: &Path, new: &Path) -> Vec<Planned> {
                 return None;
             }
             let meta = fs::metadata(path).ok().filter(|m| m.is_file())?;
-            Some(Planned { id: id.clone(), from: path.clone(), rel, bytes: meta.len() })
+            Some(Planned { id: id.clone(), from: path.clone(), rel, bytes: meta.len(), trashed: false })
         })
         .collect()
+}
+
+/// The library's clips and the videos in Recently deleted that live under `old`.
+fn plan_all(library: &Library, old: &Path, new: &Path) -> Result<Vec<Planned>> {
+    let mut files = plan(&library.paths()?, old, new);
+    files.extend(plan(&library.trash_paths()?, old, new).into_iter().map(|f| Planned { trashed: true, ..f }));
+    Ok(files)
 }
 
 /// `want`, or `name 2.ext`, `name 3.ext`… when that's taken.
@@ -221,7 +230,8 @@ fn run(library: &Mutex<Library>, files: &[Planned], new_root: &Path, cancel: &At
                 break;
             }
         }
-        if let Err(e) = lock(library).set_path(&file.id, &file.from, &dest) {
+        let saved = if file.trashed { lock(library).set_trash_path(&file.id, &dest) } else { lock(library).set_path(&file.id, &file.from, &dest) };
+        if let Err(e) = saved {
             crate::elog!("klipt: can't save the new place of clip {}: {e}", file.id);
             // Put it back, so the library and the disk agree.
             if let Err(e) = fs::rename(&dest, &file.from) {
@@ -260,8 +270,8 @@ fn remove_leftovers(old: &Path) {
 fn files_to_move(app: &AppHandle, from: &Path) -> Result<(Vec<Planned>, PathBuf)> {
     let state = app.state::<AppState>();
     let new_root = lock(&state.settings).output_dir.clone();
-    let rows = lock(&state.library).paths()?;
-    Ok((plan(&rows, from, &new_root), new_root))
+    let files = plan_all(&lock(&state.library), from, &new_root)?;
+    Ok((files, new_root))
 }
 
 /// How many clips (and bytes) would move from `from` (the old clips folder) to the current one.
@@ -395,6 +405,24 @@ mod tests {
         assert!(new.join("a.mp4").is_file() && !old.join("a.mp4").exists());
         assert!(!old.join("Recordings").exists(), "emptied Klipt folder removed");
         assert!(old.join("mine.txt").is_file(), "untracked files stay, and so does the folder");
+    }
+
+    #[test]
+    fn moves_trashed_files_with_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        let lib = library(tmp.path());
+        let a = add(&lib, &old.join("a.mp4"));
+        lock(&lib).trash(&a, &old, 1).unwrap();
+        let files = plan_all(&lock(&lib), &old, &new).unwrap();
+        assert_eq!(files.len(), 1);
+        let out = run(&lib, &files, &new, &AtomicBool::new(false), |_, _| {});
+        assert_eq!(out.moved, 1);
+        let moved = new.join(crate::library::TRASH_DIR).join(format!("{a}.mp4"));
+        assert!(moved.is_file());
+        assert_eq!(lock(&lib).trashed().unwrap()[0].trash_path.as_deref(), Some(moved.as_path()));
+        remove_leftovers(&old);
+        assert!(!old.exists(), "the emptied trash folder goes too");
     }
 
     #[test]

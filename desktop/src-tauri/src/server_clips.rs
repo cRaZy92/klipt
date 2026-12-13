@@ -178,6 +178,46 @@ pub async fn delete_upload(app: AppHandle, id: String) -> Result<()> {
     Ok(())
 }
 
+/// Your clips in Recently deleted on the server (`deletedAt`, `purgeAt` on each); None when not
+/// logged in. A server from before Recently deleted has none.
+#[tauri::command]
+pub async fn server_trash(app: AppHandle) -> Result<Option<Vec<Value>>> {
+    let (saved, client, data_dir) = match login(&app, LIST_TIMEOUT) {
+        Ok(found) => found,
+        Err(AppError::Unauthorized) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut page = match client.get_json(&saved.token, "/api/me/trash", &[]).await {
+        Ok(page) => page,
+        Err(crate::upload::ApiError::Server { status: 404, .. }) => return Ok(Some(Vec::new())),
+        Err(e) => return Err(failed(&data_dir, &saved, e)),
+    };
+    keep_own_media(&mut page, &client);
+    Ok(Some(page.get_mut("items").and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default()))
+}
+
+/// Brings your clip back from Recently deleted on the server, with the same link.
+#[tauri::command]
+pub async fn restore_upload(app: AppHandle, id: String) -> Result<Value> {
+    let id = checked_id(&id)?;
+    let (saved, client, data_dir) = login(&app, LIST_TIMEOUT)?;
+    client
+        .post_json(&saved.token, &format!("/api/clips/{id}/restore"), &Value::Null)
+        .await
+        .map_err(|e| failed(&data_dir, &saved, e))
+}
+
+/// Removes your clip in Recently deleted on the server for good.
+#[tauri::command]
+pub async fn delete_upload_forever(app: AppHandle, id: String) -> Result<()> {
+    let id = checked_id(&id)?;
+    let (saved, client, data_dir) = login(&app, LIST_TIMEOUT)?;
+    match client.delete(&saved.token, &format!("/api/clips/{id}?forever=1")).await {
+        Ok(()) | Err(crate::upload::ApiError::Server { status: 404, .. }) => Ok(()),
+        Err(e) => Err(failed(&data_dir, &saved, e)),
+    }
+}
+
 /// Stars or unstars server clip `id` for you (any clip: yours or a friend's). Favorites live on
 /// the server, so they follow you to other PCs and the website.
 #[tauri::command]

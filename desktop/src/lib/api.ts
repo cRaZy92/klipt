@@ -706,6 +706,18 @@ export interface MyUpload extends FeedClip {
   visibility: Visibility;
 }
 
+/** A clip in Recently deleted on this PC; `fileMissing` says whether its video is still in the trash folder. */
+export interface TrashedClip extends ClipView {
+  deletedAtMs: number;
+  trashPath: string | null;
+}
+
+/** Your clip in Recently deleted on the server (ISO dates). */
+export interface TrashedUpload extends MyUpload {
+  deletedAt: string;
+  purgeAt: string;
+}
+
 export interface FeedPage {
   items: FeedClip[];
   nextCursor: string | null;
@@ -845,6 +857,17 @@ export const api = {
   updateUpload: (id: string, change: { title?: string; visibility?: Visibility }) =>
     invoke<MyUpload>("update_upload", { id, title: change.title ?? null, visibility: change.visibility ?? null }),
   deleteUpload: (id: string) => invoke<void>("delete_upload", { id }),
+  /** Recently deleted on this PC, newest first. */
+  localTrash: () => invoke<TrashedClip[]>("local_trash"),
+  restoreClip: (id: string) => invoke<ClipView>("restore_clip", { id }),
+  deleteClipForever: (id: string) => invoke<void>("delete_clip_forever", { id }),
+  /** Removes these clips from Recently deleted on this PC for good; returns the bytes freed. */
+  emptyLocalTrash: (ids: string[]) => invoke<number>("empty_local_trash", { ids }),
+  localTrashSize: () => invoke<number>("local_trash_size"),
+  /** Your clips in Recently deleted on the server; null when not logged in. */
+  serverTrash: () => invoke<TrashedUpload[] | null>("server_trash"),
+  restoreUpload: (id: string) => invoke<MyUpload>("restore_upload", { id }),
+  deleteUploadForever: (id: string) => invoke<void>("delete_upload_forever", { id }),
   /** Sets your upload's thumbnail from a picture, cut to the clip's shape. */
   setUploadThumbnail: (upload: MyUpload, path: string) =>
     invoke<MyUpload>("set_upload_thumbnail", { id: upload.id, path, width: upload.width, height: upload.height }),

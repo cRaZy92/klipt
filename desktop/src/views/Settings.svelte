@@ -49,6 +49,7 @@
   } from "../lib/settings";
   import { toast } from "../lib/toasts.svelte";
   import Icon from "../components/Icon.svelte";
+  import Modal from "../components/Modal.svelte";
   import Keys from "../components/Keys.svelte";
   import ResourcesPanel from "../components/ResourcesPanel.svelte";
   import FeedbackDialog from "../components/FeedbackDialog.svelte";
@@ -463,6 +464,27 @@
     refresh("folderSize", api.clipsFolderSize)
       .then((b) => ((folderSize = b), (folderSizeFailed = false)))
       .catch(() => (folderSizeFailed = folderSize === undefined));
+    api.localTrashSize().then((b) => (trashSize = b)).catch(() => (trashSize = undefined));
+  }
+
+  /** What Recently deleted takes on this PC (its videos in the clips folder's .trash). */
+  let trashSize = $state<number | undefined>(undefined);
+  let confirmEmptyTrash = $state(false);
+  let emptyingTrash = $state(false);
+
+  async function emptyTrash() {
+    emptyingTrash = true;
+    try {
+      const ids = (await api.localTrash()).map((c) => c.id);
+      const freed = await api.emptyLocalTrash(ids);
+      toast(t("settings.trash.emptied", { size: formatSize(freed) }), "success");
+      confirmEmptyTrash = false;
+      refreshFolderSize();
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    } finally {
+      emptyingTrash = false;
+    }
   }
 
   $effect(() => {
@@ -1111,8 +1133,29 @@
             {t("settings.folder.measuring")}
           {/if}
         </p>
+        {#if trashSize}
+          <p class="muted folder-size">
+            {t("settings.trash.size")} <strong>{formatSize(trashSize)}</strong>.
+            <button class="btn btn-sm btn-ghost" onclick={() => (confirmEmptyTrash = true)}>
+              <Icon name="trash" size={14} /> {t("settings.trash.empty")}
+            </button>
+          </p>
+        {/if}
       {/if}
     </section>
+
+    {#if confirmEmptyTrash}
+      <Modal title={t("settings.trash.empty")} onclose={() => (confirmEmptyTrash = false)}>
+        <p>{t("settings.trash.confirm")}</p>
+        {#snippet footer()}
+          <button class="btn" onclick={() => (confirmEmptyTrash = false)} disabled={emptyingTrash}>{t("common.cancel")}</button>
+          <button class="btn btn-danger" onclick={emptyTrash} disabled={emptyingTrash}>
+            {#if emptyingTrash}<span class="spinner"></span>{/if}
+            {t("settings.trash.empty")}
+          </button>
+        {/snippet}
+      </Modal>
+    {/if}
 
     <section>
       <h2>{t("settings.cleanup.title")}</h2>

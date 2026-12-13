@@ -710,6 +710,8 @@ export interface MyUpload extends FeedClip {
 export interface TrashedClip extends ClipView {
   deletedAtMs: number;
   trashPath: string | null;
+  /** The video's size in the trash (0 when it's gone). */
+  sizeBytes: number;
 }
 
 /** Your clip in Recently deleted on the server (ISO dates). */

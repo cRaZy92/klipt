@@ -29,6 +29,8 @@ pub struct TrashedClip {
     pub deleted_at_ms: i64,
     /// Where its video is now; None when the file was already gone when it was deleted.
     pub trash_path: Option<PathBuf>,
+    /// The video's size (0 when it's gone): what deleting it forever frees.
+    pub size_bytes: u64,
 }
 
 /// Moves a file, also to another drive (rename can't, so it copies and then removes the original).
@@ -129,6 +131,7 @@ impl Library {
             .into_iter()
             .map(|(clip, deleted_at_ms, trash_path)| {
                 let trash_path = trash_path.map(PathBuf::from);
+                let size_bytes = trash_path.as_deref().and_then(|p| fs::metadata(p).ok()).filter(|m| m.is_file()).map_or(0, |m| m.len());
                 let thumb = self.thumb_path(&clip.id);
                 TrashedClip {
                     view: ClipView {
@@ -138,6 +141,7 @@ impl Library {
                     },
                     deleted_at_ms,
                     trash_path,
+                    size_bytes,
                 }
             })
             .collect())
@@ -306,6 +310,7 @@ mod tests {
         let trashed = f.lib.trashed().unwrap();
         assert_eq!(trashed.len(), 1);
         assert_eq!(trashed[0].deleted_at_ms, 5_000);
+        assert_eq!(trashed[0].size_bytes, 5);
         assert_eq!(trashed[0].view.clip.id, id);
         assert!(f.lib.thumb_path(&id).is_file());
     }

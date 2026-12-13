@@ -26,6 +26,7 @@
   import AlbumDialog from "../components/AlbumDialog.svelte";
   import AlbumPicker from "../components/AlbumPicker.svelte";
   import DeleteClipDialog from "../components/DeleteClipDialog.svelte";
+  import { mergeTrash } from "../lib/trash";
   import GameFilter from "../components/GameFilter.svelte";
   import LabelFilterRow from "../components/LabelFilter.svelte";
   import LabelPicker from "../components/LabelPicker.svelte";
@@ -45,6 +46,7 @@
     hotkey,
     bufferSeconds,
     onedit,
+    ontrash,
     cleanupDeletesFavorites = false,
   }: {
     /** This is the screen shown (it's kept alive, hidden, while another one is). */
@@ -54,6 +56,8 @@
     bufferSeconds: number;
     /** Opens the editor (Task 11); without it cards don't offer Edit. */
     onedit?: (clip: ClipView) => void;
+    /** Opens Recently deleted. */
+    ontrash?: () => void;
     /** The automatic cleanup is on and may delete favorites (the star's tooltip says so). */
     cleanupDeletesFavorites?: boolean;
   } = $props();
@@ -282,6 +286,18 @@
   function load() {
     void loadLocal();
     void loadUploads();
+    void loadTrashCount();
+  }
+
+  /** How many rows Recently deleted has (the header button shows it, and hides at 0). */
+  let trashCount = $state(0);
+  async function loadTrashCount() {
+    try {
+      const [pc, online] = await Promise.all([api.localTrash(), api.serverTrash().catch(() => null)]);
+      trashCount = mergeTrash(pc, online ?? []).length;
+    } catch {
+      // Not worth a message: the button just doesn't show.
+    }
   }
 
   $effect(() => {
@@ -558,20 +574,22 @@
     };
     for (const { clip, served } of clips) {
       await attempt(async () => {
-        // The server first: if it refuses, the clip is still whole on this PC.
+        // This PC first: its entry goes to Recently deleted still linked to the upload, so one
+        // Restore brings both back (deleting the upload only unlinks clips still in My clips).
+        // A clip whose file is gone goes there too, as an entry only.
+        await api.deleteClip(clip.id, where !== "library");
         if (where === "everywhere" && served) await api.deleteUpload(served.id);
-        await api.deleteClip(clip.id, where !== "library" && !clip.fileMissing);
       });
     }
     if (where === "everywhere") for (const upload of online) await attempt(() => api.deleteUpload(upload.id));
     const done = where === "everywhere" ? total : clips.length;
     if (failed === 0) {
-      toast(
-        total === 1
-          ? where === "everywhere" ? t("library.deletedEverywhere") : where === "local" ? t("library.clipDeleted") : t("library.removedFromLibrary")
-          : where === "library" ? t("library.removedMany", { count: done }) : t("library.deletedMany", { count: done }),
-        "success",
-      );
+      if (where === "library") toast(total === 1 ? t("library.removedFromLibrary") : t("library.removedMany", { count: done }), "success");
+      else
+        toast(total === 1 ? t("trash.moved") : t("trash.movedMany", { count: done }), "success", {
+          label: t("common.view"),
+          run: () => ontrash?.(),
+        });
       removing = null;
       clearSelection();
     } else {
@@ -627,6 +645,7 @@
       deletingOnline = null;
       if (uploads) uploads = uploads.filter((u) => u.id !== id);
       void loadLocal();
+      void loadTrashCount();
     }
   }
 
@@ -671,6 +690,11 @@
         >
           <Icon name="folder" size={16} /> {t("library.import")}
         </button>
+        {#if trashCount > 0 && ontrash}
+          <button class="btn btn-ghost" onclick={ontrash} title={t("trash.title")}>
+            <Icon name="trash" size={16} /> {t("trash.button", { count: trashCount })}
+          </button>
+        {/if}
         {#if me.username}
           <button class="btn btn-ghost" onclick={() => (showDrops = true)} title={t("drops.buttonTitle")}>
             <Icon name="link" size={16} /> {t("drops.button")}

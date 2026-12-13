@@ -370,24 +370,24 @@
   "delete.fileGoneLink": "Jeho súbor už neexistuje a odkaz funguje ďalej.",
   "delete.fileStays": "Súbor ostane vo svojom priečinku.",
   "delete.fileStaysLink": "Súbor ostane vo svojom priečinku a odkaz funguje ďalej.",
-  "delete.filesDeleted": "Súbory sa vymažú. Nahraté klipy a ich odkazy fungujú ďalej.",
+  "delete.filesDeleted": "Presunú sa do Nedávno vymazaných na 30 dní. Nahraté klipy a ich odkazy fungujú ďalej.",
   "delete.filesStay": "Súbory ostanú vo svojich priečinkoch a odkazy fungujú ďalej.",
   "delete.fromPc": "Vymazať z tohto PC",
   "delete.fromServer": "Vymazať zo servera",
-  "delete.goneForGood": "Videosúbor sa vymaže. Nie je nahratý, takže zmizne natrvalo.",
+  "delete.goneForGood": "Presunie sa do Nedávno vymazaných na 30 dní.",
   "delete.libraryOnly": "Len odstrániť z knižnice",
-  "delete.linkStops": "Odkaz prestane fungovať pre všetkých.",
-  "delete.linksStop": "Odkazy prestanú fungovať pre všetkých.",
+  "delete.linkStops": "Odkaz medzitým nefunguje.",
+  "delete.linksStop": "Odkazy medzitým nefungujú.",
   "delete.onlyOnline": {
     "one": "{count} klip je len online, takže ho vymaže len „Vymazať všade“.",
     "few": "{count} klipy sú len online, takže ich vymaže len „Vymazať všade“.",
     "other": "{count} klipov je len online, takže ich vymaže len „Vymazať všade“."
   },
-  "delete.pcAndServer": "Tento PC aj server.",
+  "delete.pcAndServer": "Z tohto PC aj zo servera, do Nedávno vymazaných na 30 dní.",
   "delete.someNotUploaded": {
-    "one": "Nahraté klipy fungujú ďalej, ale {count} klip nie je nahratý a zmizne natrvalo.",
-    "few": "Nahraté klipy fungujú ďalej, ale {count} klipy nie sú nahraté a zmiznú natrvalo.",
-    "other": "Nahraté klipy fungujú ďalej, ale {count} klipov nie je nahratých a zmiznú natrvalo."
+    "one": "Presunú sa do Nedávno vymazaných na 30 dní. {count} klip nie je nahratý.",
+    "few": "Presunú sa do Nedávno vymazaných na 30 dní. {count} klipy nie sú nahraté.",
+    "other": "Presunú sa do Nedávno vymazaných na 30 dní. {count} klipov nie je nahratých."
   },
   "delete.split": "{local} na tomto PC, {online} len online.",
   "delete.titleMany": {
@@ -396,7 +396,7 @@
     "other": "Vymazať {count} klipov?"
   },
   "delete.titleOne": "Vymazať klip?",
-  "delete.uploadKeeps": "Nahratý klip a jeho odkaz fungujú ďalej.",
+  "delete.uploadKeeps": "Presunie sa do Nedávno vymazaných na 30 dní. Nahratý klip a jeho odkaz fungujú ďalej.",
   "delete.where": "Odkiaľ vymazať",
   "drop.add": "Pridať do knižnice",
   "drop.addHelp": "Súbory ostanú, kde sú.",
@@ -926,7 +926,7 @@
   "library.clipDeleted": "Klip vymazaný.",
   "library.clipsOrScreenshots": "Klipy alebo snímky",
   "library.combinedInto": "Spojené do „{title}“.",
-  "library.deleteOnline.body": "sa vymaže zo servera. Jeho odkaz prestane fungovať pre všetkých.",
+  "library.deleteOnline.body": "sa presunie do Nedávno vymazaných na serveri na 30 dní. Jeho odkaz medzitým nefunguje.",
   "library.deleteOnline.copyStays": "Kópia na tomto PC zostane.",
   "library.deleteOnline.title": "Vymazať zo servera?",
   "library.deletedEverywhere": "Vymazané z tohto PC aj zo servera.",
@@ -1375,7 +1375,7 @@
   "settings.captureUnsupported": "Tento kláves sa nedá použiť. Skús písmeno, číslo, F-kláves alebo kláves pod Esc.",
   "settings.chooseFolder": "Vyber priečinok pre svoje klipy",
   "settings.cleanup.enable": "Mazať staré klipy z tohto PC",
-  "settings.cleanup.enableHelp": "Vymazané klipy sa nedajú obnoviť.",
+  "settings.cleanup.enableHelp": "Najprv sa presunú do Nedávno vymazaných na 30 dní.",
   "settings.cleanup.favorites": "Obľúbené",
   "settings.cleanup.kinds": "Mazať tieto druhy klipov",
   "settings.cleanup.local": "Len lokálne",
@@ -1664,5 +1664,64 @@
   "admin.via": "cez",
   "admin.linkGone": "odkaz už neexistuje",
   "admin.hide": "Skryť",
-  "admin.unhide": "Zobraziť"
+  "admin.unhide": "Zobraziť",
+  "trash.title": "Nedávno vymazané",
+  "trash.subtitle": "Natrvalo zmiznú 30 dní po vymazaní.",
+  "trash.button": {
+    "one": "Nedávno vymazané ({count})",
+    "few": "Nedávno vymazané ({count})",
+    "other": "Nedávno vymazané ({count})"
+  },
+  "trash.empty": "Vysypať kôš",
+  "trash.whereLabel": "Kde",
+  "trash.place.all": "Všetko",
+  "trash.place.pc": "Na tomto PC",
+  "trash.place.server": "Na serveri",
+  "trash.where.pc": "PC",
+  "trash.where.server": "Server",
+  "trash.where.both": "PC + server",
+  "trash.daysLeft": {
+    "one": "Ostáva {count} deň",
+    "few": "Ostávajú {count} dni",
+    "other": "Ostáva {count} dní"
+  },
+  "trash.restore": "Obnoviť",
+  "trash.restored": "Obnovené.",
+  "trash.restoredMany": {
+    "one": "Obnovený {count} klip.",
+    "few": "Obnovené {count} klipy.",
+    "other": "Obnovených {count} klipov."
+  },
+  "trash.deleteForever": "Vymazať natrvalo",
+  "trash.forgetOne": "Vymazať natrvalo?",
+  "trash.forgetMany": {
+    "one": "Vymazať {count} klip natrvalo?",
+    "few": "Vymazať {count} klipy natrvalo?",
+    "other": "Vymazať {count} klipov natrvalo?"
+  },
+  "trash.frees": "Uvoľní {size} na tomto PC.",
+  "trash.someFailed": {
+    "one": "{count} klip sa nepodarilo: {reason}",
+    "few": "{count} klipy sa nepodarilo: {reason}",
+    "other": "{count} klipov sa nepodarilo: {reason}"
+  },
+  "trash.serverFailed": "Klipy vymazané na serveri sa nepodarilo načítať.",
+  "trash.none": "Za posledných 30 dní si nič nevymazal.",
+  "trash.noMatch": "Žiadny vymazaný klip nezodpovedá.",
+  "trash.selected": {
+    "one": "Vybraný {count}",
+    "few": "Vybrané {count}",
+    "other": "Vybraných {count}"
+  },
+  "trash.select": "Vybrať {title}",
+  "trash.moved": "Presunuté do Nedávno vymazaných.",
+  "trash.movedMany": {
+    "one": "{count} klip presunutý do Nedávno vymazaných.",
+    "few": "{count} klipy presunuté do Nedávno vymazaných.",
+    "other": "{count} klipov presunutých do Nedávno vymazaných."
+  },
+  "settings.trash.size": "Nedávno vymazané zaberajú",
+  "settings.trash.empty": "Vysypať kôš",
+  "settings.trash.confirm": "Natrvalo vymazať všetko v Nedávno vymazaných na tomto PC?",
+  "settings.trash.emptied": "Uvoľnené {size}."
 }

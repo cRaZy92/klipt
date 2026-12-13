@@ -25,6 +25,7 @@
   import Jobs from "./views/Jobs.svelte";
   import Admin from "./views/Admin.svelte";
   import Friends from "./views/Friends.svelte";
+  import Trash from "./views/Trash.svelte";
   import Library from "./views/Library.svelte";
   import Login from "./views/Login.svelte";
   import Onboarding from "./views/Onboarding.svelte";
@@ -49,6 +50,7 @@
     | { name: "gifs" }
     | { name: "friends" }
     | { name: "jobs" }
+    | { name: "trash" }
     | { name: "admin" }
     | { name: "editor"; clip: ClipView }
     | { name: "settings" }
@@ -295,14 +297,14 @@
   }
   setProfileOpener(openProfile);
 
-  /** The screens kept alive (hidden while another is shown); the editor and profiles are never kept. */
+  /** The screens kept alive (hidden while another is shown); the editor, profiles and Recently deleted are never kept. */
   let visited = $state<Set<Screen>>(new Set(["library"]));
   /** Bumped to rebuild Settings from the saved settings (after "Discard"). */
   let settingsEpoch = $state(0);
 
   $effect(() => {
     const name = view.name;
-    if (name !== "editor" && name !== "profile" && !untrack(() => visited.has(name))) visited = new Set([...untrack(() => visited), name]);
+    if (name !== "editor" && name !== "profile" && name !== "trash" && !untrack(() => visited.has(name))) visited = new Set([...untrack(() => visited), name]);
   });
 
   // Logged out, or the login expired: the kept screens are dropped (they're unmounted with the
@@ -311,7 +313,7 @@
   $effect(() => {
     if (account) return;
     const name = untrack(() => view.name);
-    visited = new Set(name === "editor" || name === "profile" ? [] : [name]);
+    visited = new Set(name === "editor" || name === "profile" || name === "trash" ? [] : [name]);
     forgetCache();
     forgetProfiles();
     hideCard();
@@ -591,6 +593,7 @@
             bufferSeconds={settings?.bufferSeconds ?? 30}
             cleanupDeletesFavorites={!!settings?.cleanupEnabled && !!settings?.cleanupFavorites}
             onedit={(clip) => go({ name: "editor", clip })}
+            ontrash={() => go({ name: "trash" })}
           />
         </main>
       {/if}
@@ -665,6 +668,17 @@
           {#key view.clip.id}
             <Editor clip={view.clip} onclose={() => go({ name: "library" })} ondeleted={() => (view = { name: "library" })} />
           {/key}
+        </main>
+      {/if}
+      {#if view.name === "trash"}
+        <main class="screen here">
+          <Trash
+            onback={() => go({ name: "library" })}
+            onunauthorized={() => {
+              account = null;
+              loginNotice = t("app.expiredFeed");
+            }}
+          />
         </main>
       {/if}
       {#if view.name === "profile"}

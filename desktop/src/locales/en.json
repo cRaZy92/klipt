@@ -360,22 +360,22 @@
   "delete.fileGoneLink": "Its file is already gone and the link keeps working.",
   "delete.fileStays": "The file stays in its folder.",
   "delete.fileStaysLink": "The file stays in its folder and the link keeps working.",
-  "delete.filesDeleted": "The files are deleted. Uploads and their links keep working.",
+  "delete.filesDeleted": "They go to Recently deleted for 30 days. Uploads and their links keep working.",
   "delete.filesStay": "Files stay in their folders and links keep working.",
   "delete.fromPc": "Delete from this PC",
   "delete.fromServer": "Delete from the server",
-  "delete.goneForGood": "The video file is deleted. It isn't uploaded, so it's gone for good.",
+  "delete.goneForGood": "Goes to Recently deleted for 30 days.",
   "delete.libraryOnly": "Remove from library only",
-  "delete.linkStops": "The link stops working for everyone.",
-  "delete.linksStop": "Links stop working for everyone.",
+  "delete.linkStops": "The link stops working meanwhile.",
+  "delete.linksStop": "Links stop working meanwhile.",
   "delete.onlyOnline": {
     "one": "{count} clip is only online, so only “Delete everywhere” deletes it.",
     "other": "{count} clips are only online, so only “Delete everywhere” deletes them."
   },
-  "delete.pcAndServer": "This PC and the server.",
+  "delete.pcAndServer": "This PC and the server, into Recently deleted for 30 days.",
   "delete.someNotUploaded": {
-    "one": "Uploads keep working, but {count} clip isn't uploaded and will be gone for good.",
-    "other": "Uploads keep working, but {count} clips aren't uploaded and will be gone for good."
+    "one": "They go to Recently deleted for 30 days. {count} clip isn't uploaded.",
+    "other": "They go to Recently deleted for 30 days. {count} clips aren't uploaded."
   },
   "delete.split": "{local} on this PC, {online} only online.",
   "delete.titleMany": {
@@ -383,7 +383,7 @@
     "other": "Delete {count} clips?"
   },
   "delete.titleOne": "Delete clip?",
-  "delete.uploadKeeps": "The upload and its link keep working.",
+  "delete.uploadKeeps": "Goes to Recently deleted for 30 days. The upload and its link keep working.",
   "delete.where": "Where to delete from",
   "drop.add": "Add to library",
   "drop.addHelp": "The files stay where they are.",
@@ -888,7 +888,7 @@
   "library.clipDeleted": "Clip deleted.",
   "library.clipsOrScreenshots": "Clips or screenshots",
   "library.combinedInto": "Combined into “{title}”.",
-  "library.deleteOnline.body": "will be deleted from the server. Its link stops working for everyone.",
+  "library.deleteOnline.body": "goes to Recently deleted on the server for 30 days. Its link stops working meanwhile.",
   "library.deleteOnline.copyStays": "The copy on this PC stays.",
   "library.deleteOnline.title": "Delete from server?",
   "library.deletedEverywhere": "Deleted from this PC and the server.",
@@ -1325,7 +1325,7 @@
   "settings.captureUnsupported": "That key can't be used. Try a letter, a number, an F-key or the key under Esc.",
   "settings.chooseFolder": "Choose a folder for your clips",
   "settings.cleanup.enable": "Delete old clips from this PC",
-  "settings.cleanup.enableHelp": "Deleted clips can't be recovered.",
+  "settings.cleanup.enableHelp": "They go to Recently deleted for 30 days first.",
   "settings.cleanup.favorites": "Favorites",
   "settings.cleanup.kinds": "Delete these kinds of clips",
   "settings.cleanup.local": "Local only",
@@ -1612,5 +1612,57 @@
   "admin.via": "via",
   "admin.linkGone": "link gone",
   "admin.hide": "Hide",
-  "admin.unhide": "Unhide"
+  "admin.unhide": "Unhide",
+  "trash.title": "Recently deleted",
+  "trash.subtitle": "Removed for good 30 days after you delete them.",
+  "trash.button": {
+    "one": "Recently deleted ({count})",
+    "other": "Recently deleted ({count})"
+  },
+  "trash.empty": "Empty trash",
+  "trash.whereLabel": "Where",
+  "trash.place.all": "All",
+  "trash.place.pc": "On this PC",
+  "trash.place.server": "On the server",
+  "trash.where.pc": "PC",
+  "trash.where.server": "Server",
+  "trash.where.both": "PC + server",
+  "trash.daysLeft": {
+    "one": "{count} day left",
+    "other": "{count} days left"
+  },
+  "trash.restore": "Restore",
+  "trash.restored": "Restored.",
+  "trash.restoredMany": {
+    "one": "Restored {count} clip.",
+    "other": "Restored {count} clips."
+  },
+  "trash.deleteForever": "Delete forever",
+  "trash.forgetOne": "Delete forever?",
+  "trash.forgetMany": {
+    "one": "Delete {count} clip forever?",
+    "other": "Delete {count} clips forever?"
+  },
+  "trash.frees": "Frees {size} on this PC.",
+  "trash.someFailed": {
+    "one": "{count} clip didn't go through: {reason}",
+    "other": "{count} clips didn't go through: {reason}"
+  },
+  "trash.serverFailed": "Clips deleted on the server couldn't load.",
+  "trash.none": "Nothing deleted in the last 30 days.",
+  "trash.noMatch": "No deleted clips match.",
+  "trash.selected": {
+    "one": "{count} selected",
+    "other": "{count} selected"
+  },
+  "trash.select": "Select {title}",
+  "trash.moved": "Moved to Recently deleted.",
+  "trash.movedMany": {
+    "one": "Moved {count} clip to Recently deleted.",
+    "other": "Moved {count} clips to Recently deleted."
+  },
+  "settings.trash.size": "Recently deleted takes",
+  "settings.trash.empty": "Empty trash",
+  "settings.trash.confirm": "Delete everything in Recently deleted on this PC forever?",
+  "settings.trash.emptied": "Freed {size}."
 }

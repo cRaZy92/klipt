@@ -790,7 +790,7 @@ pub async fn empty_local_trash(app: AppHandle, ids: Vec<String>) -> Result<u64> 
         let sizes: std::collections::HashMap<String, u64> = library
             .trashed()?
             .into_iter()
-            .map(|t| (t.view.clip.id, t.trash_path.and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())))
+            .map(|t| (t.view.clip.id, t.size_bytes))
             .collect();
         let mut freed = 0;
         for id in ids {

@@ -1637,13 +1637,11 @@
     const target = removing;
     deleting = true;
     try {
-      // The server first: if it refuses, the clip is still whole on this PC.
+      // This PC first: its entry goes to Recently deleted still linked to the upload, so one
+      // Restore brings both back (see Library.svelte).
+      await api.deleteClip(target.id, where !== "library");
       if (where === "everywhere" && target.serverClipId) await api.deleteUpload(target.serverClipId);
-      await api.deleteClip(target.id, where !== "library" && !target.fileMissing);
-      toast(
-        where === "everywhere" ? t("library.deletedEverywhere") : where === "local" ? t("library.clipDeleted") : t("library.removedFromLibrary"),
-        "success",
-      );
+      toast(where === "library" ? t("library.removedFromLibrary") : t("trash.moved"), "success");
       removing = null;
       deleted = true;
       ondeleted();

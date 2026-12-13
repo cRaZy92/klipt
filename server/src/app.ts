@@ -1,6 +1,6 @@
 import { trashRoutes } from './clips/trash.js';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
-import { refuseNul } from './nul.js';
+import { refuseNul } from './nulChars.js';
 import { safetyHeaders } from './headers.js';
 import { loggedError } from './logErrors.js';
 import type { HealthResponse } from '@klipt/shared';

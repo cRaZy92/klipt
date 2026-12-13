@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasNul } from '../src/nul.js';
+import { hasNul } from '../src/nulChars.js';
 
 describe('hasNul', () => {
   it('finds a NUL in strings, keys, and nested objects and arrays', () => {

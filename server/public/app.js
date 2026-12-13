@@ -278,6 +278,11 @@
     if (!btn) return;
     var action = btn.dataset.action;
     var clipRow = btn.closest('[data-clip-id]');
+    // One run at a time: a double click must not make two invites, or answer the second
+    // "accept" with "already used". Reactions wait for each other, so answers can't cross.
+    var lock = (action === 'react' && btn.closest('.reactions')) || btn;
+    if (lock.dataset.actionBusy) return;
+    lock.dataset.actionBusy = '1';
     try {
       if (action === 'copy') {
         await copy(btn.dataset.url);
@@ -489,6 +494,8 @@
       }
     } catch (e) {
       toast(friendly(e));
+    } finally {
+      delete lock.dataset.actionBusy;
     }
   });
 

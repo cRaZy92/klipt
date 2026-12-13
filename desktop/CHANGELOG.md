@@ -10,6 +10,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Deleted clips go to Recently deleted for 30 days, on this PC and online. Restore brings them back,
+  link included. Find it in My clips (the button shows when something is in there).
+
 ### Fixed
 
 ## 1.15.1 — 2026-12-12

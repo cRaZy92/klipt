@@ -999,6 +999,8 @@
   }
   .links {
     display: grid;
+    /* minmax(0, …): rows shrink to the panel so long names ellipsize instead of pushing the buttons out. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
   }
   .links li {

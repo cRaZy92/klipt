@@ -666,6 +666,14 @@ select {
   font-size: 1.85rem;
   font-weight: 750;
   line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* The title block keeps a readable width; when the tools don't fit beside it they wrap onto
+   more rows instead of squeezing the title into a narrow column. */
+.page-head > :first-child {
+  flex: 0 1 auto;
+  min-width: min(16rem, 100%);
 }
 
 .page-head .subtitle {
@@ -686,8 +694,11 @@ select {
 
 .page-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 /* A row of mutually exclusive filter buttons (My clips and the Feed). */

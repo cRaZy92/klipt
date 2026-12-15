@@ -51,6 +51,8 @@ pub mod tray;
 pub mod upload;
 pub mod upload_notice;
 pub mod upload_resume;
+#[cfg(target_os = "linux")]
+mod webkit_media;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
@@ -110,7 +112,9 @@ pub fn run() {
             );
             let sweep = player_cache.clone();
             std::thread::spawn(move || sweep.evict());
-            app.manage(media_server::MediaServer::start(player_cache)?);
+            app.manage(media_server::MediaServer::start(player_cache.clone())?);
+            // Hover previews wait on it directly (see `preview_video_url`).
+            app.manage(player_cache);
             app.manage(state);
             app.manage(commands::Uploads::default());
             app.manage(jobs::JobList::default());
@@ -133,6 +137,10 @@ pub fn run() {
             apply_autostart(app.handle(), settings.start_with_os);
             // The window starts hidden (tauri.conf.json); an autostart launch stays in the tray.
             app.manage(tray::WindowRelease::default());
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
+                webkit_media::allow_muted_autoplay(&window);
+            }
             // Started by a notification's Copy link button: copy it and stay in the tray.
             copy_link::register_scheme();
             let args: Vec<String> = std::env::args().collect();
@@ -215,6 +223,7 @@ pub fn run() {
             commands::clip_preview_url,
             commands::clip_play_url,
             commands::player_video_url,
+            commands::preview_video_url,
             commands::copy_share_link,
             commands::copy_text_to_clipboard,
             commands::feed_clips,

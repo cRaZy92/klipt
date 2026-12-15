@@ -262,6 +262,11 @@ impl Download {
         self.wait(timeout, |p| p.written >= end_exclusive || p.phase == Phase::Done).map(|_| ())
     }
 
+    /// Waits until the whole file is on disk.
+    pub fn wait_done(&self, timeout: Duration) -> io::Result<()> {
+        self.wait(timeout, |p| p.phase == Phase::Done).map(|_| ())
+    }
+
     /// How far it has got: bytes on disk, and whether it's finished.
     pub fn written(&self) -> (u64, bool) {
         let p = lock(&self.progress);
@@ -382,6 +387,25 @@ pub(crate) mod tests {
         std::io::Read::read_to_end(&mut a.open_file().unwrap(), &mut bytes).unwrap();
         assert_eq!(bytes, body(3_000_000));
         assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn wait_done_returns_once_the_whole_file_is_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _) = serve(2_000_000, vec![Answer::Body]);
+        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let d = cache.open(&url);
+        d.wait_done(T).unwrap();
+        assert_eq!(d.written(), (2_000_000, true));
+        assert_eq!(finished_files(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn wait_done_errors_when_the_download_is_cut_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _) = serve(1_000_000, vec![Answer::CutOffHalfway]);
+        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        assert!(cache.open(&url).wait_done(T).is_err());
     }
 
     #[test]

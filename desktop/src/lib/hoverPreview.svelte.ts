@@ -42,13 +42,14 @@ export class HoverPreview {
 }
 
 /**
- * Where to play a server clip's preview copy (`previewUrl`) from: the app's read-ahead cache,
- * which starts it far sooner than WebKit reading the server directly, or the server's own URL.
+ * Where to play a server clip's preview copy (`previewUrl`) from: the app's read-ahead cache, once
+ * the whole copy is in it. Null (no preview, the picture stays) when it can't be had: streamed
+ * from the server instead, WebKit's player kept jumping back to the start.
  */
-export async function serverPreviewUrl(url: string): Promise<string> {
+export async function serverPreviewUrl(url: string): Promise<string | null> {
   try {
-    return await api.playerVideoUrl(url);
+    return await api.previewVideoUrl(url);
   } catch {
-    return url;
+    return null;
   }
 }

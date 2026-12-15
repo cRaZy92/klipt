@@ -867,12 +867,43 @@ fn is_server_media(server_url: &str, url: &str) -> bool {
 /// directly. Only videos on the saved server go through it.
 #[tauri::command]
 pub async fn player_video_url(app: AppHandle, url: String) -> Result<String> {
+    check_server_media(&app, &url).await?;
+    Ok(app.state::<crate::media_server::MediaServer>().url_for_remote(&url))
+}
+
+/// The longest a hover preview waits for its copy to download.
+const PREVIEW_WAIT: Duration = Duration::from_secs(20);
+
+/// A local URL for a card's hover preview of a server clip (its small copy, `previewUrl`): the
+/// copy downloaded whole into the read-ahead cache, then served from there picture-only, like a
+/// local clip's preview (`clip_preview_url`).
+///
+/// Whole: played while it streamed in, WebKit took the end of what had arrived for the end of the
+/// clip and looped back to the start, again and again. Picture-only: with its sound track the
+/// muted preview opened a PipeWire stream, and closing it froze the page for seconds on every
+/// hover-out (and risks PipeWire remembering Klipt as muted).
+#[tauri::command]
+pub async fn preview_video_url(app: AppHandle, url: String) -> Result<String> {
+    check_server_media(&app, &url).await?;
+    let cache = app.state::<crate::player_cache::PlayerCache>().inner().clone();
+    let file = off_main(move || {
+        let download = cache.open(&url);
+        download.wait_done(PREVIEW_WAIT)?;
+        Ok::<_, std::io::Error>(download.path())
+    })
+    .await?
+    .map_err(AppError::Io)?;
+    Ok(app.state::<crate::media_server::MediaServer>().url_for_video_only(&file))
+}
+
+/// Only videos on the saved server go through the cache.
+async fn check_server_media(app: &AppHandle, url: &str) -> Result<()> {
     let data_dir = app.state::<AppState>().data_dir.clone();
     let auth = off_main(move || auth::load(&data_dir)).await?.ok_or(AppError::Unauthorized)?;
-    if !is_server_media(&auth.server_url, &url) {
+    if !is_server_media(&auth.server_url, url) {
         return Err(AppError::InvalidInput("not a video on your server".into()));
     }
-    Ok(app.state::<crate::media_server::MediaServer>().url_for_remote(&url))
+    Ok(())
 }
 
 /// Copies the clip's share link to the clipboard and returns it.

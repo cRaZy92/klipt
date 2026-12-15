@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./api", () => ({ api: { playerVideoUrl: vi.fn() } }));
+vi.mock("./api", () => ({ api: { previewVideoUrl: vi.fn() } }));
 
 import { api } from "./api";
 import { HOVER_DELAY_MS, HoverPreview, serverPreviewUrl } from "./hoverPreview.svelte";
@@ -51,13 +51,13 @@ describe("HoverPreview", () => {
 });
 
 describe("serverPreviewUrl", () => {
-  it("plays through the read-ahead cache", async () => {
-    vi.mocked(api.playerVideoUrl).mockResolvedValueOnce("http://127.0.0.1:1/t");
+  it("plays the copy from the read-ahead cache once it's all there", async () => {
+    vi.mocked(api.previewVideoUrl).mockResolvedValueOnce("http://127.0.0.1:1/t");
     expect(await serverPreviewUrl("https://k/media/a.embed.mp4")).toBe("http://127.0.0.1:1/t");
   });
 
-  it("falls back to the server's own URL", async () => {
-    vi.mocked(api.playerVideoUrl).mockRejectedValueOnce(new Error("no"));
-    expect(await serverPreviewUrl("https://k/media/a.embed.mp4")).toBe("https://k/media/a.embed.mp4");
+  it("no preview when the cache can't have it (streaming it loops badly)", async () => {
+    vi.mocked(api.previewVideoUrl).mockRejectedValueOnce(new Error("too slow"));
+    expect(await serverPreviewUrl("https://k/media/a.embed.mp4")).toBeNull();
   });
 });

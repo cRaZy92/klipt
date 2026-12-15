@@ -283,7 +283,10 @@ pub fn show_main_window(app: &AppHandle) {
 fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let config = app.config().app.windows.iter().find(|w| w.label == MAIN_WINDOW).cloned();
     let config = config.ok_or_else(|| tauri::Error::WindowNotFound)?;
-    WebviewWindowBuilder::from_config(app, &config)?.build()
+    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    #[cfg(target_os = "linux")]
+    crate::webkit_media::allow_muted_autoplay(&window);
+    Ok(window)
 }
 
 /// How long the window stays hidden before its web view is closed, which frees its memory (a few

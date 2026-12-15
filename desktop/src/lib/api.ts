@@ -938,6 +938,8 @@ export const api = {
   cancelImport: () => invoke<void>("cancel_import"),
   /** A local URL that plays a server clip through the app's read-ahead cache (starts much faster). */
   playerVideoUrl: (url: string) => invoke<string>("player_video_url", { url }),
+  /** Like `playerVideoUrl`, for a hover preview's small copy: answers once all of it is downloaded. */
+  previewVideoUrl: (url: string) => invoke<string>("preview_video_url", { url }),
   /** Stars or unstars a server clip (yours or a friend's); kept on the server. */
   setServerFavorite: (id: string, favorite: boolean) => invoke<void>("set_server_favorite", { id, favorite }),
   /** The feed's games, or (with `username`) that person's. */

@@ -76,10 +76,19 @@ pub fn part_edit(edit: &Edit, start: u64, end: u64, offset_ms: u64, duration_ms:
         .filter(|(_, (s, e))| *e >= s + MIN_AUDIO_RANGE_MS)
         .map(|(r, (start_ms, end_ms))| AudioRange { start_ms, end_ms, ..*r })
         .collect();
+    // An effect goes with the part its moment falls in.
+    let effects = edit
+        .effects
+        .iter()
+        .filter(|e| e.at_ms >= start && e.at_ms <= end)
+        .map(|e| crate::library::EffectAt { effect_id: e.effect_id.clone(), at_ms: shift(e.at_ms) })
+        .collect();
     Edit {
         trim_start_ms: (trim_start > 0).then_some(trim_start),
         trim_end_ms: (trim_end < duration_ms).then_some(trim_end),
         removed,
+        effects,
+        resolved_effects: Vec::new(),
         zooms,
         blurs,
         subtitles,
@@ -186,6 +195,7 @@ pub fn make_part(
         crate::library::validate_blurs(&new_edit.blurs, duration_ms)?;
         crate::library::validate_subtitles(&new_edit.subtitles, duration_ms)?;
         crate::library::validate_audio_ranges(&new_edit.audio, duration_ms)?;
+        crate::effects::validate(&new_edit.effects, duration_ms)?;
         let (clip, thumb) = {
             let library = library.lock().unwrap_or_else(PoisonError::into_inner);
             let clip = library.insert(new)?;
@@ -201,6 +211,7 @@ pub fn make_part(
                 library.set_subtitles(&clip.id, &new_edit.subtitles)?;
                 library.set_audio_ranges(&clip.id, &new_edit.audio)?;
                 library.set_input_display(&clip.id, new_edit.input_display.as_ref())?;
+                library.set_effects(&clip.id, &new_edit.effects, new_edit.effects_volume.clamp(0.0, 2.0))?;
                 library.set_thumbnail(&clip.id, Some(thumb_ms))
             })();
             if saved.is_ok() {
@@ -261,6 +272,9 @@ mod tests {
             audio: Vec::new(),
             input_display: None,
             inputs: Vec::new(),
+            effects: Vec::new(),
+            effects_volume: 1.0,
+            resolved_effects: Vec::new(),
         }
     }
 
@@ -279,6 +293,15 @@ mod tests {
         assert_eq!(part_range(&edit(Some(2_000), Some(20_000)), 10_000).unwrap(), (2_000, 10_000));
         assert!(part_range(&edit(Some(2_000), Some(2_100)), 10_000).is_err(), "too short");
         assert!(part_range(&edit(Some(12_000), None), 10_000).is_err(), "past the end");
+    }
+
+    #[test]
+    fn effects_go_with_the_part_they_fall_in() {
+        let fx = |id: &str, at_ms| crate::library::EffectAt { effect_id: id.into(), at_ms };
+        let source = Edit { effects: vec![fx("a", 1_000), fx("b", 2_200), fx("c", 5_000), fx("d", 8_000), fx("e", 9_000)], ..edit(Some(2_200), Some(8_000)) };
+        // The copy starts at the keyframe at 2 s.
+        let got = part_edit(&source, 2_200, 8_000, 2_000, 6_000);
+        assert_eq!(got.effects, vec![fx("b", 200), fx("c", 3_000), fx("d", 6_000)]);
     }
 
     #[test]

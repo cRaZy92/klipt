@@ -1377,8 +1377,9 @@ async fn run_upload(app: &AppHandle, job: &Job, steps: &UploadSteps, reporter: &
     // The server's limit, so a clip too big for it is turned down before (or while) it's prepared.
     let limit = if exported_now { tus::max_size(&client).await } else { None };
     if exported_now {
-        let inputs_path = lock(&app.state::<AppState>().library).inputs_path(id);
-        let edit = editor::current_edit(clip).with_inputs(&inputs_path);
+        let state = app.state::<AppState>();
+        let (inputs_path, data_dir) = (lock(&state.library).inputs_path(id), state.data_dir.clone());
+        let edit = editor::current_edit(clip).with_inputs(&inputs_path).with_effects(&data_dir);
         // A stream copy comes out about as big as the part of the file it keeps.
         if let (Some(limit), false) = (limit, export::reencodes(&edit)) {
             let kept_ms = export::kept_ranges(&edit, clip.duration_ms).iter().map(|(s, e)| e.saturating_sub(*s)).sum();
@@ -1740,6 +1741,8 @@ fn edit_from(
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
     input_display: Option<crate::library::InputDisplay>,
+    effects: Option<Vec<crate::library::EffectAt>>,
+    effects_volume: Option<f32>,
 ) -> Edit {
     Edit {
         trim_start_ms,
@@ -1757,6 +1760,9 @@ fn edit_from(
         audio: audio_ranges.unwrap_or_default(),
         input_display,
         inputs: Vec::new(),
+        effects: effects.unwrap_or_default(),
+        effects_volume: effects_volume.unwrap_or(1.0),
+        resolved_effects: Vec::new(),
     }
 }
 
@@ -1783,10 +1789,12 @@ pub fn save_edit(
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
     input_display: Option<crate::library::InputDisplay>,
+    effects: Option<Vec<crate::library::EffectAt>>,
+    effects_volume: Option<f32>,
     thumbnail_ms: Option<u64>,
 ) -> Result<()> {
     let cache_dir = cache_dir(&app)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display, effects, effects_volume);
     let clip = {
         let library = lock(&state.library);
         editor::save_edit(&library, &uploads, &cache_dir, &id, edit)?;
@@ -1919,6 +1927,8 @@ pub async fn export_copy(
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
     input_display: Option<crate::library::InputDisplay>,
+    effects: Option<Vec<crate::library::EffectAt>>,
+    effects_volume: Option<f32>,
     quality: Option<ExportQuality>,
 ) -> Result<()> {
     let quality = match quality.unwrap_or(ExportQuality::Original) {
@@ -1944,14 +1954,15 @@ pub async fn export_copy(
     let cache_dir = cache_dir(&app)?;
     let dest_name = dest_path.file_name().map_or_else(|| dest_path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
     let guard = app.state::<Uploads>().try_begin(&id).map_err(|_| AppError::ClipBusy)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display, effects, effects_volume);
     let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
     crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
     crate::library::validate_zooms(&edit.zooms, clip.duration_ms)?;
     crate::library::validate_blurs(&edit.blurs, clip.duration_ms)?;
     crate::library::validate_subtitles(&edit.subtitles, clip.duration_ms)?;
     crate::library::validate_audio_ranges(&edit.audio, clip.duration_ms)?;
-    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id));
+    crate::effects::validate(&edit.effects, clip.duration_ms)?;
+    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id)).with_effects(&app.state::<AppState>().data_dir);
     let worker_app = app.clone();
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Export, &clip.title, Some(&id));
     job.step(&crate::i18n::t("job.exporting"), 0.0, 1.0, true);
@@ -2000,6 +2011,8 @@ pub async fn make_gif(
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
     input_display: Option<crate::library::InputDisplay>,
+    effects: Option<Vec<crate::library::EffectAt>>,
+    effects_volume: Option<f32>,
 ) -> Result<serde_json::Value> {
     let title: String = title.trim().chars().take(200).collect();
     let (clip, tools) = {
@@ -2015,17 +2028,19 @@ pub async fn make_gif(
     crate::move_clips::check_not_moving()?;
     let tools = tools.ok_or(AppError::ToolsMissing)?;
     let cache_dir = cache_dir(&app)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display, effects, effects_volume);
     let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
     crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
     crate::library::validate_zooms(&edit.zooms, clip.duration_ms)?;
     crate::library::validate_blurs(&edit.blurs, clip.duration_ms)?;
     crate::library::validate_subtitles(&edit.subtitles, clip.duration_ms)?;
-    let kept_ms: u64 = export::kept_ranges(&edit, clip.duration_ms).iter().map(|(s, e)| e - s).sum();
+    crate::effects::validate(&edit.effects, clip.duration_ms)?;
+    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id)).with_effects(&app.state::<AppState>().data_dir);
+    // Time effects insert counts too.
+    let kept_ms: u64 = export::kept_ranges(&edit, clip.duration_ms).iter().map(|(s, e)| e - s).sum::<u64>() + export::inserted_ms(&edit);
     if kept_ms > crate::gif::MAX_GIF_MS {
         return Err(AppError::Refused(crate::i18n::t("gif.tooLong")));
     }
-    let edit = edit.with_inputs(&lock(&app.state::<AppState>().library).inputs_path(&id));
     let guard = app.state::<Uploads>().try_begin(&id).map_err(|_| AppError::ClipBusy)?;
     let job_title = if title.is_empty() { clip.title.clone() } else { title.clone() };
     let job = crate::jobs::Job::start(&app, crate::jobs::JobKind::Export, &job_title, Some(&id));
@@ -2091,6 +2106,8 @@ pub async fn make_part_clip(
     subtitles: Option<Vec<crate::library::SubtitleRange>>,
     audio_ranges: Option<Vec<crate::library::AudioRange>>,
     input_display: Option<crate::library::InputDisplay>,
+    effects: Option<Vec<crate::library::EffectAt>>,
+    effects_volume: Option<f32>,
     thumbnail_ms: Option<u64>,
 ) -> Result<ClipView> {
     let title = clean_title(&title)?;
@@ -2105,7 +2122,7 @@ pub async fn make_part_clip(
         return Err(AppError::FileMissing);
     }
     let tools = tools.ok_or(AppError::ToolsMissing)?;
-    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display);
+    let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display, effects, effects_volume);
     let trim = crate::library::Trim { start_ms: edit.trim_start_ms, end_ms: edit.trim_end_ms };
     crate::library::validate_cuts(trim, &edit.removed, clip.duration_ms)?;
     let worker_app = app.clone();
@@ -2312,6 +2329,8 @@ mod tests {
             subtitles: Vec::new(),
             audio_ranges: Vec::new(),
             labels: Vec::new(),
+            effects: Vec::new(),
+            effects_volume: 1.0,
         }
     }
 

@@ -32,6 +32,7 @@ import { GetAppPage } from './pages/getApp.js';
 import { PrivacyPage, TermsPage } from './pages/legal.js';
 import { listNotices } from '../users/notices.js';
 import { isLastAdmin } from '../users/account.js';
+import { currentPack } from '../effects/pack.js';
 import { SignupPage } from './pages/signup.js';
 import { LoginPage } from './pages/login.js';
 import { SharePage, shareOembed } from './pages/share.js';
@@ -370,9 +371,10 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
       listAdminGifs(db, config.baseUrl),
       listVisitorClips(db, config.baseUrl),
     ]);
+    const effects = await currentPack(config.dataDir);
     return html(
       reply,
-      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports, queue, gifs: gifList, visitorClips }) as string,
+      AdminPage({ user: req.user!, stats, users: userList, transcodes, activity, games, feedback: reports, queue, gifs: gifList, visitorClips, effects }) as string,
     );
   });
 

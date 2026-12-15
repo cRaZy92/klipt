@@ -273,6 +273,34 @@
     if (open) { open.open = false; open.querySelector('summary').focus(); }
   });
 
+  // Admin: upload the effects pack (a zip of up to 1 GiB), with progress.
+  document.addEventListener('change', function (ev) {
+    var input = ev.target;
+    if (!input.matches || !input.matches('input[data-role=effects-file]') || !input.files || !input.files[0]) return;
+    var file = input.files[0];
+    var box = input.closest('[data-role=effects-pack]');
+    var status = box.querySelector('[data-role=effects-progress]');
+    status.hidden = false;
+    status.textContent = 'Uploading… 0%';
+    input.disabled = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open('PUT', '/api/admin/effects');
+    xhr.setRequestHeader('content-type', 'application/zip');
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) status.textContent = (e.loaded < e.total ? 'Uploading… ' : 'Checking… ') + Math.round((e.loaded / e.total) * 100) + '%';
+    };
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) { location.reload(); return; }
+      var msg = 'Upload failed.';
+      try { msg = JSON.parse(xhr.responseText).message || msg; } catch (e) { /* no body */ }
+      status.textContent = msg;
+      input.disabled = false;
+      input.value = '';
+    };
+    xhr.onerror = function () { status.textContent = 'Upload failed. Check the connection.'; input.disabled = false; input.value = ''; };
+    xhr.send(file);
+  });
+
   document.addEventListener('click', async function (ev) {
     var btn = ev.target.closest && ev.target.closest('[data-action]');
     if (!btn) return;
@@ -497,6 +525,10 @@
         await api('DELETE', '/api/clips/' + encodeURIComponent(clipRow.dataset.clipId));
         clipRow.remove();
         toast('Clip deleted');
+      } else if (action === 'admin-remove-effects') {
+        if (!confirm('Remove the effects pack? Clips already made keep their effects; the editor loses them.')) return;
+        await api('DELETE', '/api/admin/effects');
+        location.reload();
       } else if (action === 'admin-delete-gif') {
         var gifRow = btn.closest('[data-gif-id]');
         if (!confirm('Delete this GIF for good? Its link stops working everywhere, and its owner is told.')) return;

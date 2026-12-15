@@ -72,6 +72,19 @@
   import UploadDialog from "../components/UploadDialog.svelte";
   import ZoomBox from "../components/ZoomBox.svelte";
   import InputDisplayView from "../components/InputDisplay.svelte";
+  import EffectsLane from "../components/EffectsLane.svelte";
+  import {
+    addEffectAt,
+    addedMs,
+    packSize,
+    playingEffects,
+    reached,
+    removeEffect,
+    sameEffects,
+    totalAdded,
+    type PlacedEffect,
+  } from "../lib/effects";
+  import type { EffectAt, EffectsStatus, EffectView } from "../lib/api";
   import { DEFAULT_DISPLAY, nudge } from "../lib/inputDisplay";
   import {
     clampShare,
@@ -202,6 +215,25 @@
   let clipInputs = $state<ClipInputs | null>(null);
   /** The subtitle whose text is being typed (its text box is open on the video). */
   let editingSubtitle = $state<number | null>(null);
+  /** Meme effects placed on the Effects lane (sorted by time), in ms into the file. */
+  let effects = $state<EffectAt[]>([]);
+  /** The Effects slider (0–200): every effect's sound. */
+  let effectsVolume = $state(100);
+  /** The effect picked on the Effects lane. */
+  let selectedEffect = $state<number | null>(null);
+  /** The server's effects pack and the downloaded one (null until asked). */
+  let fx = $state<EffectsStatus | null>(null);
+  /** The pack downloading here: 0–1, or null when it isn't. */
+  let fxProgress = $state<number | null>(null);
+  /** The effect picker is open, placing at the playhead. */
+  let picking = $state(false);
+  const fxPack = $derived(new Map<string, EffectView>((fx?.effects ?? []).map((e) => [e.id, e])));
+  /** The effects that play and get exported (known to the pack, at a kept moment). */
+  const fxPlaying = $derived(playingEffects(effects, fxPack, kept));
+  /** The time freezes and replacements add to the clip. */
+  const fxAdded = $derived(totalAdded(fxPlaying));
+  /** The Effects lane: the server has a pack (or one is downloaded), or the clip has effects. */
+  const showEffects = $derived(advanced && (!!fx?.server || !!fx?.localHash || effects.length > 0));
   /** The thumbnail's frame; null = automatic. */
   let thumb = $state<number | null>(null);
   /** The edit as last loaded or saved; `changed` compares against it. */
@@ -321,7 +353,7 @@
   const exporting = $derived(exportProgress !== null || makingGif);
   const busy = $derived(exporting || uploading);
   /** How long the kept parts play: a GIF may be at most 10 s (gif.rs MAX_GIF_MS). */
-  const keptMs = $derived(kept.reduce((sum, k) => sum + (k.end - k.start), 0));
+  const keptMs = $derived(kept.reduce((sum, k) => sum + (k.end - k.start), 0) + fxAdded);
   const gifTooLong = $derived(keptMs > MAX_GIF_MS);
   /**
    * The clip can't be saved while it uploads or exports (both hold it busy): the edit is locked
@@ -410,6 +442,8 @@
       subtitles: savedSubtitles(subtitles),
       audioRanges: audioParts.map((p) => ({ track: p.track, startMs: p.startMs, endMs: p.endMs, level: p.level })),
       inputDisplay: inputDisplay ? { ...inputDisplay } : null,
+      effects: effects.map((e) => ({ effectId: e.effectId, atMs: e.atMs })),
+      effectsVolume: effectsVolume / 100,
     };
   });
 
@@ -437,6 +471,8 @@
         !sameSubtitles(edit.subtitles, stored.subtitles) ||
         !sameParts(edit.audioRanges, stored.audioRanges) ||
         JSON.stringify(edit.inputDisplay) !== JSON.stringify(stored.inputDisplay) ||
+        !sameEffects(edit.effects, stored.effects) ||
+        edit.effectsVolume !== stored.effectsVolume ||
         savedThumb !== storedThumb),
   );
 
@@ -455,6 +491,8 @@
     subtitles: SubtitleRange[];
     audioParts: AudioRange[];
     inputDisplay: InputDisplay | null;
+    effects: EffectAt[];
+    effectsVolume: number;
     thumb: number | null;
   }
 
@@ -472,6 +510,8 @@
     subtitles: subtitles.map((t) => ({ ...t })),
     audioParts: audioParts.map((p) => ({ ...p })),
     inputDisplay: inputDisplay ? { ...inputDisplay } : null,
+    effects: effects.map((e) => ({ ...e })),
+    effectsVolume,
     thumb,
   });
 
@@ -481,7 +521,7 @@
    * A drag on the timeline or a volume slider in progress: its changes become one undo step,
    * recorded when it ends (so a drag that rests is still one step).
    */
-  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part" | "inputs" | "volume">(() => history?.record(editState));
+  const gestures = new Gestures<"scrub" | "slider" | "zoom" | "blur" | "subtitle" | "subtitleText" | "part" | "inputs" | "volume" | "effect">(() => history?.record(editState));
 
   function applyState(s: EditState) {
     trim = s.trim;
@@ -502,6 +542,9 @@
     audioParts = s.audioParts;
     if (selectedPart !== null && selectedPart >= audioParts.length) selectedPart = null;
     inputDisplay = s.inputDisplay;
+    effects = s.effects;
+    if (selectedEffect !== null && selectedEffect >= effects.length) selectedEffect = null;
+    effectsVolume = s.effectsVolume;
     thumb = s.thumb;
   }
 
@@ -591,6 +634,8 @@
       subtitles = d.clip.subtitles ?? [];
       audioParts = d.clip.audioRanges ?? [];
       inputDisplay = d.clip.inputDisplay ?? null;
+      effects = d.clip.effects ?? [];
+      effectsVolume = percent(d.clip.effectsVolume ?? 1);
       if (usesAdvanced(d.clip)) advanced = true;
       thumb = d.clip.thumbnailMs;
       thumbImage = d.thumbImage;
@@ -743,6 +788,10 @@
       if (id === clip.id && !data) preparing = progress;
     });
     void load();
+    void loadEffects();
+    const stopFxProgress = on("effects-progress", ({ done, total }) => {
+      if (fxProgress !== null && total > 0) fxProgress = Math.min(1, done / total);
+    });
 
     // The audio clock moves the playhead; the video follows it.
     let frame = requestAnimationFrame(function tick() {
@@ -762,6 +811,7 @@
     // Closed to the tray or minimized: the sound (played by the audio engine) stops too.
     const stopHidden = onWindowHidden(() => {
       if (playing || starting) pause();
+      stopEffects();
     });
 
     return () => {
@@ -776,6 +826,9 @@
       stopFilmstrip();
       stopHidden();
       stopPreparing();
+      stopFxProgress();
+      stopEffects();
+      void fxAudio?.ctx.close().catch(() => {});
       clearTimeout(settleTimer);
       clearTimeout(startTimer);
       video?.pause();
@@ -897,6 +950,7 @@
 
   /** Moves the playhead: while playing, the audio plays on from there. */
   function seek(ms: number) {
+    if (hold) stopEffects();
     position = ms;
     if (playing) startPlayback(ms);
     else if (scrubbing) scrubTo(ms);
@@ -932,6 +986,7 @@
 
   /** The pointer went down on the timeline: pause (even if it never moves). */
   function onscrubstart() {
+    stopEffects();
     gestures.start("scrub");
     scrubbing = true;
     wasPlaying = playing;
@@ -962,9 +1017,13 @@
   /** The segment whose cut the video already seeked across (ahead of the audio getting there). */
   let seekedPastCut: Segment | null = null;
 
-  /** Starts the audio at `ms` (or the next kept part) and the video with it. */
-  function startPlayback(ms: number) {
+  /** Starts the audio at `ms` (or the next kept part) and the video with it. `afterEffect`: the
+   * freeze or replacement (by index) that just played there, so it doesn't play again. */
+  function startPlayback(ms: number, afterEffect?: number) {
     if (!video) return;
+    if (afterEffect === undefined) stopEffects();
+    else clearTimeout(holdTimer);
+    resetEffects(schedule(ms, playRanges)[0]?.from ?? ms, afterEffect);
     if (silent) {
       startSilentPlayback(ms);
       return;
@@ -1033,6 +1092,7 @@
     if (!video || video.seeking || pendingSeek !== null) return;
     const ms = video.currentTime * 1000;
     position = ms;
+    if (stepEffects(ms)) return;
     // The video can end a little before the clip's recorded length: loop from there too.
     const to = video.ended ? playRanges[0].start : videoLedJump(ms, playRanges);
     if (to === null) return;
@@ -1136,6 +1196,7 @@
       return;
     }
     position = ms;
+    if (stepEffects(ms)) return;
     const cut = lastSegment !== null && seg !== lastSegment && seg.from !== lastSegment.to;
     const seekedAhead = cut && seekedPastCut === lastSegment;
     lastSegment = seg;
@@ -1172,8 +1233,9 @@
   function togglePlay() {
     if (!video) return;
     // Pausing works even once the video failed, so the sound can always be stopped.
-    if (playing) {
+    if (playing || hold) {
       pause();
+      stopEffects();
       return;
     }
     if (mediaError || !audioReady) return;
@@ -1348,6 +1410,214 @@
     selectedBlur = null;
   }
 
+  // ---- Meme effects ----
+
+  /** Asks the server about its effects pack; a newer one than the downloaded one comes by itself. */
+  async function loadEffects() {
+    try {
+      fx = await api.effectsStatus();
+    } catch {
+      fx = null;
+      return;
+    }
+    if (fx.downloading) fxProgress = 0;
+    else if (fx.localHash && fx.server && fx.server.hash !== fx.localHash && !fx.offline) void downloadEffects(true);
+  }
+
+  /** Downloads the server's pack (`quiet`: an update in the background, failing silently). */
+  async function downloadEffects(quiet = false) {
+    if (fxProgress !== null) return;
+    fxProgress = 0;
+    try {
+      const next = await api.downloadEffects();
+      if (!closed) fx = next;
+    } catch (e) {
+      if (!quiet && !closed) toast(errorMessage(e), "error");
+    } finally {
+      fxProgress = null;
+    }
+  }
+
+  /** The Effects button: the picker, placing at the playhead. */
+  function effectHere() {
+    if (editLocked || mediaError) return;
+    if (!fx?.localHash) {
+      if (fx?.server) void downloadEffects();
+      return;
+    }
+    picking = true;
+  }
+
+  function placeEffect(id: string) {
+    picking = false;
+    if (editLocked) return;
+    const next = addEffectAt(effects, id, position, kept);
+    if (!next) {
+      toast(t("effects.cantPlace"), "error");
+      return;
+    }
+    effects = next;
+    let picked = -1;
+    next.forEach((e, i) => {
+      if (e.effectId === id && e.atMs === Math.round(position)) picked = i;
+    });
+    selectEffect(picked);
+  }
+
+  function selectEffect(i: number | null) {
+    selectedEffect = i;
+    if (i !== null) {
+      selectedZoom = null;
+      selectedBlur = null;
+      selectedSubtitle = null;
+      selectedPart = null;
+    }
+  }
+
+  function removeEffectAt(i: number) {
+    if (editLocked) return;
+    effects = removeEffect(effects, i);
+    selectedEffect = null;
+  }
+
+  /** A freeze or replacement playing in the preview: the clip waits meanwhile. */
+  let hold = $state<PlacedEffect | null>(null);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let holdCanvas = $state<HTMLCanvasElement>();
+  /** Effects that keep the clip playing, running now (their overlays show). */
+  let running = $state<{ fx: PlacedEffect; key: number }[]>([]);
+  let runKey = 0;
+  /** Effects already played in this run of playback (by index), and where the playhead last was. */
+  let fxDone = new Set<number>();
+  let fxLast = 0;
+  let fxFirst = true;
+  /** Effect sounds go through their own gain, so the Effects slider can go up to 200%. */
+  let fxAudio: { ctx: AudioContext; gain: GainNode } | null = null;
+  let fxSounds: HTMLMediaElement[] = [];
+
+  function fxGain(): { ctx: AudioContext; gain: GainNode } | null {
+    if (fxAudio) return fxAudio;
+    try {
+      const ctx = new AudioContext();
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      fxAudio = { ctx, gain };
+    } catch {
+      return null;
+    }
+    fxAudio.gain.gain.value = effectsVolume / 100;
+    return fxAudio;
+  }
+
+  $effect(() => {
+    const v = effectsVolume / 100;
+    if (fxAudio) fxAudio.gain.gain.value = v;
+  });
+
+  /** Plays `url` (an effect's sound) through the effects gain, up to `ms` long. */
+  function playSound(url: string | null, ms: number) {
+    if (!url) return;
+    const el = new Audio();
+    el.crossOrigin = "anonymous";
+    el.src = url;
+    const g = fxGain();
+    if (g) {
+      try {
+        g.ctx.createMediaElementSource(el).connect(g.gain);
+        void g.ctx.resume();
+      } catch {
+        el.volume = Math.min(1, effectsVolume / 100);
+      }
+    }
+    fxSounds.push(el);
+    void el.play().catch(() => {});
+    setTimeout(() => {
+      el.pause();
+      fxSounds = fxSounds.filter((s) => s !== el);
+    }, ms);
+  }
+
+  /** A replacement video's sound goes through the effects gain too. */
+  function effectSound(el: HTMLVideoElement) {
+    const g = fxGain();
+    if (!g) return;
+    try {
+      g.ctx.createMediaElementSource(el).connect(g.gain);
+      void g.ctx.resume();
+    } catch {
+      el.volume = Math.min(1, effectsVolume / 100);
+    }
+  }
+
+  /** Stops every effect that is playing (pause, seek). */
+  function stopEffects() {
+    clearTimeout(holdTimer);
+    hold = null;
+    running = [];
+    for (const el of fxSounds) el.pause();
+    fxSounds = [];
+  }
+
+  /** Playback starts at `from`: effects there play again; `skip` has just played. */
+  function resetEffects(from: number, skip?: number) {
+    fxDone = new Set(skip === undefined ? [] : [skip]);
+    fxLast = from;
+    fxFirst = true;
+  }
+
+  /**
+   * The playhead moved to `ms` while playing: starts the effects it reached. A freeze or
+   * replacement stops the clip there; returns true then.
+   */
+  function stepEffects(ms: number): boolean {
+    if (ms < fxLast) resetEffects(ms);
+    const hits = reached(fxPlaying, fxLast, ms, fxFirst, fxDone);
+    fxFirst = false;
+    fxLast = ms;
+    for (const p of hits) {
+      if (p.def.clip !== "play") continue;
+      fxDone.add(p.index);
+      if (p.def.overlayUrl) running = [...running, { fx: p, key: ++runKey }];
+      playSound(p.def.soundUrl, p.def.durationMs);
+      const key = runKey;
+      setTimeout(() => (running = running.filter((r) => r.key !== key)), p.def.durationMs);
+    }
+    const stop = hits.find((p) => p.def.clip !== "play");
+    if (!stop) return false;
+    fxDone.add(stop.index);
+    beginHold(stop);
+    return true;
+  }
+
+  /** The clip waits on `p`'s frame (or its video plays instead), then plays on. */
+  function beginHold(p: PlacedEffect) {
+    // Effects already running carry on: in the export they're drawn over the inserted time too.
+    pause();
+    position = p.atMs;
+    hold = p;
+    if (p.def.clip === "freeze" && video && holdCanvas && video.videoWidth) {
+      holdCanvas.width = video.videoWidth;
+      holdCanvas.height = video.videoHeight;
+      try {
+        holdCanvas.getContext("2d")?.drawImage(video, 0, 0);
+      } catch {
+        // No snapshot: the paused video shows instead.
+      }
+    }
+    playSound(p.def.soundUrl, p.def.durationMs);
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      const at = p.atMs;
+      hold = null;
+      startPlayback(at, p.index);
+    }, p.def.durationMs);
+  }
+
+  /** Paused with the playhead on an effect's pin: its first frame shows. */
+  const pinShown = $derived(
+    !playing && !hold ? (fxPlaying.find((p) => p.def.clip !== "play" && Math.abs(p.atMs - position) < 1) ?? null) : null,
+  );
+
   /** Adds a subtitle at the playhead and opens its text box. */
   function subtitleHere() {
     if (editLocked) return;
@@ -1515,6 +1785,7 @@
       else if (selectedBlur !== null) removeBlurAt(selectedBlur);
       else if (selectedSubtitle !== null) removeSubtitleAt(selectedSubtitle);
       else if (selectedPart !== null) removePartAt(selectedPart);
+      else if (selectedEffect !== null) removeEffectAt(selectedEffect);
     }
     else togglePlay();
   }
@@ -1553,6 +1824,8 @@
         blurRanges: next.blurRanges,
         subtitles: next.subtitles,
         inputDisplay: next.inputDisplay,
+        effects: next.effects,
+        effectsVolume: next.effectsVolume,
         uploadId: null,
         uploadOffset: null,
       };
@@ -1967,12 +2240,40 @@
           onerror={onmediaerror}
           onclick={togglePlay}
           {onloadedmetadata}
-          style:filter={previewBlur}
+          style:filter={pinShown?.def.tint === "sepia" ? [previewBlur, "sepia(1)"].filter(Boolean).join(" ") : previewBlur}
         ></video>
         <canvas bind:this={freeze} class="freeze" class:show={frozen} aria-hidden="true" style:filter={previewBlur}></canvas>
         {#if scrubFrame}
           <img class="scrub" src={scrubFrame} alt="" aria-hidden="true" style:filter={previewBlur} onerror={onscruberror} />
         {/if}
+        <!-- Meme effects, drawn as the export draws them: a held frame (tinted) or the effect's own
+             video, and the transparent overlays on top (never zoomed). -->
+        <canvas
+          bind:this={holdCanvas}
+          class="fx-hold"
+          class:show={hold?.def.clip === "freeze"}
+          aria-hidden="true"
+          style:filter={hold?.def.tint === "sepia" ? "sepia(1)" : undefined}
+        ></canvas>
+        {#if hold?.def.clip === "replace" && hold.def.videoUrl}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video class="fx-replace" src={hold.def.videoUrl} crossorigin="anonymous" autoplay playsinline use:effectSound></video>
+        {:else if pinShown?.def.clip === "replace" && pinShown.def.videoUrl}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video class="fx-replace" src={pinShown.def.videoUrl} muted playsinline preload="auto"></video>
+        {/if}
+        <div class="fx-layer" aria-hidden="true">
+          {#if hold?.def.overlayUrl}
+            {#key hold.index}
+              <video class="fx-overlay" src={hold.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
+            {/key}
+          {:else if pinShown?.def.overlayUrl}
+            <video class="fx-overlay" src={pinShown.def.overlayUrl} muted playsinline preload="auto"></video>
+          {/if}
+          {#each running as r (r.key)}
+            <video class="fx-overlay" src={r.fx.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
+          {/each}
+        </div>
         <!-- Drawn like the export (src-tauri/src/subtitles.rs): sized from the picture's height,
              never zoomed or blurred. -->
         {#if shownSubtitle}
@@ -2074,11 +2375,11 @@
           class="btn btn-primary btn-icon play"
           onclick={togglePlay}
           disabled={(mediaError || !audioReady) && !playing}
-          aria-label={playing ? t("player.pause") : t("player.play")}
+          aria-label={playing || hold ? t("player.pause") : t("player.play")}
           title={!audioReady ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            {#if playing}
+            {#if playing || hold}
               <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
             {:else}
               <path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z" />
@@ -2091,7 +2392,7 @@
           </svg>
         </button>
         <span class="clock"><strong>{formatTenths(position)}</strong> / {formatClock(duration)}</span>
-        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim))}</strong></span>
+        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added"> {t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
         <button
           class="btn btn-sm split-btn"
           onclick={splitHere}
@@ -2125,6 +2426,16 @@
         >
           <Icon name="eye" size={15} /> {t("editor.blur")}
         </button>
+        {#if fx?.server || fx?.localHash}
+          <button
+            class="btn btn-sm"
+            onclick={effectHere}
+            disabled={mediaError || editLocked || fxProgress !== null}
+            title={t("effects.buttonTitle")}
+          >
+            <Icon name="film" size={15} /> {t("effects.button")}
+          </button>
+        {/if}
         {#if clipInputs}
           <button
             class="btn btn-sm"
@@ -2183,6 +2494,52 @@
           <small class="muted">{t("editor.inputsDrag")}</small>
         </div>
       {/if}
+      {#snippet fxLabel()}
+        <span class="name">{t("effects.lane")}</span>
+        <label class="fx-volume" title={t("effects.volumeTitle")}>
+          <input
+            class="range"
+            type="range"
+            min="0"
+            max="200"
+            step="1"
+            value={effectsVolume}
+            disabled={editLocked}
+            style:--fill="{effectsVolume / 2}%"
+            aria-label={t("effects.volume")}
+            onpointerdown={() => gestures.start("slider")}
+            oninput={(e) => {
+              if (!editLocked) effectsVolume = Number(e.currentTarget.value);
+            }}
+          />
+          <output>{effectsVolume === 0 ? t("common.off") : `${effectsVolume}%`}</output>
+        </label>
+      {/snippet}
+      {#snippet fxLane()}
+        <EffectsLane
+          view={timelineView}
+          {effects}
+          pack={fxPack}
+          {kept}
+          selected={selectedEffect}
+          locked={editLocked}
+          download={fx && !fx.localHash && fx.server ? { size: packSize(fx.server.size), progress: fxProgress } : null}
+          onselect={selectEffect}
+          onchange={(next, i) => {
+            if (editLocked) return;
+            effects = next;
+            selectedEffect = i;
+          }}
+          ongesture={(active) => (active ? gestures.start("effect") : gestures.end("effect"))}
+          onremove={removeEffectAt}
+          onpick={(ms) => {
+            seek(ms);
+            effectHere();
+          }}
+          onseek={seek}
+          ondownload={() => void downloadEffects()}
+        />
+      {/snippet}
       <TrackLanes
         {duration}
         {trim}
@@ -2253,6 +2610,8 @@
         onview={(v) => (timelineView = v)}
         {advanced}
         onvolumegesture={(active) => (active ? gestures.start("volume") : gestures.end("volume"))}
+        effectsLabel={showEffects ? fxLabel : undefined}
+        effectsLane={showEffects ? fxLane : undefined}
       >
         {#snippet video()}
           <TrimBar
@@ -2296,6 +2655,26 @@
 
 {#if uploadOpen && data}
   <UploadDialog clip={data.clip} onclose={() => (uploadOpen = false)} />
+{/if}
+
+{#if picking}
+  <Modal title={t("effects.pickTitle")} onclose={() => (picking = false)} width="40rem">
+    <ul class="fx-picker">
+      {#each fx?.effects ?? [] as e (e.id)}
+        <li>
+          <button type="button" class="fx-pick" onclick={() => placeEffect(e.id)} title={e.name}>
+            {#if e.thumbUrl}
+              <img src={e.thumbUrl} alt="" loading="lazy" />
+            {:else}
+              <span class="fx-pick-blank"><Icon name="film" size={22} /></span>
+            {/if}
+            <span class="fx-pick-name">{e.name}</span>
+            <small class="muted">{addedMs(e) > 0 ? `+${(e.durationMs / 1000).toFixed(1)} s` : `${(e.durationMs / 1000).toFixed(1)} s`}</small>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </Modal>
 {/if}
 
 {#if parting}
@@ -2786,7 +3165,7 @@
     position: absolute;
     overflow: hidden;
   }
-  .frame > :is(video, .freeze, .scrub) {
+  .frame > :is(video, .freeze, .scrub, .fx-hold) {
     transform: scale(var(--zoom, 1));
     transform-origin: var(--zoom-origin, 50% 50%);
   }
@@ -3122,5 +3501,101 @@
     white-space: nowrap;
     color: var(--text-faint);
     font-size: 0.8rem;
+  }
+
+  /* Meme effects in the preview. */
+  .fx-hold {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .fx-hold.show {
+    visibility: visible;
+  }
+  .fx-replace {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    pointer-events: none;
+  }
+  .fx-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .fx-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+  }
+  .fx-added {
+    color: var(--text-muted);
+    font-weight: normal;
+  }
+  .fx-volume {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .fx-volume .range {
+    flex: 1;
+    min-width: 0;
+  }
+  .fx-volume output {
+    min-width: 2.6rem;
+    font-size: 0.75rem;
+    text-align: right;
+  }
+  .fx-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .fx-pick {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .fx-pick:hover,
+  .fx-pick:focus-visible {
+    border-color: var(--accent);
+  }
+  .fx-pick img,
+  .fx-pick-blank {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 5px;
+    background: #000;
+  }
+  .fx-pick-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

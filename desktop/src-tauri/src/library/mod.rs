@@ -119,6 +119,18 @@ pub struct Clip {
     pub input_display: Option<InputDisplay>,
     /// Your labels on it (ids of `Label`s), in the labels' order.
     pub labels: Vec<String>,
+    /// Meme effects placed in the editor (ms into the video file), sorted by time.
+    pub effects: Vec<EffectAt>,
+    /// The volume of every effect's sound.
+    pub effects_volume: f32,
+}
+
+/// A meme effect from the server's pack, placed in a clip at `at_ms` (into the video file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectAt {
+    pub effect_id: String,
+    pub at_ms: u64,
 }
 
 /// One of your labels for sorting clips ("used", "needs edit"). Synced through your account.

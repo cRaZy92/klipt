@@ -1,4 +1,4 @@
-import type { AdminGif, AdminVisitorClip, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
+import type { AdminGif, AdminVisitorClip, AdminStats, EffectsPackInfo, AdminTranscodes, AdminUser, FeedbackItem, QueueItem, ReportReason, TranscodeJob } from '@klipt/shared';
 import type { GameShare, WeekActivity } from '../../admin/queries.js';
 import type { AuthUser } from '../../auth/sessions.js';
 import { formatDuration, formatGB, formatSize, relativeDate, skDate } from '../components.js';
@@ -225,6 +225,7 @@ export function AdminPage(props: {
   queue: QueueItem[];
   gifs: AdminGif[];
   visitorClips: AdminVisitorClip[];
+  effects: EffectsPackInfo | null;
 }): JSX.Element {
   const { stats } = props;
   const openQueue = props.queue.filter((q) => !q.resolvedAt).length;
@@ -275,6 +276,9 @@ export function AdminPage(props: {
 
       <h2 id="visitor-clips">Visitor clips</h2>
       <VisitorSection clips={props.visitorClips} />
+
+      <h2 id="effects">Effects pack</h2>
+      <EffectsSection pack={props.effects} />
 
       <h2>Users</h2>
       <ul class="rows plain">
@@ -347,6 +351,32 @@ function GifSection(props: { gifs: AdminGif[] }): JSX.Element {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The meme effects pack: what's on the server, with Upload and Remove (app.js sends the zip). */
+function EffectsSection(props: { pack: EffectsPackInfo | null }): JSX.Element {
+  const p = props.pack;
+  return (
+    <div class="effects-pack" data-role="effects-pack">
+      {p ? (
+        <p class="meta">
+          <span>{p.count === 1 ? '1 effect' : `${p.count} effects`}</span>
+          <span>{formatSize(p.size)}</span>
+          <span>uploaded {relativeDate(new Date(p.uploadedAt))}</span>
+        </p>
+      ) : (
+        <p class="empty">No effects pack. Without one, the app's editor has no Effects lane.</p>
+      )}
+      <p class="row-actions">
+        <label class="btn small">
+          Upload effects pack
+          <input type="file" accept=".zip,application/zip" data-role="effects-file" hidden />
+        </label>
+        {p ? <button type="button" class="btn small danger" data-action="admin-remove-effects">Remove</button> : ''}
+        <span class="muted" data-role="effects-progress" hidden></span>
+      </p>
+    </div>
   );
 }
 

@@ -12,6 +12,7 @@
     type AdminUser,
     type FeedbackItem,
     type QueueAction,
+    type ServerEffectsPack,
     type QueueItem,
     type ReportReason,
     type TranscodeJob,
@@ -23,6 +24,7 @@
   import Avatar from "../components/Avatar.svelte";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
+  import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
   // The website's admin page in the app: the queue (reports and big uploads), users, problem
   // reports and ideas, and the compression queue, with everything that can be done about them.
@@ -39,7 +41,7 @@
     onunauthorized: () => void;
   } = $props();
 
-  type Tab = "queue" | "users" | "feedback" | "compression" | "gifs" | "visitors";
+  type Tab = "queue" | "users" | "feedback" | "compression" | "gifs" | "visitors" | "effects";
   let tab = $state<Tab>("queue");
   let stats = $state<AdminStats | null>(null);
   let queue = $state<QueueItem[] | null>(null);
@@ -50,6 +52,9 @@
   let gifs = $state<AdminGif[] | null>(null);
   /** Clips sent through drop links; null on servers before drop links. */
   let visitors = $state<AdminVisitorClip[] | null>(null);
+  /** The server's effects pack; undefined until asked. */
+  let effectsPack = $state<ServerEffectsPack | null | undefined>(undefined);
+  let effectsBusy = $state(false);
   let loadError = $state<string | null>(null);
   let busy = $state<Set<string>>(new Set());
   let now = $state(Date.now());
@@ -81,6 +86,7 @@
       ]);
       gifs = await api.adminGet("gifs").catch(() => null);
       visitors = await api.adminGet("visitor-clips").catch(() => null);
+      effectsPack = await api.serverEffectsPack().catch(() => null);
     } catch (e) {
       if (errorCode(e) === "unauthorized") onunauthorized();
       loadError = errorMessage(e);
@@ -109,6 +115,34 @@
     } finally {
       busy = new Set([...busy].filter((b) => b !== id));
     }
+  }
+
+  async function uploadEffects() {
+    const path = await openDialog({ multiple: false, directory: false, filters: [{ name: "Zip", extensions: ["zip"] }] });
+    if (typeof path !== "string") return;
+    effectsBusy = true;
+    try {
+      effectsPack = await api.uploadEffectsPack(path);
+      toast(t("effects.adminUploaded"), "success");
+    } catch (e) {
+      failed(e);
+    } finally {
+      effectsBusy = false;
+    }
+  }
+
+  function removeEffects() {
+    ask(t("effects.adminTitle"), t("effects.adminRemoveConfirm"), t("effects.adminRemove"), async () => {
+      effectsBusy = true;
+      try {
+        await api.removeEffectsPack();
+        effectsPack = null;
+      } catch (e) {
+        failed(e);
+      } finally {
+        effectsBusy = false;
+      }
+    });
   }
 
   function ask(title: string, body: string, label: string, run: () => Promise<void>) {
@@ -256,6 +290,7 @@
       {#if gifs}
         <button role="tab" class:on={tab === "gifs"} aria-selected={tab === "gifs"} onclick={() => (tab = "gifs")}>{t("nav.gifs")}</button>
       {/if}
+      <button role="tab" class:on={tab === "effects"} aria-selected={tab === "effects"} onclick={() => (tab = "effects")}>{t("effects.lane")}</button>
       {#if visitors}
         <button role="tab" class:on={tab === "visitors"} aria-selected={tab === "visitors"} onclick={() => (tab = "visitors")}>{t("admin.tab.visitors")}</button>
       {/if}
@@ -462,6 +497,27 @@
           {/each}
         </ul>
       {/if}
+    {:else if tab === "effects"}
+      <h2 class="group">{t("effects.adminTitle")}</h2>
+      {#if effectsPack === undefined}
+        <p class="muted loading"><span class="spinner"></span> {t("common.loading")}</p>
+      {:else}
+        <p class="muted summary">
+          {#if effectsPack}
+            {t("effects.adminInfo", { count: effectsPack.count, size: formatSize(effectsPack.size), date: effectsPack.uploadedAt ? ago(effectsPack.uploadedAt) : "—" })}
+          {:else}
+            {t("effects.adminNone")}
+          {/if}
+        </p>
+        <div class="effects-actions">
+          <button class="btn" onclick={uploadEffects} disabled={effectsBusy}>
+            {#if effectsBusy}<span class="spinner"></span> {t("effects.adminUploading")}{:else}<Icon name="upload" size={16} /> {t("effects.adminUpload")}{/if}
+          </button>
+          {#if effectsPack}
+            <button class="btn btn-danger" onclick={removeEffects} disabled={effectsBusy}>{t("effects.adminRemove")}</button>
+          {/if}
+        </div>
+      {/if}
     {:else if transcodes}
       {@const c = transcodes.counts}
       {#if !transcodes.enabled}<p class="muted empty-line">{t("admin.compressionOff")}</p>{/if}
@@ -517,6 +573,11 @@
 {/if}
 
 <style>
+  .effects-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
   .tabs {
     display: inline-flex;
     gap: 0.25rem;

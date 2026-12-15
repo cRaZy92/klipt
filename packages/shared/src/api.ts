@@ -630,3 +630,41 @@ export interface AdminVisitorClip {
   maker: { username: string; displayName: string } | null;
   dropLinkId: string | null;
 }
+
+/** The meme effects pack's play mode: the clip keeps playing, freezes, or is replaced meanwhile. */
+export type EffectClipMode = 'play' | 'freeze' | 'replace';
+
+/** One effect of the pack, as `effects.json` in the pack describes it. */
+export interface EffectManifestEntry {
+  /** A stable slug, stored with the clips that use it. */
+  id: string;
+  name: string;
+  clip: EffectClipMode;
+  durationMs: number;
+  /** Files in the effect's folder (`<id>/<file>`). */
+  overlay?: string;
+  video?: string;
+  sound?: string;
+  thumb?: string;
+  /** Only with `freeze`. */
+  tint?: 'sepia';
+}
+
+/** `effects.json` at the root of the pack. */
+export interface EffectsManifest {
+  version: 1;
+  effects: EffectManifestEntry[];
+}
+
+/**
+ * `GET /api/effects` (logged in): the server's meme effects pack, or 204 when it has none (an older
+ * server answers 404). The zip itself is `GET /api/effects/pack.zip`.
+ */
+export interface EffectsPackInfo {
+  /** SHA-256 of the zip (hex): the pack's identity. */
+  hash: string;
+  size: number;
+  count: number;
+  uploadedAt: string;
+  effects: { id: string; name: string }[];
+}

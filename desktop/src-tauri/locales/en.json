@@ -199,5 +199,8 @@
   "tray.tooltipStopped": "Klipt — recording stopped",
   "update.devBuild": "Development builds don't check for updates.",
   "update.notPackaged": "This build wasn't installed from the Klipt package, so it can't tell which version it is.",
-  "update.unsupported": "Updates aren't available on this system."
+  "update.unsupported": "Updates aren't available on this system.",
+  "effects.alreadyDownloading": "The effects are downloading already.",
+  "effects.noPack": "The server has no effects.",
+  "effects.packTooBig": "The effects pack can be at most 1 GB."
 }

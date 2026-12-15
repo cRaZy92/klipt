@@ -47,6 +47,7 @@ export interface AdvancedEdits {
   audioRanges?: unknown[] | null;
   inputDisplay?: { on: boolean } | null;
   blurVideo?: boolean | null;
+  effects?: unknown[] | null;
 }
 
 /** The clip already uses an advanced feature: the editor opens with them shown. */
@@ -57,6 +58,7 @@ export function usesAdvanced(c: AdvancedEdits): boolean {
     (c.subtitles?.length ?? 0) > 0 ||
     (c.audioRanges?.length ?? 0) > 0 ||
     c.inputDisplay?.on === true ||
+    (c.effects?.length ?? 0) > 0 ||
     c.blurVideo === true
   );
 }

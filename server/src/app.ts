@@ -7,6 +7,7 @@ import type { HealthResponse } from '@klipt/shared';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
 import { registerAuth } from './auth/plugin.js';
+import { effectsRoutes } from './effects/routes.js';
 import { authRoutes } from './auth/routes.js';
 import { adminRoutes } from './admin/routes.js';
 import { feedbackRoutes } from './feedback/routes.js';
@@ -153,6 +154,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await achievementRoutes(app);
   await albumRoutes(app);
   await gameRoutes(app);
+  await effectsRoutes(app);
   await webRoutes(app);
 
   return app;

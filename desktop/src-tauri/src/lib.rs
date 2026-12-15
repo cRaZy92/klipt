@@ -9,6 +9,7 @@ pub mod commands;
 pub mod diagnostics;
 pub mod disk;
 pub mod editor;
+pub mod effects;
 pub mod errors;
 pub mod export;
 pub mod gif;
@@ -275,6 +276,12 @@ pub fn run() {
             gif::list_gifs,
             gif::delete_gif,
             commands::make_part_clip,
+            effects::effects_status,
+            effects::download_effects,
+            effects::remove_downloaded_effects,
+            effects::upload_effects_pack,
+            effects::remove_effects_pack,
+            effects::server_effects_pack,
             commands::combine_clips,
             resources::resource_usage,
             tray::release_window,

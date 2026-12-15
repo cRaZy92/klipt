@@ -209,6 +209,11 @@ fn handle(stream: TcpStream, files: &Mutex<HashMap<String, Served>>, cache: &Pla
     let size = file.metadata()?.len();
     let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "m4a" => "audio/mp4",
+        // The effects pack's overlays, sounds and thumbnails.
+        "webm" => "video/webm",
+        "opus" | "ogg" => "audio/ogg",
+        "webp" => "image/webp",
+        "png" => "image/png",
         _ => "video/mp4",
     };
 

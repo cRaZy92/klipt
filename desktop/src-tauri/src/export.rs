@@ -43,9 +43,26 @@ pub struct Edit {
     /// The clip's presses (file time), for the input display. Not stored with the edit: loaded
     /// from the clip's inputs file just before exporting (`with_inputs`).
     pub inputs: Vec<crate::inputs::Press>,
+    /// Meme effects placed in the editor (sorted, file time), by effect id.
+    pub effects: Vec<crate::library::EffectAt>,
+    /// The volume of every effect's sound (and of replacement videos).
+    pub effects_volume: f32,
+    /// `effects` with their files found in the downloaded pack. Not stored with the edit: filled
+    /// just before exporting (`with_effects`); effects the pack lacks are left out.
+    pub resolved_effects: Vec<crate::effects::ResolvedEffect>,
 }
 
 impl Edit {
+    /// This edit with its effects found in the pack downloaded to `data_dir`.
+    pub fn with_effects(mut self, data_dir: &Path) -> Edit {
+        self.resolved_effects = if self.effects.is_empty() {
+            Vec::new()
+        } else {
+            crate::effects::Pack::load(data_dir).map(|p| p.resolve(&self.effects)).unwrap_or_default()
+        };
+        self
+    }
+
     /// This edit with the presses saved at `inputs_path`, when the input display is on.
     pub fn with_inputs(mut self, inputs_path: &Path) -> Edit {
         if self.input_display.is_some_and(|d| d.on) {
@@ -200,9 +217,64 @@ fn visible_zooms(edit: &Edit) -> Vec<crate::library::ZoomRange> {
     edit.zooms.iter().filter(|z| z.end_ms > start && z.start_ms < end).copied().collect()
 }
 
+/// An effect as it shows in an export: where it lands in the joined (kept) time.
+#[derive(Debug, Clone, PartialEq)]
+struct Placed {
+    effect: crate::effects::ResolvedEffect,
+    /// Where it lands in the kept parts joined (before any inserted time).
+    joined_ms: u64,
+}
+
+/// The effects that show in an export: those at a kept moment (or right at the end of a kept
+/// part), in order. Ones in a removed part or outside the trim are left out.
+fn visible_effects(edit: &Edit) -> Vec<Placed> {
+    if edit.resolved_effects.is_empty() {
+        return Vec::new();
+    }
+    let kept = kept_ranges(edit, u64::MAX);
+    edit.resolved_effects
+        .iter()
+        .filter(|e| kept.iter().any(|(s, end)| e.at_ms >= *s && e.at_ms <= *end && !(e.at_ms == *end && *end == u64::MAX)))
+        .map(|e| Placed { effect: e.clone(), joined_ms: joined_time_or_end(e.at_ms, &kept) })
+        .collect()
+}
+
+/// Like `joined_time`, but a time right at a kept part's end stays there (not one frame back).
+fn joined_time_or_end(ms: u64, kept: &[(u64, u64)]) -> u64 {
+    let mut before = 0;
+    for &(s, e) in kept {
+        if ms <= e {
+            return before + ms.saturating_sub(s);
+        }
+        before += e - s;
+    }
+    before
+}
+
+/// The time freezes and replacements insert, as (where in the joined time, how long), in order.
+fn inserts(placed: &[Placed]) -> Vec<(u64, u64)> {
+    placed
+        .iter()
+        .filter(|p| p.effect.mode != crate::effects::EffectMode::Play)
+        .map(|p| (p.joined_ms, p.effect.duration_ms))
+        .collect()
+}
+
+/// Where a joined time `t` lands once `inserts` are in: inserts at or before it push it later.
+/// An `end` (of a subtitle, a press) isn't pushed by an insert right at it.
+fn output_time(t: u64, inserts: &[(u64, u64)], end: bool) -> u64 {
+    t + inserts.iter().filter(|(at, _)| if end { *at < t } else { *at <= t }).map(|(_, d)| d).sum::<u64>()
+}
+
+/// How much longer effects make an export.
+pub fn inserted_ms(edit: &Edit) -> u64 {
+    inserts(&visible_effects(edit)).iter().map(|(_, d)| d).sum()
+}
+
 /// Whether an export has to encode the picture (instead of copying it).
 pub(crate) fn reencodes(edit: &Edit) -> bool {
-    edit.blur_video
+    !visible_effects(edit).is_empty()
+        || edit.blur_video
         || !edit.removed.is_empty()
         || !visible_zooms(edit).is_empty()
         || !visible_blurs(edit).is_empty()
@@ -221,9 +293,37 @@ fn input_lines(edit: &Edit, size: (u32, u32), duration_ms: u64) -> Vec<String> {
     match edit.input_display {
         Some(d) if draws_inputs(edit) => {
             let layout = crate::inputs::layout::layout(&edit.inputs);
-            crate::inputs::ass::ass_lines(&layout, &edit.inputs, &d, &kept_ranges(edit, duration_ms), size)
+            let kept = kept_ranges(edit, duration_ms);
+            let lines = crate::inputs::ass::ass_lines(&layout, &edit.inputs, &d, &kept, size);
+            let ins = inserts(&visible_effects(edit));
+            if ins.is_empty() {
+                return lines;
+            }
+            let total: u64 = kept.iter().map(|(s, e)| e - s).sum();
+            lines.into_iter().map(|l| shift_ass_line(&l, &ins, total)).collect()
         }
         _ => Vec::new(),
+    }
+}
+
+/// An ASS `Dialogue:` line with its start and end moved past `inserts` (see `output_time`); an
+/// end at `total` (the always-shown boxes) moves to the export's end.
+fn shift_ass_line(line: &str, inserts: &[(u64, u64)], total: u64) -> String {
+    let parse = |t: &str| -> Option<u64> {
+        let mut parts = t.split(':');
+        let (h, m, sc) = (parts.next()?.parse::<u64>().ok()?, parts.next()?.parse::<u64>().ok()?, parts.next()?);
+        let (sec, cs) = sc.split_once('.')?;
+        Some(((h * 60 + m) * 60 + sec.parse::<u64>().ok()?) * 1000 + cs.parse::<u64>().ok()? * 10)
+    };
+    let fmt = |ms: u64| format!("{}:{:02}:{:02}.{:02}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000 / 10);
+    let fields: Vec<&str> = line.splitn(4, ',').collect();
+    match (fields.as_slice(), fields.get(1).and_then(|t| parse(t)), fields.get(2).and_then(|t| parse(t))) {
+        ([head, _, _, rest], Some(start), Some(end)) => {
+            let total_out = output_time(total, inserts, false);
+            let end = if end + 10 >= total { total_out } else { output_time(end, inserts, true) };
+            format!("{head},{},{},{rest}", fmt(output_time(start, inserts, false)), fmt(end))
+        }
+        _ => line.to_string(),
     }
 }
 
@@ -233,7 +333,12 @@ fn subtitle_events(edit: &Edit) -> Vec<(u64, u64, String)> {
         return Vec::new();
     }
     // `-ss` makes the trim start `t = 0`, which is also where the first kept part starts.
-    crate::subtitles::events(&edit.subtitles, &kept_ranges(edit, u64::MAX))
+    let events = crate::subtitles::events(&edit.subtitles, &kept_ranges(edit, u64::MAX));
+    let ins = inserts(&visible_effects(edit));
+    if ins.is_empty() {
+        return events;
+    }
+    events.into_iter().map(|(s, e, text)| (output_time(s, &ins, false), output_time(e, &ins, true), text)).collect()
 }
 
 /// The parts of the file an export keeps, in order: the trim minus the removed parts. A trim
@@ -296,8 +401,9 @@ pub fn export_args(
     // The master volume only appears when it changes something, so default exports stay as before.
     let master = volume(edit.master_volume);
     let master = if master == 1.0 { String::new() } else { format!(",volume={master}") };
-    // `-ss` before `-i` makes the trim start `t = 0`; with removed parts the file is read whole.
-    let offset = if edit.removed.is_empty() { start.unwrap_or(0) } else { 0 };
+    // `-ss` before `-i` makes the trim start `t = 0`; with removed parts (or effects) the file is
+    // read whole.
+    let offset = if edit.removed.is_empty() && visible_effects(edit).is_empty() { start.unwrap_or(0) } else { 0 };
     let vol = |track: u32, v: f32| track_volume(track, v, &edit.audio, offset);
     let graph = if inputs.len() == 1 {
         format!("[0:a:0]{}{master}[aout]", vol(0, inputs[0].1))
@@ -316,8 +422,10 @@ pub fn export_args(
             zoom_filter(&zooms, size, offset_ms).into_iter().chain(blur_filter(&blurs, size.1, offset_ms)).collect();
         (!chain.is_empty()).then(|| chain.join(","))
     };
-    if !edit.removed.is_empty() {
-        return Ok(cut_args(input, output, edit, &graph, timed(0).as_deref(), subtitles, encoder, preset));
+    // Effects insert segments and draw on the joined picture, so they take the segment path.
+    if !edit.removed.is_empty() || !visible_effects(edit).is_empty() {
+        let effects = EffectsArgs { placed: visible_effects(edit), size, volume: volume(edit.effects_volume) };
+        return Ok(cut_args(input, output, edit, &graph, timed(0).as_deref(), subtitles, encoder, preset, &effects));
     }
     // `-ss` before `-i` makes the trim start `t = 0`, so the zooms and blurs are shifted by it.
     let zoom = timed(start.unwrap_or(0));
@@ -354,11 +462,33 @@ pub fn export_args(
     Ok(args)
 }
 
-/// The arguments for an export with removed parts: every kept part is cut out exactly (`trim`,
-/// `atrim` on the mix), the parts are joined with `concat` and the video is encoded with
-/// `encoder`. `mix` is the audio graph ending in `[aout]`. `zoom` (the zooms and blurred parts,
-/// in the file's time) runs before the parts are cut out, so a zoom across a removed part plays
-/// right on both sides.
+/// What `cut_args` needs for effects.
+struct EffectsArgs {
+    placed: Vec<Placed>,
+    /// The picture's size: overlays and replacement videos are scaled to it.
+    size: (u32, u32),
+    volume: f32,
+}
+
+/// The `colorchannelmixer` sepia matrix: the same one CSS `sepia(1)` uses in the preview.
+const SEPIA: &str = "colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131";
+/// The audio format every segment is brought to before they're joined.
+const SEGMENT_AUDIO: &str = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
+
+/// One piece of the export, in order.
+enum Piece {
+    /// A part of the file, `start..end` (end `u64::MAX`: to the file's end).
+    Kept(u64, u64),
+    /// A freeze or replacement: `placed[i]`.
+    Insert(usize),
+}
+
+/// The arguments for an export with removed parts or effects: every kept part is cut out exactly
+/// (`trim`, `atrim` on the mix), freezes and replacements are put in between, the pieces are
+/// joined with `concat` and the video is encoded with `encoder`. `mix` is the audio graph ending
+/// in `[aout]`. `zoom` (the zooms and blurred parts, in the file's time) runs before the parts are
+/// cut out, so a zoom across a removed part plays right on both sides. Effects that keep the clip
+/// playing are drawn (and mixed) onto the joined result, before the blur, subtitles and shrink.
 #[allow(clippy::too_many_arguments)]
 fn cut_args(
     input: &Path,
@@ -369,32 +499,172 @@ fn cut_args(
     subtitles: Option<&str>,
     encoder: &[&str],
     preset: Option<Preset>,
+    effects: &EffectsArgs,
 ) -> Vec<String> {
+    use crate::effects::EffectMode;
     // No end for a trim running to the file's end: `trim` then stops where the file does.
     let kept = kept_ranges(edit, u64::MAX);
-    let n = kept.len();
+    let placed = &effects.placed;
+    let (w, h) = effects.size;
+    let has_effects = !placed.is_empty();
+
+    // The pieces: the kept parts, split where a freeze or replacement goes in.
+    let mut pieces = Vec::new();
+    let mut used = vec![false; placed.len()];
+    for &(s, e) in &kept {
+        let mut at = s;
+        for (i, p) in placed.iter().enumerate() {
+            let t = p.effect.at_ms;
+            if used[i] || p.effect.mode == EffectMode::Play || t < s || t > e {
+                continue;
+            }
+            used[i] = true;
+            if t > at {
+                pieces.push(Piece::Kept(at, t));
+            }
+            pieces.push(Piece::Insert(i));
+            at = t;
+        }
+        if e > at {
+            pieces.push(Piece::Kept(at, e));
+        }
+    }
+    let n_kept = pieces.iter().filter(|p| matches!(p, Piece::Kept(..))).count();
+    let n_freeze = pieces.iter().filter(|p| matches!(p, Piece::Insert(i) if placed[*i].effect.mode == EffectMode::Freeze)).count();
+
+    // Inputs: 0 is the clip; each effect file is its own input. VP9 overlays are decoded with
+    // libvpx, since ffmpeg's own VP9 decoder drops the transparency.
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-i"].map(String::from).into();
+    args.push(input.to_string_lossy().into_owned());
+    let mut next_input = 1;
+    let mut add_input = |args: &mut Vec<String>, path: &Path, vp9: bool| -> usize {
+        if vp9 {
+            args.extend(["-c:v".into(), "libvpx-vp9".into()]);
+        }
+        args.extend(["-i".into(), path.to_string_lossy().into_owned()]);
+        next_input += 1;
+        next_input - 1
+    };
+    let is_webm = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("webm"));
+    // Per effect: (overlay input, video input, sound input).
+    let mut inputs: Vec<(Option<usize>, Option<usize>, Option<usize>)> = Vec::new();
+    for p in placed {
+        let e = &p.effect;
+        let overlay = e.overlay.as_deref().map(|f| add_input(&mut args, f, is_webm(f)));
+        let video = e.video.as_deref().filter(|_| e.mode == EffectMode::Replace).map(|f| add_input(&mut args, f, false));
+        let sound = e.sound.as_deref().map(|f| add_input(&mut args, f, false));
+        inputs.push((overlay, video, sound));
+    }
+
+    let mut graph = vec![mix.replace("[aout]", "[amix]")];
+    graph.push(format!("[amix]asplit={n_kept}{}", (0..n_kept).map(|i| format!("[am{i}]")).collect::<String>()));
+    // Each trim needs its own input: the picture is split once per kept part and per freeze.
+    let n_video = n_kept + n_freeze;
+    let split = |from: &str| format!("{from}split={n_video}{}", (0..n_video).map(|i| format!("[vz{i}]")).collect::<String>());
+    // Without zooms each trim reads the input stream itself.
+    let direct = zoom.is_none();
+    if let Some(zoom) = zoom {
+        graph.push(split(&format!("[0:v:0]{zoom},")));
+    }
+    let source = |i: usize| if direct { "[0:v:0]".to_string() } else { format!("[vz{i}]") };
     let range = |(s, e): (u64, u64)| {
         if e == u64::MAX { format!("start={}", seconds(s)) } else { format!("start={}:end={}", seconds(s), seconds(e)) }
     };
-    let mut graph = vec![mix.replace("[aout]", "[amix]")];
-    graph.push(format!("[amix]asplit={n}{}", (0..n).map(|i| format!("[am{i}]")).collect::<String>()));
-    // Each trim needs its own input: the zoomed picture is split once per kept part.
-    let source = |i: usize| if zoom.is_some() { format!("[vz{i}]") } else { "[0:v:0]".to_string() };
-    if let Some(zoom) = zoom {
-        graph.push(format!("[0:v:0]{zoom},split={n}{}", (0..n).map(|i| format!("[vz{i}]")).collect::<String>()));
-    }
+    let ev = effects.volume;
+    let (sar, afmt) = if has_effects { (",setsar=1", format!(",{SEGMENT_AUDIO}")) } else { ("", String::new()) };
     let mut pairs = String::new();
-    for (i, k) in kept.iter().enumerate() {
-        graph.push(format!("{}trim={},setpts=PTS-STARTPTS[v{i}]", source(i), range(*k)));
-        graph.push(format!("[am{i}]atrim={},asetpts=PTS-STARTPTS[a{i}]", range(*k)));
-        pairs.push_str(&format!("[v{i}][a{i}]"));
+    let (mut vi, mut ai) = (0, 0);
+    for (n, piece) in pieces.iter().enumerate() {
+        match *piece {
+            Piece::Kept(s, e) => {
+                graph.push(format!("{}trim={},setpts=PTS-STARTPTS{sar}[v{n}]", source(vi), range((s, e))));
+                graph.push(format!("[am{ai}]atrim={},asetpts=PTS-STARTPTS{afmt}[a{n}]", range((s, e))));
+                vi += 1;
+                ai += 1;
+            }
+            Piece::Insert(i) => {
+                let e = &placed[i].effect;
+                let d = seconds(e.duration_ms);
+                let (overlay, video, sound) = inputs[i];
+                let base = if e.mode == EffectMode::Freeze {
+                    // The last frame before the moment (the first one at the very start), held.
+                    let at = e.at_ms;
+                    let pick = if at >= 20 {
+                        format!("trim=start={}:end={},setpts=PTS-STARTPTS,reverse", seconds(at.saturating_sub(200)), seconds(at))
+                    } else {
+                        "trim=start=0:end=0.200,setpts=PTS-STARTPTS".to_string()
+                    };
+                    let tint = match e.tint {
+                        Some(crate::effects::Tint::Sepia) => format!(",{SEPIA}"),
+                        None => String::new(),
+                    };
+                    let f = format!(
+                        "{}{pick},trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={d},trim=duration={d}{tint},format=yuv420p",
+                        source(vi)
+                    );
+                    vi += 1;
+                    f
+                } else {
+                    let v = video.expect("a replace effect has a video");
+                    format!(
+                        "[{v}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,\
+                         format=yuv420p,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={d},trim=duration={d}"
+                    )
+                };
+                match overlay {
+                    Some(o) => {
+                        graph.push(format!("{base}[vb{n}]"));
+                        graph.push(format!("[{o}:v]scale={w}:{h},setpts=PTS-STARTPTS[vo{n}]"));
+                        graph.push(format!("[vb{n}][vo{n}]overlay=eof_action=pass,format=yuv420p,setsar=1[v{n}]"));
+                    }
+                    None => graph.push(format!("{base},setsar=1[v{n}]")),
+                }
+                // The clip's own sound pauses: the effect's sound plays, or the video's, or silence.
+                let audio = match (sound, video) {
+                    (Some(a), _) => format!("[{a}:a]volume={ev},"),
+                    (None, Some(v)) if e.video_has_audio => format!("[{v}:a]volume={ev},"),
+                    _ => "anullsrc=r=48000:cl=stereo,".to_string(),
+                };
+                graph.push(format!("{audio}{SEGMENT_AUDIO},apad,atrim=duration={d},asetpts=PTS-STARTPTS[a{n}]"));
+            }
+        }
+        pairs.push_str(&format!("[v{n}][a{n}]"));
     }
-    graph.push(format!("{pairs}concat=n={n}:v=1:a=1[vcat][aout]"));
+    let n = pieces.len();
+    let acat = if has_effects { "[acat]" } else { "[aout]" };
+    graph.push(format!("{pairs}concat=n={n}:v=1:a=1[vcat]{acat}"));
+
+    // Effects that keep the clip playing: drawn and mixed in at their time in the export.
+    let ins = inserts(placed);
+    let mut video_at = "[vcat]".to_string();
+    let mut sounds = Vec::new();
+    for (i, p) in placed.iter().enumerate() {
+        if p.effect.mode != EffectMode::Play {
+            continue;
+        }
+        let start = output_time(p.joined_ms, &ins, false);
+        let (overlay, _, sound) = inputs[i];
+        if let Some(o) = overlay {
+            graph.push(format!("[{o}:v]scale={w}:{h},setpts=PTS-STARTPTS+{}/TB[po{i}]", seconds(start)));
+            graph.push(format!("{video_at}[po{i}]overlay=eof_action=pass[pv{i}]"));
+            video_at = format!("[pv{i}]");
+        }
+        if let Some(a) = sound {
+            graph.push(format!("[{a}:a]volume={ev},{SEGMENT_AUDIO},adelay=delays={start}:all=1[ps{i}]"));
+            sounds.push(format!("[ps{i}]"));
+        }
+    }
+    if sounds.is_empty() {
+        if has_effects {
+            graph.push("[acat]anull[aout]".to_string());
+        }
+    } else {
+        graph.push(format!("[acat]{}amix=inputs={}:normalize=0:duration=first[aout]", sounds.join(""), sounds.len() + 1));
+    }
+
     let blur = edit.blur_video.then(|| format!("scale=-2:'min({BLUR_MAX_HEIGHT},ih)',gblur=sigma={BLUR_SIGMA}"));
     let video: Vec<String> = blur.into_iter().chain(subtitles.map(String::from)).chain(preset.map(shrink_filter)).collect();
-    graph.push(if video.is_empty() { "[vcat]null[vout]".to_string() } else { format!("[vcat]{}[vout]", video.join(",")) });
-    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-i"].map(String::from).into();
-    args.push(input.to_string_lossy().into_owned());
+    graph.push(if video.is_empty() { format!("{video_at}null[vout]") } else { format!("{video_at}{}[vout]", video.join(",")) });
     args.extend(["-filter_complex".into(), graph.join(";"), "-map".into(), "[vout]".into()]);
     args.extend(encoder.iter().map(|s| s.to_string()));
     // Like imported copies: a keyframe each second keeps trimming and seeking exact.
@@ -450,7 +720,16 @@ pub fn export(
     let tracks = tracks.present_in(info.audio_tracks);
 
     let duration = info.duration_ms.max(1);
-    let kept_ms: u64 = kept_ranges(edit, duration).iter().map(|(s, e)| e.min(&duration).saturating_sub(*s)).sum();
+    let kept_ms: u64 =
+        kept_ranges(edit, duration).iter().map(|(s, e)| e.min(&duration).saturating_sub(*s)).sum::<u64>() + inserted_ms(edit);
+    // Whether each replacement video has sound (else the effect is silent unless it has its own).
+    let mut edit = edit.clone();
+    for e in &mut edit.resolved_effects {
+        if let Some(video) = &e.video {
+            e.video_has_audio = probe(tools, video).map(|i| i.audio_tracks > 0).unwrap_or(false);
+        }
+    }
+    let edit = &edit;
     let expected_us = (kept_ms.max(1) as f64) * 1000.0;
 
     let dir = cache_dir.join("exports");
@@ -654,7 +933,7 @@ mod tests {
     }
 
     fn edit(start: Option<u64>, end: Option<u64>) -> Edit {
-        Edit { trim_start_ms: start, trim_end_ms: end, game_volume: 1.0, mic_volume: 0.5, voice_volume: 0.25, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() }
+        Edit { trim_start_ms: start, trim_end_ms: end, game_volume: 1.0, mic_volume: 0.5, voice_volume: 0.25, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new(), effects: Vec::new(), effects_volume: 1.0, resolved_effects: Vec::new() }
     }
 
     #[test]
@@ -681,7 +960,7 @@ mod tests {
 
     #[test]
     fn volumes_are_clamped_and_bad_ranges_rejected() {
-        let e = Edit { trim_start_ms: None, trim_end_ms: Some(1500), game_volume: 5.0, mic_volume: -1.0, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() };
+        let e = Edit { trim_start_ms: None, trim_end_ms: Some(1500), game_volume: 5.0, mic_volume: -1.0, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new(), effects: Vec::new(), effects_volume: 1.0, resolved_effects: Vec::new() };
         let joined = export_args(Path::new("i"), Path::new("o"), &e, &MIC, SIZE, None, &[], None).unwrap().join(" ");
         assert!(joined.contains("volume=2[a0]") && joined.contains("volume=0[a1]") && joined.contains("-to 1.500"));
         for (s, e) in [(Some(4000), Some(2000)), (Some(2000), Some(2000)), (None, Some(0))] {
@@ -1259,4 +1538,123 @@ mod tests {
         assert!(matches!(r, Err(AppError::ToolFailed { .. })));
         assert!(!cache.path().join("exports").join("x.mp4").exists());
     }
+
+    // ---- Meme effects ----
+
+    use crate::effects::{EffectMode, ResolvedEffect, Tint};
+
+    /// Effect files made with ffmpeg: a half-transparent red VP9 overlay, a loud beep, and a
+    /// replacement video with its own sound. Made once.
+    fn effect_files() -> &'static (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        static FILES: std::sync::OnceLock<(tempfile::TempDir, PathBuf, PathBuf, PathBuf)> = std::sync::OnceLock::new();
+        FILES.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let (overlay, sound, video) = (dir.path().join("o.webm"), dir.path().join("s.m4a"), dir.path().join("v.mp4"));
+            let run = |args: &[&str], out: &Path| {
+                let status = Command::new(&tools().ffmpeg)
+                    .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y"])
+                    .args(args)
+                    .arg(out)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "{args:?}");
+            };
+            run(&["-f", "lavfi", "-i", "color=c=red@0.5:s=160x120:r=30:d=1,format=yuva420p", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0"], &overlay);
+            run(&["-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=1", "-af", "volume=4", "-c:a", "aac"], &sound);
+            run(&["-f", "lavfi", "-i", "testsrc=size=160x90:rate=25:duration=1", "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=44100:duration=1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"], &video);
+            (dir, overlay, sound, video)
+        })
+    }
+
+    fn effect(mode: EffectMode, at_ms: u64, duration_ms: u64) -> ResolvedEffect {
+        ResolvedEffect { at_ms, mode, duration_ms, overlay: None, video: None, video_has_audio: true, sound: None, tint: None }
+    }
+
+    fn with_effects(e: Edit, effects: Vec<ResolvedEffect>) -> Edit {
+        Edit { effects_volume: 1.0, resolved_effects: effects, ..e }
+    }
+
+    /// The video frame at `ms` as raw RGB.
+    fn frame_at(path: &Path, ms: u64) -> Vec<u8> {
+        let out = Command::new(&tools().ffmpeg)
+            .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-ss", &seconds(ms), "-i"])
+            .arg(path)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        assert!(!out.stdout.is_empty());
+        out.stdout
+    }
+
+    #[test]
+    fn output_time_counts_inserted_time() {
+        let ins = [(1000, 500), (3000, 2000)];
+        assert_eq!(output_time(500, &ins, false), 500);
+        assert_eq!(output_time(1000, &ins, false), 1500, "a start at an insert comes after it");
+        assert_eq!(output_time(1000, &ins, true), 1000, "an end at an insert stays before it");
+        assert_eq!(output_time(4000, &ins, false), 6500);
+        let line = "Dialogue: 1,0:00:00.00,0:00:04.00,Default,,0,0,0,,x";
+        assert_eq!(shift_ass_line(line, &ins, 4000), "Dialogue: 1,0:00:00.00,0:00:06.50,Default,,0,0,0,,x");
+    }
+
+    #[test]
+    fn effects_force_an_encode_and_decode_overlays_with_libvpx() {
+        let (_, overlay, sound, _) = effect_files();
+        let e = with_effects(
+            edit(None, None),
+            vec![ResolvedEffect { overlay: Some(overlay.clone()), sound: Some(sound.clone()), tint: Some(Tint::Sepia), ..effect(EffectMode::Freeze, 2000, 1000) }],
+        );
+        assert!(reencodes(&e));
+        let joined = export_args(Path::new("in.mp4"), Path::new("o"), &e, &MIC, SIZE, None, &["-c:v", "libx264"], None).unwrap().join(" ");
+        assert!(joined.contains(&format!("-c:v libvpx-vp9 -i {}", overlay.display())), "{joined}");
+        assert!(joined.contains("colorchannelmixer=.393"), "{joined}");
+        assert!(joined.contains("concat=n=3:v=1:a=1"), "{joined}");
+        // An effect outside the trim, or in a removed part, isn't in the export.
+        let outside = with_effects(edit(Some(3000), None), vec![effect(EffectMode::Freeze, 2000, 1000)]);
+        assert!(!reencodes(&outside));
+        let removed = with_effects(Edit { removed: vec![cut(1000, 3000)], ..edit(None, None) }, vec![effect(EffectMode::Freeze, 2000, 1000)]);
+        assert_eq!(inserted_ms(&removed), 0);
+    }
+
+    #[test]
+    fn a_freeze_holds_the_frame_and_plays_the_sound() {
+        let (_, overlay, sound, _) = effect_files();
+        let cache = tempfile::tempdir().unwrap();
+        // Muted clip, a 1.5 s freeze at 2 s of the file; the export starts at 1 s.
+        let freeze = ResolvedEffect { overlay: Some(overlay.clone()), sound: Some(sound.clone()), tint: Some(Tint::Sepia), ..effect(EffectMode::Freeze, 2000, 1500) };
+        let e = with_effects(Edit { game_volume: 0.0, mic_volume: 0.0, ..edit(Some(1000), Some(5000)) }, vec![freeze]);
+        let out = export(&tools(), fixture(), cache.path(), "fz", &e, MIC, Quality::Standard, None, |_| {}).unwrap();
+        let info = crate::ffmpeg::inspect(&tools(), &out).unwrap();
+        assert!((5300..=5800).contains(&info.duration_ms), "4 s kept + 1.5 s frozen: {info:?}");
+        // The picture stands still during the freeze, and moves before it.
+        // (Encoding blurs a still frame a little differently each time, so "the same" is close.)
+        let diff = |a: Vec<u8>, b: Vec<u8>| a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / a.len() as f64;
+        let still = diff(frame_at(&out, 1200), frame_at(&out, 1800));
+        let moving = diff(frame_at(&out, 200), frame_at(&out, 800));
+        assert!(still < 3.0 && moving > still * 3.0, "frozen: {still}, moving: {moving}");
+        // The beep plays during the freeze (the clip is muted).
+        assert!(mean_volume(&out, 1100, 700) > -40.0, "the effect's sound");
+        assert!(mean_volume(&out, 3200, 1000) < -60.0, "the muted clip after it");
+    }
+
+    #[test]
+    fn replace_and_play_effects_with_a_removed_part() {
+        let (_, overlay, sound, video) = effect_files();
+        let cache = tempfile::tempdir().unwrap();
+        let replace = ResolvedEffect { video: Some(video.clone()), ..effect(EffectMode::Replace, 4000, 1000) };
+        let play = ResolvedEffect { overlay: Some(overlay.clone()), sound: Some(sound.clone()), ..effect(EffectMode::Play, 500, 1000) };
+        let e = with_effects(Edit { game_volume: 0.0, mic_volume: 0.0, removed: vec![cut(1500, 2500)], ..edit(None, None) }, vec![play, replace]);
+        let out = export(&tools(), fixture(), cache.path(), "rp", &e, MIC, Quality::Standard, None, |_| {}).unwrap();
+        let info = crate::ffmpeg::inspect(&tools(), &out).unwrap();
+        assert_eq!((info.width, info.height), (320, 240), "the replacement is fitted to the clip");
+        assert!((5800..=6300).contains(&info.duration_ms), "6 s − 1 s cut + 1 s replaced: {info:?}");
+        assert!(mean_volume(&out, 600, 700) > -40.0, "the play effect's beep");
+        assert!(mean_volume(&out, 2000, 500) < -60.0, "the muted clip");
+        assert!(mean_volume(&out, 3100, 700) > -40.0, "the replacement's own sound");
+        // The overlay tints the picture red while it plays.
+        let (before, during) = (frame_at(&out, 1700), frame_at(&out, 900));
+        let red = |f: &[u8]| f.chunks(3).map(|p| p[0] as i64 - p[2] as i64).sum::<i64>();
+        assert!(red(&during) > red(&before), "red overlay");
+    }
+
 }

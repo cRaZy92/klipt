@@ -1233,6 +1233,8 @@ mod tests {
                 subtitles: Vec::new(),
                 audio_ranges: Vec::new(),
                 labels: Vec::new(),
+                effects: Vec::new(),
+                effects_volume: 1.0,
             },
             file_missing: false,
             thumb_path: None,

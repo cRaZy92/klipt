@@ -330,6 +330,31 @@
 
   let zipping = $state(false);
 
+  /** How many effects are downloaded here; null until asked (or when nothing to show). */
+  let effectsHere = $state<{ count: number; shown: boolean } | null>(null);
+  let removingEffects = $state(false);
+  $effect(() => {
+    untrack(() => {
+      api
+        .effectsStatus()
+        .then((s) => (effectsHere = { count: s.localHash ? s.effects.length : 0, shown: !!(s.localHash || s.server) }))
+        .catch(() => {});
+    });
+  });
+
+  async function removeDownloadedEffects() {
+    removingEffects = true;
+    try {
+      await api.removeDownloadedEffects();
+      effectsHere = { count: 0, shown: true };
+      toast(t("effects.removed"), "success");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      removingEffects = false;
+    }
+  }
+
   async function downloadAllClips() {
     zipping = true;
     try {
@@ -1231,6 +1256,20 @@
         {#if fieldErrors.editorCacheGb}<small class="error">{fieldErrors.editorCacheGb}</small>{/if}
       </div>
     </section>
+
+    {#if effectsHere?.shown}
+      <section>
+        <h2>{t("effects.settingsTitle")}</h2>
+        <p class="intro muted">{effectsHere.count ? t("effects.settingsHave", { count: effectsHere.count }) : t("effects.settingsNone")}</p>
+        {#if effectsHere.count}
+          <div class="help-actions">
+            <button class="btn" onclick={removeDownloadedEffects} disabled={removingEffects}>
+              {#if removingEffects}<span class="spinner"></span>{:else}<Icon name="trash" size={16} />{/if} {t("effects.removeDownloaded")}
+            </button>
+          </div>
+        {/if}
+      </section>
+    {/if}
 
     {:else if tab === "general"}
     <section>

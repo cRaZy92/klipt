@@ -206,5 +206,8 @@
   "tray.tooltipStopped": "Klipt — nahrávanie zastavené",
   "update.devBuild": "Vývojové zostavenia nehľadajú aktualizácie.",
   "update.notPackaged": "Táto zostava nebola nainštalovaná z balíka Klipt, takže nevie, aká je to verzia.",
-  "update.unsupported": "Aktualizácie nie sú na tomto systéme dostupné."
+  "update.unsupported": "Aktualizácie nie sú na tomto systéme dostupné.",
+  "effects.alreadyDownloading": "Efekty sa už sťahujú.",
+  "effects.noPack": "Server nemá žiadne efekty.",
+  "effects.packTooBig": "Balík efektov môže mať najviac 1 GB."
 }

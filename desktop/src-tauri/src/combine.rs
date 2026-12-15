@@ -169,10 +169,8 @@ pub fn combine(
         let lengths: Vec<u64> = clips
             .iter()
             .map(|c| {
-                export::kept_ranges(&crate::editor::current_edit(c), c.duration_ms)
-                    .iter()
-                    .map(|(s, e)| e - s)
-                    .sum::<u64>()
+                (export::kept_ranges(&crate::editor::current_edit(c), c.duration_ms).iter().map(|(s, e)| e - s).sum::<u64>()
+                    + c.effects.len() as u64 * 1000)
                     .max(1)
             })
             .collect();
@@ -182,13 +180,16 @@ pub fn combine(
             let base = EXPORT_SHARE * done as f32 / total as f32;
             let share = EXPORT_SHARE * lengths[i] as f32 / total as f32;
             let id = format!("combine-{run}-{i}");
-            let inputs_path = library.lock().unwrap_or_else(std::sync::PoisonError::into_inner).inputs_path(&clip.id);
+            let (inputs_path, data_dir) = {
+                let library = library.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                (library.inputs_path(&clip.id), library.data_dir())
+            };
             let out = export::export(
                 tools,
                 &clip.path,
                 cache_dir,
                 &id,
-                &crate::editor::current_edit(clip).with_inputs(&inputs_path),
+                &crate::editor::current_edit(clip).with_inputs(&inputs_path).with_effects(&data_dir),
                 Tracks::of(clip),
                 export::Quality::Standard,
                 None,

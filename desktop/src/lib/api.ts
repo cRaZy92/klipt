@@ -78,6 +78,47 @@ export interface BlurRange {
   endMs: number;
 }
 
+/** A meme effect from the server's pack, placed in a clip at `atMs` (ms into the file). */
+export interface EffectAt {
+  effectId: string;
+  atMs: number;
+}
+
+/** What the clip does while an effect plays: keeps playing, freezes, or is replaced. */
+export type EffectMode = "play" | "freeze" | "replace";
+
+/** One effect of the downloaded pack, with its files as URLs the window can load. */
+export interface EffectView {
+  id: string;
+  name: string;
+  clip: EffectMode;
+  durationMs: number;
+  tint?: "sepia";
+  overlayUrl: string | null;
+  videoUrl: string | null;
+  soundUrl: string | null;
+  thumbUrl: string | null;
+}
+
+/** The server's effects pack (`GET /api/effects`). */
+export interface ServerEffectsPack {
+  hash: string;
+  size: number;
+  count: number;
+  uploadedAt?: string | null;
+}
+
+/** The server's pack and the downloaded one. */
+export interface EffectsStatus {
+  /** None when the server has no pack (or is too old for effects, or can't be reached). */
+  server: ServerEffectsPack | null;
+  /** The server couldn't be asked; a downloaded pack is still used. */
+  offline: boolean;
+  localHash: string | null;
+  effects: EffectView[];
+  downloading: boolean;
+}
+
 export interface ClipView {
   id: string;
   path: string;
@@ -103,6 +144,10 @@ export interface ClipView {
   audioRanges?: AudioRange[];
   /** The editor's input display; null or missing = never turned on. */
   inputDisplay?: InputDisplay | null;
+  /** Meme effects, sorted by time. Missing = none. */
+  effects?: EffectAt[];
+  /** The volume of the effects' sounds. Missing = 1. */
+  effectsVolume?: number;
   gameVolume: number;
   micVolume: number;
   serverClipId: string | null;
@@ -520,6 +565,10 @@ export interface EditInput {
   audioRanges: AudioRange[];
   /** The input display (keys pressed, drawn onto uploads and exports when on); null = never used. */
   inputDisplay: InputDisplay | null;
+  /** Meme effects, sorted by time. */
+  effects: EffectAt[];
+  /** 0.0–2.0; every effect's sound. */
+  effectsVolume: number;
 }
 
 export interface ExportProgress {
@@ -1024,6 +1073,18 @@ export const api = {
   /** Saves a problem report's log and opens it in the text editor. */
   adminOpenFeedbackLog: (id: string) => invoke<void>("admin_open_feedback_log", { id }),
   adminRetryTranscode: (clipId: string) => invoke<void>("admin_retry_transcode", { id: clipId }),
+  /** The server's effects pack, or null without one (admin page). */
+  serverEffectsPack: () => invoke<ServerEffectsPack | null>("server_effects_pack"),
+  /** Admin: uploads the zip at `path` as the server's effects pack, replacing any earlier one. */
+  uploadEffectsPack: (path: string) => invoke<ServerEffectsPack>("upload_effects_pack", { path }),
+  /** Admin: removes the server's effects pack. */
+  removeEffectsPack: () => invoke<void>("remove_effects_pack"),
+  /** The server's effects pack and the one downloaded here. */
+  effectsStatus: () => invoke<EffectsStatus>("effects_status"),
+  /** Downloads (or resumes) the server's pack and unpacks it; `effects-progress` reports bytes. */
+  downloadEffects: () => invoke<EffectsStatus>("download_effects"),
+  /** Settings: deletes the downloaded effects. */
+  removeDownloadedEffects: () => invoke<void>("remove_downloaded_effects"),
   /** Someone's built-in Favorites album (`builtIn`), as far as you may see it; `not_found` when hidden. */
   userFavorites: (username: string) => invoke<Album>("user_favorites", { username }),
   /** Renames your album and/or reorders it (`clipIds`: exactly the clips it holds). */
@@ -1144,6 +1205,8 @@ export interface Events {
   "thumbnail-changed": { id: string };
   /** More filmstrip frames of the open clip are readable. */
   "filmstrip-progress": { id: string; frames: number };
+  /** The effects pack downloading: bytes so far and in all. */
+  "effects-progress": { done: number; total: number };
   /** How far `openEditor` got preparing a clip. */
   "editor-progress": { id: string } & EditorProgress;
   /** The automatic cleanup deleted old clips. */

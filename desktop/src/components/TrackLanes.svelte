@@ -109,6 +109,8 @@
     video,
     advanced = true,
     onvolumegesture,
+    effectsLabel,
+    effectsLane,
   }: {
     /** The clip's length in ms. */
     duration: number;
@@ -192,6 +194,9 @@
     advanced?: boolean;
     /** A drag of a track's volume line started (true) or ended (false): one drag is one undo step. */
     onvolumegesture?: (active: boolean) => void;
+    /** The Effects row (its label and its time area), when it shows. */
+    effectsLabel?: Snippet;
+    effectsLane?: Snippet;
   } = $props();
 
   const ticks = $derived(rulerTicks(duration, view));
@@ -201,7 +206,9 @@
   /** Where `ms` is on the lanes, in percent (outside 0–100 when off screen). */
   const pct = (ms: number) => viewPct(ms, view);
   /** The Zoom, Blur and Subtitles rows show only while they have something on them. */
-  const extraRows = $derived((zooms.length > 0 ? 1 : 0) + (blurs.length > 0 ? 1 : 0) + (subtitles.length > 0 ? 1 : 0));
+  const extraRows = $derived(
+    (effectsLane ? 1 : 0) + (zooms.length > 0 ? 1 : 0) + (blurs.length > 0 ? 1 : 0) + (subtitles.length > 0 ? 1 : 0),
+  );
   /**
    * Ruler, video, zoom and subtitles (when used), one row per track, and the scrollbar while
    * zoomed in: the playhead spans the rows from zoom to the last track.
@@ -897,6 +904,15 @@
     {/if}
   </div>
   <div class="lane video">{@render video()}</div>
+
+  {#if effectsLane}
+  <div class="label zoom-label effects-label">
+    {@render effectsLabel?.()}
+  </div>
+  <div class="lane zoom">
+    <div class="area">{@render effectsLane()}</div>
+  </div>
+  {/if}
 
   {#if zooms.length > 0}
   <div class="label zoom-label">

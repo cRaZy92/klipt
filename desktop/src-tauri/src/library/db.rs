@@ -156,15 +156,21 @@ const MIGRATIONS: &[&str] = &["
     -- back from Recently deleted, the clip is linked to it again.
     ALTER TABLE clips ADD COLUMN unlinked_server_id TEXT NULL;
     ALTER TABLE trashed_clips ADD COLUMN unlinked_server_id TEXT NULL;
+", "
+    -- Meme effects placed in the editor: JSON list of { effectId, atMs }, and their volume.
+    ALTER TABLE clips ADD COLUMN effects TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE clips ADD COLUMN effects_volume REAL NOT NULL DEFAULT 1;
+    ALTER TABLE trashed_clips ADD COLUMN effects TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE trashed_clips ADD COLUMN effects_volume REAL NOT NULL DEFAULT 1;
 "];
 
 /// Queries that select more after these read them from index 34 on.
 /// Columns of `COLUMNS`: a query selecting more after them reads the first at this index.
-const COLUMN_COUNT: usize = 36;
+const COLUMN_COUNT: usize = 38;
 const COLUMNS: &str = "id, path, created_at, duration_ms, width, height, has_mic, game_name, steam_app_id, exe, \
                        title, trim_start_ms, trim_end_ms, game_volume, mic_volume, server_clip_id, share_url, \
                        visibility, upload_id, upload_offset, favorite, thumbnail_ms, has_voice, voice_volume, master_volume, kind, \
-                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges, input_display, labels";
+                       extra_volumes, blur_video, removed_ranges, zoom_ranges, subtitles, is_recording, audio_ranges, blur_ranges, input_display, labels, effects, effects_volume";
 
 fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
     Ok(Clip {
@@ -205,6 +211,8 @@ fn row_to_clip(row: &Row) -> rusqlite::Result<Clip> {
         blur_ranges: serde_json::from_str(&row.get::<_, String>(33)?).unwrap_or_default(),
         input_display: row.get::<_, Option<String>>(34)?.and_then(|j| serde_json::from_str(&j).ok()),
         labels: serde_json::from_str(&row.get::<_, String>(35)?).unwrap_or_default(),
+        effects: serde_json::from_str(&row.get::<_, String>(36)?).unwrap_or_default(),
+        effects_volume: row.get(37)?,
     })
 }
 
@@ -262,6 +270,11 @@ impl Library {
     }
 
     /// Where clip `id`'s input presses are kept (the input display), if it has any.
+    /// The app's data folder (where the library, the inputs and the effects pack live).
+    pub fn data_dir(&self) -> PathBuf {
+        self.thumbs_dir.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
+
     pub fn inputs_path(&self, id: &str) -> PathBuf {
         self.thumbs_dir.with_file_name("inputs").join(format!("{id}.json.gz"))
     }
@@ -419,6 +432,12 @@ impl Library {
     pub fn set_blur_ranges(&self, id: &str, blurs: &[BlurRange]) -> Result<()> {
         let json = serde_json::to_string(blurs).map_err(|e| AppError::Internal(e.to_string()))?;
         self.update(id, "UPDATE clips SET blur_ranges = ?2 WHERE id = ?1", params![id, json])
+    }
+
+    /// Stores the meme effects and their volume (checked with `effects::validate` by the caller).
+    pub fn set_effects(&self, id: &str, effects: &[super::EffectAt], volume: f32) -> Result<()> {
+        let json = serde_json::to_string(effects).map_err(|e| AppError::Internal(e.to_string()))?;
+        self.update(id, "UPDATE clips SET effects = ?2, effects_volume = ?3 WHERE id = ?1", params![id, json, volume])
     }
 
     /// Stores the muted and turned-down parts of the audio tracks (checked with

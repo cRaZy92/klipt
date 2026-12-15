@@ -276,6 +276,7 @@ describe('web pages', () => {
     expect(res.body).not.toContain('Create invite');
     expect(res.body).toContain('GB');
     expect(res.body).toContain('Uploads per week');
+    expect(res.body).toContain('Upload effects pack');
   });
 
   it('admin charts: uploads per week in Slovak time, and the top games with the rest folded', async () => {

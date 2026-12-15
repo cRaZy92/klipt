@@ -160,6 +160,9 @@ pub fn current_edit(clip: &Clip) -> Edit {
         audio: clip.audio_ranges.clone(),
         input_display: clip.input_display,
         inputs: Vec::new(),
+        effects: clip.effects.clone(),
+        effects_volume: clip.effects_volume,
+        resolved_effects: Vec::new(),
     }
 }
 
@@ -191,6 +194,7 @@ pub fn save_edit(library: &Library, uploads: &Uploads, cache_dir: &Path, id: &st
     if let Some(d) = &edit.input_display {
         crate::library::validate_input_display(d)?;
     }
+    crate::effects::validate(&edit.effects, clip.duration_ms)?;
     forget_upload_export(library, cache_dir, id)?;
     library.update_edit(id, trim, &volumes)?;
     library.set_blur_video(id, edit.blur_video)?;
@@ -200,6 +204,7 @@ pub fn save_edit(library: &Library, uploads: &Uploads, cache_dir: &Path, id: &st
     library.set_subtitles(id, &edit.subtitles)?;
     library.set_audio_ranges(id, &edit.audio)?;
     library.set_input_display(id, edit.input_display.as_ref())?;
+    library.set_effects(id, &edit.effects, edit.effects_volume.clamp(0.0, 2.0))?;
     Ok(true)
 }
 
@@ -431,7 +436,7 @@ mod tests {
     }
 
     fn cut(start: u64, end: u64) -> Edit {
-        Edit { trim_start_ms: Some(start), trim_end_ms: Some(end), game_volume: 0.8, mic_volume: 0.3, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() }
+        Edit { trim_start_ms: Some(start), trim_end_ms: Some(end), game_volume: 0.8, mic_volume: 0.3, voice_volume: 1.0, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new(), effects: Vec::new(), effects_volume: 1.0, resolved_effects: Vec::new() }
     }
 
     #[test]
@@ -494,7 +499,7 @@ mod tests {
     #[test]
     fn saving_a_full_clip_edit_without_any_cache_works() {
         let f = Fixture::new();
-        let edit = Edit { trim_start_ms: None, trim_end_ms: None, game_volume: 0.5, mic_volume: 1.0, voice_volume: 0.7, master_volume: 0.9, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new() };
+        let edit = Edit { trim_start_ms: None, trim_end_ms: None, game_volume: 0.5, mic_volume: 1.0, voice_volume: 0.7, master_volume: 0.9, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new(), effects: Vec::new(), effects_volume: 1.0, resolved_effects: Vec::new() };
         assert!(save_edit(&f.lib, &Uploads::default(), &f.cache(), &f.clip.id, edit.clone()).unwrap());
         assert_eq!(current_edit(&f.lib.get(&f.clip.id).unwrap()), edit);
     }

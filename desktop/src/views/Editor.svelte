@@ -2392,7 +2392,7 @@
           </svg>
         </button>
         <span class="clock"><strong>{formatTenths(position)}</strong> / {formatClock(duration)}</span>
-        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added"> {t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
+        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added">{t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
         <button
           class="btn btn-sm split-btn"
           onclick={splitHere}
@@ -3537,6 +3537,7 @@
     object-fit: fill;
   }
   .fx-added {
+    margin-left: 0.3em;
     color: var(--text-muted);
     font-weight: normal;
   }

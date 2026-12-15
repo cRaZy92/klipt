@@ -9,6 +9,7 @@ import {
   packSize,
   playingEffects,
   reached,
+  readoutMs,
   removeEffect,
   sameEffects,
   totalAdded,
@@ -66,6 +67,16 @@ describe("the time effects add", () => {
     expect(totalAdded(playing)).toBe(4500);
     expect(addedBefore(playing, 2000)).toBe(0);
     expect(addedBefore(playing, 2001)).toBe(3000);
+  });
+
+  it("counts the effects' time in the time readout, running through a freeze", () => {
+    expect(readoutMs(playing, 1000, 0)).toBe(1000);
+    // On the freeze's pin: its time runs while it plays.
+    expect(readoutMs(playing, 2000, 0)).toBe(2000);
+    expect(readoutMs(playing, 2000, 1200)).toBe(3200);
+    // Past it: its whole length counts.
+    expect(readoutMs(playing, 2500, 0)).toBe(5500);
+    expect(readoutMs(playing, 9000, 0)).toBe(13500);
   });
 
   it("finds the pins the playhead passed, once", () => {

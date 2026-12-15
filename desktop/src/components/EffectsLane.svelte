@@ -2,7 +2,8 @@
   // The Effects lane's time area: `play` effects are blocks as long as the effect, freezes and
   // replacements are pins at their moment (labelled with the time they add), and an effect the
   // downloaded pack doesn't have is a grey "Effect missing" block. Effects can be dragged, not
-  // stretched. Without a downloaded pack, the lane offers the download instead.
+  // stretched. Without a downloaded pack, the lane offers the download, and the clip's effects
+  // show as missing until it's done.
   import type { EffectAt, EffectView } from "../lib/api";
   import { moveEffect } from "../lib/effects";
   import { viewMs, viewPct, type TimeView } from "../lib/timelineView";
@@ -124,51 +125,49 @@
   {#each effects as e, i (i)}
     {@const def = pack.get(e.effectId)}
     {@const pin = !def || def.clip !== "play"}
-    {@const missing = !download && !def}
-    {#if !download || def}
-      <div
-        class="fx"
-        class:pin={pin && !missing}
-        class:missing
-        class:selected={selected === i}
-        class:moving={drag?.i === i}
-        role="button"
-        tabindex="0"
-        aria-label={missing ? t("effects.missing") : t("effects.aria", { name: def!.name, at: (e.atMs / 1000).toFixed(1) })}
-        aria-pressed={selected === i}
-        title={missing ? t("effects.missingTitle") : def!.name}
-        style:left="{pct(e.atMs)}%"
-        style:width={!pin && def ? `${pct(e.atMs + def.durationMs) - pct(e.atMs)}%` : undefined}
-        onpointerdown={(ev) => down(ev, i)}
-        onpointermove={move}
-        onpointerup={up}
-        onpointercancel={up}
-        onlostpointercapture={up}
-        onkeydown={(ev) => key(ev, i)}
-      >
-        {#if missing}
-          <span class="fx-text">{t("effects.missing")}</span>
-        {:else if pin}
-          <span class="fx-text"><span class="mark" aria-hidden="true">▼</span>+{(def!.durationMs / 1000).toFixed(1)}s {def!.name}</span>
-        {:else}
-          <span class="fx-text"><Icon name="volume" size={11} /> {def!.name}</span>
-        {/if}
-        {#if selected === i && !locked}
-          <button
-            class="fx-remove"
-            aria-label={t("effects.remove")}
-            title={t("effects.removeKey")}
-            onpointerdown={(ev) => ev.stopPropagation()}
-            onclick={(ev) => {
-              ev.stopPropagation();
-              onremove(i);
-            }}
-          >
-            <Icon name="close" size={11} />
-          </button>
-        {/if}
-      </div>
-    {/if}
+    {@const missing = !def}
+    <div
+      class="fx"
+      class:pin={pin && !missing}
+      class:missing
+      class:selected={selected === i}
+      class:moving={drag?.i === i}
+      role="button"
+      tabindex="0"
+      aria-label={missing ? t("effects.missing") : t("effects.aria", { name: def!.name, at: (e.atMs / 1000).toFixed(1) })}
+      aria-pressed={selected === i}
+      title={missing ? t("effects.missingTitle") : def!.name}
+      style:left="{pct(e.atMs)}%"
+      style:width={!pin && def ? `${pct(e.atMs + def.durationMs) - pct(e.atMs)}%` : undefined}
+      onpointerdown={(ev) => down(ev, i)}
+      onpointermove={move}
+      onpointerup={up}
+      onpointercancel={up}
+      onlostpointercapture={up}
+      onkeydown={(ev) => key(ev, i)}
+    >
+      {#if missing}
+        <span class="fx-text">{t("effects.missing")}</span>
+      {:else if pin}
+        <span class="fx-text"><span class="mark" aria-hidden="true">▼</span>+{(def!.durationMs / 1000).toFixed(1)}s {def!.name}</span>
+      {:else}
+        <span class="fx-text"><Icon name="volume" size={11} /> {def!.name}</span>
+      {/if}
+      {#if selected === i && !locked}
+        <button
+          class="fx-remove"
+          aria-label={t("effects.remove")}
+          title={t("effects.removeKey")}
+          onpointerdown={(ev) => ev.stopPropagation()}
+          onclick={(ev) => {
+            ev.stopPropagation();
+            onremove(i);
+          }}
+        >
+          <Icon name="close" size={11} />
+        </button>
+      {/if}
+    </div>
   {/each}
 </div>
 

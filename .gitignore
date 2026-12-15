@@ -11,3 +11,5 @@ desktop/src-tauri/tauri.release.conf.json
 # Meme effects: the source clips and built pack are copyrighted and live only on the server.
 effects-src/
 effects-pack.zip
+# The meme effects source files (copyrighted, owner only)
+/meme effects originals/

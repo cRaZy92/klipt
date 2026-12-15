@@ -92,6 +92,14 @@ export function addedBefore(playing: PlacedEffect[], ms: number): number {
 }
 
 /**
+ * The time readout at file time `ms`: the effects' added time counts, like in the export. `holdMs`
+ * is how far the freeze or replacement on the playhead has played (0 when none is).
+ */
+export function readoutMs(playing: PlacedEffect[], ms: number, holdMs: number): number {
+  return ms + addedBefore(playing, ms) + holdMs;
+}
+
+/**
  * The freezes or replacements the playhead reached going from `from` to `to` while playing:
  * those at or after `from` (inclusive only on `first`, the first look after playback started)
  * and up to `to`, not played yet in this run.

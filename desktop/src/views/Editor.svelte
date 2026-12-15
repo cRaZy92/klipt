@@ -79,6 +79,7 @@
     packSize,
     playingEffects,
     reached,
+    readoutMs,
     removeEffect,
     sameEffects,
     totalAdded,
@@ -1483,6 +1484,9 @@
   /** A freeze or replacement playing in the preview: the clip waits meanwhile. */
   let hold = $state<PlacedEffect | null>(null);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** How far the freeze or replacement on the playhead has played, for the time readout. */
+  let holdMs = $state(0);
+  let holdTick: ReturnType<typeof setInterval> | undefined;
   let holdCanvas = $state<HTMLCanvasElement>();
   /** Effects that keep the clip playing, running now (their overlays show). */
   let running = $state<{ fx: PlacedEffect; key: number }[]>([]);
@@ -1552,6 +1556,7 @@
   /** Stops every effect that is playing (pause, seek). */
   function stopEffects() {
     clearTimeout(holdTimer);
+    endHoldClock();
     hold = null;
     running = [];
     for (const el of fxSounds) el.pause();
@@ -1596,21 +1601,51 @@
     position = p.atMs;
     hold = p;
     if (p.def.clip === "freeze" && video && holdCanvas && video.videoWidth) {
-      holdCanvas.width = video.videoWidth;
-      holdCanvas.height = video.videoHeight;
-      try {
-        holdCanvas.getContext("2d")?.drawImage(video, 0, 0);
-      } catch {
-        // No snapshot: the paused video shows instead.
+      const v = video;
+      const canvas = holdCanvas;
+      const draw = () => {
+        if (hold?.index !== p.index || v.seeking) return;
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+        try {
+          canvas.getContext("2d")?.drawImage(v, 0, 0);
+        } catch {
+          // No snapshot: the paused video shows instead.
+        }
+      };
+      draw();
+      // The export holds the last frame before the moment. Playback usually runs a frame or two
+      // past it before this tick notices, so step back to that frame and draw it again.
+      const before = Math.max(0, p.atMs - 1) / 1000;
+      if (v.currentTime > before) {
+        // WebKitGTK sends `seeked` before it shows the new frame, and when it shows it varies:
+        // draw again when it says so and a few times over the next second.
+        const redraw = () => {
+          draw();
+          if ("requestVideoFrameCallback" in v) v.requestVideoFrameCallback(() => draw());
+          for (const ms of [100, 250, 500, 1000]) setTimeout(draw, ms);
+        };
+        v.addEventListener("seeked", redraw, { once: true });
+        v.currentTime = before;
       }
     }
     playSound(p.def.soundUrl, p.def.durationMs);
     clearTimeout(holdTimer);
+    endHoldClock();
+    const started = performance.now();
+    holdTick = setInterval(() => (holdMs = Math.min(p.def.durationMs, performance.now() - started)), 50);
     holdTimer = setTimeout(() => {
       const at = p.atMs;
+      endHoldClock();
       hold = null;
       startPlayback(at, p.index);
     }, p.def.durationMs);
+  }
+
+  function endHoldClock() {
+    clearInterval(holdTick);
+    holdTick = undefined;
+    holdMs = 0;
   }
 
   /** Paused with the playhead on an effect's pin: its first frame shows. */
@@ -2391,7 +2426,7 @@
             <path d="M16 5h2v14h-2zM5.8 5.6v12.8a.7.7 0 0 0 1.1.6l7.7-6.4a.7.7 0 0 0 0-1.2L6.9 5a.7.7 0 0 0-1.1.6z" />
           </svg>
         </button>
-        <span class="clock"><strong>{formatTenths(position)}</strong> / {formatClock(duration)}</span>
+        <span class="clock"><strong>{formatTenths(readoutMs(fxPlaying, position, holdMs))}</strong> / {formatClock(duration + fxAdded)}</span>
         <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added">{t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
         <button
           class="btn btn-sm split-btn"
@@ -2399,7 +2434,7 @@
           disabled={mediaError || editLocked}
           title={t("editor.splitTitle")}
         >
-          <Icon name="scissors" size={15} /> {t("editor.split")}
+          <Icon name="scissors" size={15} /> <span class="tool-label">{t("editor.split")}</span>
         </button>
         {#if advanced}
         <button
@@ -2408,7 +2443,7 @@
           disabled={mediaError || editLocked}
           title={t("editor.zoomTitle")}
         >
-          <Icon name="zoom" size={15} /> {t("editor.zoom")}
+          <Icon name="zoom" size={15} /> <span class="tool-label">{t("editor.zoom")}</span>
         </button>
         <button
           class="btn btn-sm"
@@ -2416,7 +2451,7 @@
           disabled={mediaError || editLocked}
           title={t("editor.subtitleTitle")}
         >
-          <Icon name="subtitles" size={15} /> {t("editor.subtitle")}
+          <Icon name="subtitles" size={15} /> <span class="tool-label">{t("editor.subtitle")}</span>
         </button>
         <button
           class="btn btn-sm"
@@ -2424,7 +2459,7 @@
           disabled={mediaError || editLocked}
           title={t("editor.blurTitle")}
         >
-          <Icon name="eye" size={15} /> {t("editor.blur")}
+          <Icon name="eye" size={15} /> <span class="tool-label">{t("editor.blur")}</span>
         </button>
         {#if fx?.server || fx?.localHash}
           <button
@@ -2433,7 +2468,7 @@
             disabled={mediaError || editLocked || fxProgress !== null}
             title={t("effects.buttonTitle")}
           >
-            <Icon name="film" size={15} /> {t("effects.button")}
+            <Icon name="film" size={15} /> <span class="tool-label">{t("effects.button")}</span>
           </button>
         {/if}
         {#if clipInputs}
@@ -2445,7 +2480,7 @@
             aria-pressed={!!inputDisplay?.on}
             title={t("editor.inputsTitle")}
           >
-            <Icon name="keyboard" size={15} /> {t("editor.inputs")}
+            <Icon name="keyboard" size={15} /> <span class="tool-label">{t("editor.inputs")}</span>
           </button>
         {/if}
         {/if}
@@ -3366,6 +3401,19 @@
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 0.9rem;
+    container-type: inline-size;
+  }
+
+  /* Narrow editor: the tool buttons keep only their icons (and tooltips), so the row doesn't wrap. */
+  @container (max-width: 1500px) {
+    .tool-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   .transport-main {

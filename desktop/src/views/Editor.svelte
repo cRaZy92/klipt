@@ -1240,6 +1240,7 @@
       return;
     }
     if (mediaError || !audioReady) return;
+    wakeEffectsAudio();
     // At the end of the last part (or within a frame or so of it): start over from the first.
     const last = playRanges[playRanges.length - 1];
     startPlayback(position >= last.end - 50 ? playRanges[0].start : position);
@@ -1518,39 +1519,82 @@
     if (fxAudio) fxAudio.gain.gain.value = v;
   });
 
-  /** Plays `url` (an effect's sound) through the effects gain, up to `ms` long. */
-  function playSound(url: string | null, ms: number) {
-    if (!url) return;
-    const el = new Audio();
-    el.crossOrigin = "anonymous";
-    el.src = url;
-    const g = fxGain();
-    if (g) {
-      try {
-        g.ctx.createMediaElementSource(el).connect(g.gain);
-        void g.ctx.resume();
-      } catch {
-        el.volume = Math.min(1, effectsVolume / 100);
-      }
+  /** Effect sounds that are playing (stopped on pause or seek). */
+  let fxSources: AudioBufferSourceNode[] = [];
+  /** Bumped by stopEffects, so a sound still decoding doesn't start after it. */
+  let fxGen = 0;
+  /** Effect sounds by URL, decoded once. */
+  const fxBuffers = new Map<string, Promise<AudioBuffer | null>>();
+
+  /**
+   * Decodes an effect's sound the way the audio engine does the clip's: fetched and decoded
+   * whole. (A media element connected to Web Audio stays silent in WebKitGTK.)
+   */
+  function fxBuffer(url: string): Promise<AudioBuffer | null> {
+    let b = fxBuffers.get(url);
+    if (!b) {
+      const g = fxGain();
+      b = g
+        ? fetch(url)
+            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+            .then((data) => g.ctx.decodeAudioData(data))
+            .catch(() => null)
+        : Promise.resolve(null);
+      fxBuffers.set(url, b);
     }
+    return b;
+  }
+
+  /** The file an effect's sound comes from: its sound, or a replacement video's own. */
+  function soundOf(def: PlacedEffect["def"]): string | null {
+    return def.soundUrl ?? (def.clip === "replace" ? def.videoUrl : null);
+  }
+
+  /**
+   * In the click on Play: starts the effects' audio (WebKit only lets audio start in a click, and
+   * the effects begin later, on their own) and gets their sounds ready.
+   */
+  function wakeEffectsAudio() {
+    if (!effects.length) return;
+    void fxGain()?.ctx.resume().catch(() => {});
+    for (const p of fxPlaying) {
+      const url = soundOf(p.def);
+      if (url) void fxBuffer(url);
+    }
+  }
+
+  /** Plays `url` as it is (at most 100%), from `offsetMs`: when it can't be decoded. */
+  function playPlain(url: string, offsetMs: number, ms: number) {
+    const el = new Audio(url);
+    el.volume = Math.min(1, effectsVolume / 100);
+    if (offsetMs > 0) el.currentTime = offsetMs / 1000;
     fxSounds.push(el);
     void el.play().catch(() => {});
     setTimeout(() => {
       el.pause();
       fxSounds = fxSounds.filter((s) => s !== el);
-    }, ms);
+    }, ms - offsetMs);
   }
 
-  /** A replacement video's sound goes through the effects gain too. */
-  function effectSound(el: HTMLVideoElement) {
+  /** Plays `url` (an effect's sound) through the effects gain, up to `ms` long. */
+  function playSound(url: string | null, ms: number) {
+    if (!url) return;
     const g = fxGain();
-    if (!g) return;
-    try {
-      g.ctx.createMediaElementSource(el).connect(g.gain);
-      void g.ctx.resume();
-    } catch {
-      el.volume = Math.min(1, effectsVolume / 100);
-    }
+    const gen = fxGen;
+    const asked = performance.now();
+    void g?.ctx.resume().catch(() => {});
+    void fxBuffer(url).then((buffer) => {
+      // A sound that took a while to decode starts where it would be by now.
+      const late = performance.now() - asked;
+      if (gen !== fxGen || closed || late >= ms) return;
+      if (!buffer || !g || g.ctx.state !== "running") return playPlain(url, late, ms);
+      const source = g.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(g.gain);
+      source.onended = () => (fxSources = fxSources.filter((s) => s !== source));
+      fxSources.push(source);
+      source.start(0, late / 1000, (ms - late) / 1000);
+    });
   }
 
   /** Stops every effect that is playing (pause, seek). */
@@ -1559,8 +1603,17 @@
     endHoldClock();
     hold = null;
     running = [];
+    fxGen++;
     for (const el of fxSounds) el.pause();
     fxSounds = [];
+    for (const source of fxSources) {
+      try {
+        source.stop();
+      } catch {
+        // Already ended.
+      }
+    }
+    fxSources = [];
   }
 
   /** Playback starts at `from`: effects there play again; `skip` has just played. */
@@ -1583,7 +1636,7 @@
       if (p.def.clip !== "play") continue;
       fxDone.add(p.index);
       if (p.def.overlayUrl) running = [...running, { fx: p, key: ++runKey }];
-      playSound(p.def.soundUrl, p.def.durationMs);
+      playSound(soundOf(p.def), p.def.durationMs);
       const key = runKey;
       setTimeout(() => (running = running.filter((r) => r.key !== key)), p.def.durationMs);
     }
@@ -1629,7 +1682,7 @@
         v.currentTime = before;
       }
     }
-    playSound(p.def.soundUrl, p.def.durationMs);
+    playSound(soundOf(p.def), p.def.durationMs);
     clearTimeout(holdTimer);
     endHoldClock();
     const started = performance.now();
@@ -2292,7 +2345,7 @@
         ></canvas>
         {#if hold?.def.clip === "replace" && hold.def.videoUrl}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="fx-replace" src={hold.def.videoUrl} crossorigin="anonymous" autoplay playsinline use:effectSound></video>
+          <video class="fx-replace" src={hold.def.videoUrl} autoplay muted playsinline></video>
         {:else if pinShown?.def.clip === "replace" && pinShown.def.videoUrl}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video class="fx-replace" src={pinShown.def.videoUrl} muted playsinline preload="auto"></video>

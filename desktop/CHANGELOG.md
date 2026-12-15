@@ -10,6 +10,12 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### New
 
+- Meme effects in the editor: turn on the advanced features and an Effects lane lets you drop
+  effects from your server's pack onto a clip. Some freeze the clip, some play their own video
+  instead, some sit on top or are just a sound. They show in the preview and stay in exports,
+  uploads, GIFs, parts and combined clips. The effects download once, when you ask; Settings →
+  Clips folder can remove them. Admins upload the pack in Admin → Effects.
+
 ### Fixed
 
 ## 1.16.0 — 2026-12-13

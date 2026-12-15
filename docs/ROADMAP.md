@@ -225,7 +225,7 @@ removal, then meme effects. No spec yet; each starts with brainstorming.
 | # | Feature                     | What it means                                                                                      |
 | - | --------------------------- | -------------------------------------------------------------------------------------------------- |
 | 1 | Mic noise removal           | An option in the editor to clean background noise from a chosen audio track (e.g. the mic), kept in exports and uploads |
-| 2 | Meme effects                | Common meme bits inserted into a clip ("To be continued", "Hold up, wait a minute", vine boom, airhorn…). Owner's words: "some completely pause the video, play the effect video and then back to video, some are just overlays, some are just sounds; it needs some good system". So three kinds: inserts that pause the clip, overlays on top of it, and sounds only. Kept in exports and uploads |
+| 2 | Meme effects (built 2026-12-15, branch `meme-effects`; spec `docs/superpowers/specs/2026-12-15-meme-effects-design.md`) | Common meme bits inserted into a clip ("To be continued", "Hold up, wait a minute", vine boom, airhorn…). Owner's words: "some completely pause the video, play the effect video and then back to video, some are just overlays, some are just sounds; it needs some good system". So three kinds: inserts that pause the clip, overlays on top of it, and sounds only. Kept in exports and uploads |
 
 ## Later: after v1
 

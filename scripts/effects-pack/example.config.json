@@ -1,0 +1,8 @@
+{
+  "loudness": -16,
+  "effects": [
+    { "id": "to-be-continued", "name": "To be continued", "clip": "freeze", "source": "to-be-continued.mp4", "start": 0.4, "end": 4.2, "overlay": { "color": "0x00ff00", "similarity": 0.3, "blend": 0.08 }, "tint": "sepia" },
+    { "id": "vine-boom", "name": "Vine boom", "clip": "play", "source": "vine-boom.mp3", "overlay": false },
+    { "id": "hold-up", "name": "Hold up", "clip": "replace", "source": "hold-up.mp4", "start": 1.0, "end": 3.5 }
+  ]
+}

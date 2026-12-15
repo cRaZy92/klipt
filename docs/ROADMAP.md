@@ -1,6 +1,6 @@
 # Klipt roadmap
 
-As of 2026-11-26. Update this file when an item is done or a plan changes.
+As of 2026-12-15. Update this file when an item is done or a plan changes.
 
 All of v1 is built for Windows and Linux, and every desktop change pushed to `main` ships itself as a
 signed Windows release. What's missing is mostly proof on real machines and with real friends, not code.
@@ -9,7 +9,11 @@ signed Windows release. What's missing is mostly proof on real machines and with
 
 | Date       | Milestone                | What it means                                                                                         |
 | ---------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| 2026-12-13 | Hover previews of server clips | Feed, profile and online-upload cards play the clip's small Discord embed copy muted on hover, through the read-ahead cache. The server sends `previewUrl` only when an embed copy exists, so older apps never see it; clips without one (or older servers) keep their picture; the app drops a preview URL that isn't on the server itself. Same hover logic as the local My clips cards |
+| 2026-12-13 | Stable / Dev update channel (v1.16.0) | Settings → About, shown only to admins: Stable (default, newest release) or Dev (newest build of `main`; CI publishes a signed dev build on every push). The update banner says "Switch to the stable version" when going back, and a release still shows its What's new after dev builds of it. Friends never see the switch. Linux: `update.sh` builds `main` for Dev and restarts a running Klipt on the new version, in its own app scope. Spec `docs/superpowers/specs/2026-12-13-update-channel-design.md` |
+| 2026-12-13 | Playback and bug-hunt fixes | The clip player and editor recover from stalls, mid-seek hangs and one-off errors (fail over instead of looping), start more reliably and flash black less on WebKitGTK; going back to a clip keeps its read-ahead download. Server: safety headers on every answer, a NUL character refused instead of a 500, edits sent at once no longer slip past limits, GIFs over 2048 px a side refused, a failed query's values kept out of the log, Slovak times for drop-link expiry and the clips zip. Escape closes only the top dialog; a double click runs a button once |
 | 2026-12-13 | Trash (Recently deleted) | Deleting a clip from this PC, from the server or everywhere, and the automatic "Delete old clips", moves it to Recently deleted for 30 days; then it's removed for good. App: one list (PC + server rows merged) behind a button in My clips, filters (place, clips/screenshots, search), Restore, Delete forever, Empty trash, multi-select; Settings shows the trash size with Empty trash. PC: the row moves to `trashed_clips`, the video to `<clips>/.trash/`. Server: `clips.deleted_at` (migration 0028), gone everywhere at once; the owner's link says it's in Recently deleted; `/me/deleted` on the website. Admin deletes of others' clips stay final. Spec `docs/superpowers/specs/2026-12-12-trash-design.md`. Server needs a redeploy |
+| 2026-12-12 | Tag people who aren't on Klipt (v1.15.1) | The upload dialog's "Who's in it" also offers names you tagged before and lets you type a new one; kept for retries and resumed uploads |
 | 2026-12-11 | Drop links | A friend without an account or the app sends you a clip that is too big for Discord: "Drop link" in My clips (website and app) makes a link for 1 clip (open 7 days) or up to N clips within 24 h (2–10). Whoever opens `/d/<code>` drops a video in the browser (resumable upload) and gets its share link straight away. Visitor clips are link-only, in no list, stats or badges, and their owner can only rename or delete them; videos that don't play as they are (HEVC, VP9, MKV…) are converted first, even with compression off. Admins see all of them under "Visitor clips"; when a link maker deletes their account, their visitor clips move to the oldest admin. Spec `docs/superpowers/specs/2026-12-11-drop-links-design.md`. Server needs a redeploy (migration 0027) |
 | 2026-12-10 | Website and app polish | Front page: plain headline and text, feature pictures cropped to what each says (no recording screenshot that showed My clips), no repeated closing card or second footer, a Discord link preview, and on phones "Create an account" first with a note instead of the Windows download. Favicon on every page. Links inside text look like links. The website's My clips is a grid like the Feed (visibility on each picture) with Favorites / Clips / Screenshots filters; the owner renames a clip and sets its visibility on its page; feed filters keep the search and game; game chips fold into "+N more". App: Settings save by themselves ("Saving…", "✓ Saved"; "Discard changes?" only when a field can't be saved); help texts cut down, ones that repeated their label removed; My clips cards no longer overlap. Link-only clips stay out of the feed, the owner's too |
 | 2026-12-10 | Download all my clips | Account → Your data (website and app): "Download zip" saves everything you uploaded as one zip: `Clips/`, `Screenshots/`, `GIFs/`, files named "<date> <title>". `GET /api/me/clips.zip` streams a stored (uncompressed) zip built on the fly, with its exact `content-length` up front and ZIP64 past 4 GiB; two at a time per user. The app streams it to a `.part` file with progress in Jobs |
@@ -148,7 +152,7 @@ slow motion built on 2026-11-20, one commit each; item 10 was dropped.
 | 8 | `/` focuses search                 | **Done.** In My clips and the Feed; the field shows the key while empty |
 | 9 | Select several clips               | **Done.** A check box on each card (or Ctrl+click; Shift+click selects a run, Ctrl+A all, Esc clears); a bar to star, set game, upload (one after another) or delete them together |
 | 11 | Right-click a clip card           | **Done.** Opens the ⋯ menu, in My clips |
-| 12 | Hover preview                      | **Done for clips on this PC.** Resting on the picture plays the kept part muted, served with no audio track (a muted stream once made PipeWire start Klipt muted). Feed and upload-only cards show just the thumbnail: a sound-free preview copy on the server was turned down (2026-11-20) |
+| 12 | Hover preview                      | **Done.** Clips on this PC play the kept part muted, served with no audio track (a muted stream once made PipeWire start Klipt muted). Feed, profile and upload-only cards play the server's existing small embed copy (2026-12-13); a separate sound-free preview copy was turned down (2026-11-20) |
 | 13 | "New" dot on Feed cards            | **Done.** Friends' clips shared since you last opened the Feed get a dot by the title |
 | 14 | Slow motion in the editor          | **Not now.** Frame-by-frame stepping is done (2026-11-16); setting parts of a clip to 0.25×/0.5× waits |
 
@@ -213,6 +217,16 @@ SteelSeries Moments). No spec yet.
 | 5 | ~~Emoji reactions~~ (done 2026-12-09) | "My honest reaction": anyone who can open a clip, logged-out visitors included, picks one of 💀 😂 🔥 😳 🗿 😐 (one per person; picking another moves it, again takes it back). Spec `docs/superpowers/specs/2026-12-09-emoji-reactions-design.md` |
 | 6 | ~~Trash~~ (done 2026-12-13) | Deleted clips go to "Recently deleted" for 30 days, then are removed for good; Restore brings them back. Covers both places (owner, 2026-12-08): on this PC a deleted clip moves to a hidden trash folder in the clips folder (size shown, Empty trash button), and the automatic "Delete old clips" cleanup sends clips there too; on the server a deleted clip is hidden at once (its link says it was deleted) and Restore brings the same link back |
 
+## Planned: editor effects (chosen 2026-12-11)
+
+Picked by the owner together with drop links (built first, 2026-12-11). Order agreed: noise
+removal, then meme effects. No spec yet; each starts with brainstorming.
+
+| # | Feature                     | What it means                                                                                      |
+| - | --------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1 | Mic noise removal           | An option in the editor to clean background noise from a chosen audio track (e.g. the mic), kept in exports and uploads |
+| 2 | Meme effects                | Common meme bits inserted into a clip ("To be continued", "Hold up, wait a minute", vine boom, airhorn…). Owner's words: "some completely pause the video, play the effect video and then back to video, some are just overlays, some are just sounds; it needs some good system". So three kinds: inserts that pause the clip, overlays on top of it, and sounds only. Kept in exports and uploads |
+
 ## Later: after v1
 
 Ideas the spec left out of v1 on purpose, or that came up while building. Nothing here is committed.
@@ -228,12 +242,11 @@ Ideas the spec left out of v1 on purpose, or that came up while building. Nothin
 | Speech-to-text subtitles              | Subtitles are typed by hand for now; the owner deferred automatic ones          |
 | Comments, notifications               | Emoji reactions were picked on 2026-12-08; comments stay out for now         |
 | Several qualities per clip on the server | The server compresses every clip to H.264 and makes a small Discord copy; picking a quality in the player is still out |
-| Stable and Beta update channels       | Raised by the owner 2026-11-28, then put off ("not sure anymore"). Idea: Settings lets each user pick Stable or Beta. Beta = every push to `main` touching `desktop/` (owner picked this over hand-cut betas), versions like `1.0.1-beta.12`, one rolling `beta` GitHub release, Linux beta builds `main`. Stable = a `stable` branch: after the owner's Windows test, the release script moves `stable` to the tested commit, bumps, tags and merges back into `main`. Switching Beta → Stable waits for the next stable release (no downgrade) |
+| A Beta channel for friends            | A Stable / Dev switch for admins shipped on 2026-12-13 (v1.16.0). Offering untested builds to friends who opt in is still undecided |
 
 ## Open questions
 
-- **When is it 1.0?** Releases are `0.1.<run number>`. Going to 1.0 means changing `version` in
-  `desktop/src-tauri/tauri.conf.json` to `1.0.0`.
-- **Should friends get untested builds?** Since 2026-11-27 only `pnpm release` tags reach anyone;
-  a Beta channel (see "Later") would let some users opt into every push to `main`.
+- **Should friends get untested builds?** Since 2026-11-27 only `pnpm release` tags reach friends.
+  Admins can switch to Dev builds of `main` (2026-12-13); opening that to friends is undecided (see
+  "Later").
 - **Is the AUR package enough for Linux,** or does a friend on another distro need an AppImage?

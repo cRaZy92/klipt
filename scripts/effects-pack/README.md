@@ -21,8 +21,8 @@ per effect:
 | `clip` | `play` (the clip keeps going), `freeze` (it stops on its frame), `replace` (the effect's video plays instead). |
 | `source` | The source file in `effects-src/`. |
 | `start`, `end` | Trim in seconds (optional). |
-| `overlay` | `play`/`freeze`: `true` keys out pure green; or `{ color, similarity, blend }`; `{ key: false }` keeps the picture as it is; `false`/missing = no overlay. |
-| `sound` | `false` leaves out the source's sound. `soundSource` takes it from another file. |
+| `overlay` | `play`/`freeze`: `true` keys out the source's green screen (its colour is measured); or `{ color, similarity, blend }` (`color: "auto"` measures it; similarity defaults to 0.12, as wider turns greys see-through); `{ key: "luma" }` for white on black (rain, smoke: drawn white, brightness becomes opacity); `{ key: false }` keeps the picture as it is; add `opacity` (0–1) to fade it; `false`/missing = no overlay. |
+| `sound` | `false` leaves out the source's sound. `soundSource` takes it from another file, trimmed with `soundStart`/`soundEnd` (seconds). |
 | `tint` | `sepia` (freeze only). |
 | `durationMs` | Set length (needed for a freeze with no overlay or sound). |
 | `thumb`, `thumbAt` | Picker image file, or the second of the source to take it from. |

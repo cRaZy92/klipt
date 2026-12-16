@@ -1283,7 +1283,8 @@ mod tests {
     #[test]
     fn a_subtitled_export_draws_text() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path().join("Šromovský a'b: c,d[e];f");
+        // Windows folder names can't contain ':'; the other filter-syntax characters still apply.
+        let cache = dir.path().join(if cfg!(windows) { "Šromovský a'b c,d[e];f" } else { "Šromovský a'b: c,d[e];f" });
         std::fs::create_dir_all(&cache).unwrap();
         let src = dir.path().join("black.mp4");
         let status = Command::new(&tools().ffmpeg)

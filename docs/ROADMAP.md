@@ -1,6 +1,6 @@
 # Klipt roadmap
 
-As of 2026-12-15. Update this file when an item is done or a plan changes.
+As of 2026-12-17. Update this file when an item is done or a plan changes.
 
 All of v1 is built for Windows and Linux, and every desktop change pushed to `main` ships itself as a
 signed Windows release. What's missing is mostly proof on real machines and with real friends, not code.
@@ -70,11 +70,29 @@ link, with no help.
 - [ ] **C9 in a real game (owner's PC), later.** FPS cost under 5% (60 s off vs 60 s on, FPS uncapped);
       the owner expects it is. Results go in the C9 row of
       `docs/superpowers/specs/2026-11-09-klipt-capture-decision.md`.
-- [ ] **Windows checks, later.** Screenshots (exclusive-fullscreen games may come out black; DPI
-      scaling), subtitles with a non-ASCII profile path, folder import, full recording (the "Full
-      recording" list in `desktop/recorder-obs/TEST-ON-WINDOWS.md`).
-- [ ] **Check the 2026-11-21 additions on Windows.** The log file under `%APPDATA%\app.klipt.Klipt\logs`,
-      GPU names from the registry in a report, the overlay hint with NVIDIA/AMD software running.
+- [ ] **Windows checks.** Checked on the owner's PC on 2026-12-17 (dev.182, WARDOGS running):
+  - [x] Screenshot capture: gdigrab got a clean frame of WARDOGS (borderless). Exclusive
+        fullscreen and DPI scaling still unchecked.
+  - [ ] Screenshot shortcut: Windows has Alt+Shift+` registered, but no press was tried in game yet.
+  - [x] Subtitles with a non-ASCII path: a burn-in with every path under `Šromovský ľščťžý\`
+        drew Slovak letters and an emoji. `a_subtitled_export_draws_text` now runs on Windows too
+        (its folder name had a `:`, which Windows forbids).
+  - [x] Full recording in the recorder: a clip saved during a recording, then the recording;
+        both decode cleanly with game and mic tracks. NVENC load went up ~4 points (one shared
+        encoder). Still to do in the app: the Record button/tray, and quitting during a recording.
+  - [x] Whole test suite on Windows: 570 app tests (export, Combine, parts, import, mutes, upload
+        resume, disk checks) and 45 recorder tests with real OBS. Two media-server tests flaked
+        under game load and passed on their own.
+  - [ ] Folder import in the app itself (its tests pass on Windows).
+  - [x] **Bug found and fixed:** the mic track was silent. libobs's "default" mic is the
+        *communications* default, which Steam Remote Play's virtual mic held. The recorder now
+        uses Windows' normal default mic and follows changes to it (`76edb0d`).
+- [ ] **Check the 2026-11-21 additions on Windows.**
+  - [x] The log file: `%APPDATA%\app.klipt.desktop\logs\klipt.log`.
+  - [x] GPU name from the registry: "NVIDIA GeForce RTX 3070 Ti, driver 32.0.16.2147", readable
+        without admin rights.
+  - [ ] The overlay hint with NVIDIA/AMD software running.
+- [ ] **Input display on Windows** (Raw Input): turn it on, play, save, check the editor's Inputs.
 - [ ] **Friends join on their own.** The server deploys itself; nobody is pushed to install. When a
       friend with an RTX 40xx or an AMD card (the AMF encoder is still unverified) starts using it,
       note anything they get stuck on.

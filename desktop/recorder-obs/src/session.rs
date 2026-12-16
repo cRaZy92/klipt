@@ -1,6 +1,7 @@
 //! One recording session: display + system audio (track 1) + mic (track 2) → H.264 + AAC →
 //! libobs `replay_buffer`. `save` asks the replay buffer to write its last N seconds to disk.
 
+use crate::default_mic;
 use crate::obs::{self, api, cs, from_c, Data};
 use crate::protocol::{ErrorCode, Event, StartParams};
 use std::ffi::c_void;
@@ -297,6 +298,8 @@ pub struct Session {
     mux_watch: Option<MuxWatch>,
     stopping: bool,
     recording: Option<FullRecording>,
+    /// Set when the mic is Windows' default one, so the source can move to a new default.
+    mic_follow: Option<(*mut obs::obs_source_t, default_mic::Follow)>,
     output_dir: String,
     pub encoder: String,
     pub width: u32,
@@ -329,6 +332,7 @@ impl Session {
             mux_watch: None,
             stopping: false,
             recording: None,
+            mic_follow: None,
             output_dir: String::new(),
             encoder: String::new(),
             width: 0,
@@ -415,10 +419,17 @@ impl Session {
         o.obs_set_output_source(1, src);
         self.audio_sources.push(src);
         if params.mic {
-            let mic = Data::new().str("device_id", params.mic_device_id.as_deref().unwrap_or("default"));
+            let requested = params.mic_device_id.as_deref();
+            let default_id = if default_mic::wants_default(requested) { default_mic::current_id() } else { None };
+            let device_id = default_id.as_deref().or(requested).unwrap_or("default");
+            let mic = Data::new().str("device_id", device_id);
             let src = o.obs_source_create(cs(ids::MIC).as_ptr(), cs("mic").as_ptr(), mic.0, std::ptr::null_mut());
             if src.is_null() {
                 return Err(StartError::new(ErrorCode::StartFailed, "Could not capture the microphone"));
+            }
+            if let Some(id) = default_id {
+                log!("mic: the system default, {id}");
+                self.mic_follow = Some((src, default_mic::Follow::new(id, Instant::now())));
             }
             o.obs_source_set_audio_mixers(src, 1 << 1);
             o.obs_set_output_source(2, src);
@@ -560,6 +571,13 @@ impl Session {
     /// never started.
     pub fn poll(&mut self) -> Option<Event> {
         let now = Instant::now();
+        if let Some((src, follow)) = self.mic_follow.as_mut() {
+            if let Some(id) = follow.changed(now, default_mic::current_id) {
+                log!("mic: the system default changed to {id}");
+                let settings = Data::new().str("device_id", &id);
+                unsafe { api().obs_source_update(*src, settings.0) };
+            }
+        }
         if self.saves.is_saving() {
             let current = self.last_replay_path();
             if self.mux_watch.as_mut().is_some_and(|w| w.failed(&current, now)) {
@@ -743,6 +761,7 @@ impl Drop for Session {
             for channel in 0..3 {
                 o.obs_set_output_source(channel, std::ptr::null_mut());
             }
+            self.mic_follow = None;
             for src in self.audio_sources.drain(..) {
                 o.obs_source_release(src);
             }

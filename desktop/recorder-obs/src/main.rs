@@ -12,6 +12,7 @@ macro_rules! log {
     }};
 }
 
+mod default_mic;
 mod displays;
 mod hotkey_win;
 mod obs;

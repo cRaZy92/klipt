@@ -67,13 +67,14 @@ link, with no help.
       it's in the top bar. Download button (newest installer via the release's `latest.json`), the
       SmartScreen step ("More info → Run anyway"), the server address to log in with, the save
       shortcut, and the Arch command. Still missing: a screenshot of the SmartScreen window.
-- [ ] **C9 in a real game (owner's PC), later.** FPS cost under 5% (60 s off vs 60 s on, FPS uncapped);
-      the owner expects it is. Results go in the C9 row of
-      `docs/superpowers/specs/2026-11-09-klipt-capture-decision.md`.
+- [ ] **C9 in a real game (owner's PC).** FPS cost under 5% (60 s off vs 60 s on, FPS uncapped).
+      Measured 2026-12-17 in WARDOGS: 198–199 FPS paused, 180–181 recording = **~9%** (+0.5 ms GPU
+      time per frame; the game was GPU-bound). Next: lower libobs's GPU priority, then try HAGS off.
+      Details in the C9 row of `docs/superpowers/specs/2026-11-09-klipt-capture-decision.md`.
 - [ ] **Windows checks.** Checked on the owner's PC on 2026-12-17 (dev.182, WARDOGS running):
   - [x] Screenshot capture: gdigrab got a clean frame of WARDOGS (borderless). Exclusive
         fullscreen and DPI scaling still unchecked.
-  - [ ] Screenshot shortcut: Windows has Alt+Shift+` registered, but no press was tried in game yet.
+  - [x] Screenshot shortcut: Alt+Shift+` saved a screenshot in game.
   - [x] Subtitles with a non-ASCII path: a burn-in with every path under `Šromovský ľščťžý\`
         drew Slovak letters and an emoji. `a_subtitled_export_draws_text` now runs on Windows too
         (its folder name had a `:`, which Windows forbids).

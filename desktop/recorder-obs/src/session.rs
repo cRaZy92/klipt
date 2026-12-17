@@ -779,8 +779,14 @@ impl Drop for Session {
 // ---------------------------------------------------------------------------------------------
 // Platform display setup
 
-/// Windows: capture the chosen monitor (DXGI or WGC, picked by libobs) and size the canvas to
-/// the monitor scaled into the requested box.
+/// Windows Graphics Capture (method 2), not DXGI desktop duplication (what libobs's "auto"
+/// picks): measured 2026-12-17 in a GPU-bound borderless game (RTX 3070 Ti, 199 FPS paused), DXGI
+/// cost ~9% FPS and WGC ~5.5%, with identical clips. libobs uses DXGI where WGC isn't available.
+#[cfg(windows)]
+const CAPTURE_METHOD_WGC: i64 = 2;
+
+/// Windows: capture the chosen monitor and size the canvas to the monitor scaled into the
+/// requested box.
 #[cfg(windows)]
 fn display_settings(params: &StartParams) -> Result<(Data, (u32, u32)), StartError> {
     let displays = crate::displays::list();
@@ -790,7 +796,7 @@ fn display_settings(params: &StartParams) -> Result<(Data, (u32, u32)), StartErr
     }
     .ok_or_else(|| StartError::new(ErrorCode::NoDisplay, "That display isn't connected"))?;
     let size = fit_inside(chosen.width, chosen.height, params.width, params.height);
-    let settings = Data::new().str("monitor_id", &chosen.id).int("method", 0).bool("capture_cursor", true);
+    let settings = Data::new().str("monitor_id", &chosen.id).int("method", CAPTURE_METHOD_WGC).bool("capture_cursor", true);
     Ok((settings, size))
 }
 

@@ -68,8 +68,9 @@ link, with no help.
       SmartScreen step ("More info → Run anyway"), the server address to log in with, the save
       shortcut, and the Arch command. Still missing: a screenshot of the SmartScreen window.
 - [ ] **C9 in a real game (owner's PC).** FPS cost under 5% (60 s off vs 60 s on, FPS uncapped).
-      Measured 2026-12-17 in WARDOGS: 198–199 FPS paused, 180–181 recording = **~9%** (+0.5 ms GPU
-      time per frame; the game was GPU-bound). Next: lower libobs's GPU priority, then try HAGS off.
+      Measured 2026-12-17 in WARDOGS (GPU-bound, 198–199 FPS paused): DXGI capture cost **~9%**
+      (180–181); Windows Graphics Capture, now the default, **~5.5%** (187–188), same clips. Next:
+      try HAGS off; check an exclusive-fullscreen game still records with WGC.
       Details in the C9 row of `docs/superpowers/specs/2026-11-09-klipt-capture-decision.md`.
 - [ ] **Windows checks.** Checked on the owner's PC on 2026-12-17 (dev.182, WARDOGS running):
   - [x] Screenshot capture: gdigrab got a clean frame of WARDOGS (borderless). Exclusive

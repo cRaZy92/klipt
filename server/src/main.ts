@@ -57,7 +57,6 @@ async function main(): Promise<void> {
       app.log.error({ err }, 'expired record cleanup failed');
     }
   };
-  await cleanup();
   const timer = setInterval(cleanup, HOUR_MS);
   // Discord's game list for the desktop app's game detection: now, then every 6 h.
   void app.games.refresh();
@@ -79,6 +78,8 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => shutdown('SIGINT'));
 
   await app.listen({ host: '0.0.0.0', port: config.port });
+  // Only now: removing files can take a while, and nobody can reach the server until it listens.
+  void cleanup();
 }
 
 main().catch((err) => {

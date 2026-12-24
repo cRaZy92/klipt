@@ -48,6 +48,15 @@ type RawWithUser = IncomingMessage & { klipUser?: AuthUser | null; klipDrop?: Dr
 const DROP_STARTS_PER_WINDOW = 10;
 const DROP_START_WINDOW_MS = 10 * 60 * 1000;
 
+/**
+ * How long one finalize keeps an upload to itself (`uploads.finalizing_at`). After that it's taken
+ * to have died with the server, and the upload may be finalized again.
+ */
+const CLAIM_TTL_MS = 30 * 60 * 1000;
+
+/** Uploads nobody is finalizing at `now`. */
+export const unclaimed = (now: Date) => or(isNull(uploads.finalizingAt), lt(uploads.finalizingAt, new Date(now.getTime() - CLAIM_TTL_MS)));
+
 /** Deletes the tus data file and its `.json` sidecar (missing files are fine). */
 export async function removeTusFiles(dataDir: string, id: string): Promise<void> {
   const base = tusFilePath(dataDir, id);
@@ -98,13 +107,14 @@ export async function cleanupStaleUploads(
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - maxAgeMs);
   const tombstoneCutoff = new Date(now.getTime() - tombstoneMaxAgeMs);
-  // Unfinished uploads age from creation; finalized tombstones age from when they were finalized.
+  // Unfinished uploads age from creation (one being finalized right now keeps its file until
+  // that's done); finalized tombstones age from when they were finalized.
   const stale = await db
     .select({ id: uploads.id })
     .from(uploads)
     .where(
       or(
-        and(isNull(uploads.clipId), lt(uploads.createdAt, cutoff)),
+        and(isNull(uploads.clipId), lt(uploads.createdAt, cutoff), unclaimed(now)),
         and(isNotNull(uploads.clipId), lt(uploads.finalizingAt, tombstoneCutoff)),
       ),
     );

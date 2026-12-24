@@ -367,6 +367,17 @@ describe('uploads and finalize', () => {
     expect(await t.db.select().from(uploads)).toHaveLength(0);
   });
 
+  it('leaves an old upload alone while it is being finalized', async () => {
+    const { uploadId } = await tusUpload(t.app, token, fixture);
+    const [row] = await t.db.select().from(uploads).where(eq(uploads.id, uploadId));
+    const at = (hours: number) => new Date(row!.createdAt.getTime() + hours * 3600_000);
+    await t.db.update(uploads).set({ finalizingAt: at(25) }).where(eq(uploads.id, uploadId));
+    expect(await cleanupStaleUploads(t.db, t.dataDir, at(25.1))).toBe(0);
+    expect(existsSync(join(t.dataDir, 'tus', uploadId))).toBe(true);
+    // The finalize died with the server: the upload is as stale as any other.
+    expect(await cleanupStaleUploads(t.db, t.dataDir, at(26))).toBe(1);
+  });
+
   it('validates the title', async () => {
     const { uploadId } = await tusUpload(t.app, token, fixture);
     expect((await finalize(uploadId, { title: '   ' })).statusCode).toBe(400);

@@ -1,14 +1,14 @@
 import { addNotice } from '../users/notices.js';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { Clip, Visibility } from '@klipt/shared';
 import { clips, uploads } from '../db/schema.js';
 import fastifyStatic from '@fastify/static';
 import { requireUser } from '../auth/plugin.js';
-import { isUploadComplete, removeTusData, removeUpload, tusFilePath } from '../uploads/tus.js';
+import { isUploadComplete, removeTusData, removeUpload, tusFilePath, unclaimed } from '../uploads/tus.js';
 import { assertPlayable, makeThumbnail, MediaError, probeImage, probeVideo, remuxFaststart, toPng } from './media.js';
 import { newClipId } from './ids.js';
 import { trashClip } from './trash.js';
@@ -144,8 +144,6 @@ export function shareReadyOf(row: Pick<ClipRow, 'kind' | 'transcodeState' | 'emb
 /** Pictures the app may send as a thumbnail, and how big. */
 export const THUMB_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const MAX_THUMB_BYTES = 10 * 1024 * 1024;
-
-const CLAIM_TTL_MS = 30 * 60 * 1000;
 
 class AlreadyFinalizedError extends Error {}
 /** The clip an upload was to replace is gone (deleted meanwhile). */
@@ -535,7 +533,7 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
         and(
           eq(uploads.id, owned.id),
           isNull(uploads.clipId),
-          or(isNull(uploads.finalizingAt), lt(uploads.finalizingAt, new Date(Date.now() - CLAIM_TTL_MS))),
+          unclaimed(new Date()),
         ),
       )
       .returning();

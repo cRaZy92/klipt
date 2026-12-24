@@ -162,6 +162,9 @@ const MIGRATIONS: &[&str] = &["
     ALTER TABLE clips ADD COLUMN effects_volume REAL NOT NULL DEFAULT 1;
     ALTER TABLE trashed_clips ADD COLUMN effects TEXT NOT NULL DEFAULT '[]';
     ALTER TABLE trashed_clips ADD COLUMN effects_volume REAL NOT NULL DEFAULT 1;
+", "
+    -- Each refresh of your uploads looks every one of them up by its server clip.
+    CREATE INDEX clips_server_clip_id ON clips (server_clip_id) WHERE server_clip_id IS NOT NULL;
 "];
 
 /// Queries that select more after these read them from index 34 on.
@@ -656,7 +659,7 @@ impl Library {
     /// Copies the server copy's values into the local clips uploaded as it, except fields with
     /// edits still to send. `None` leaves a field as it is (the server didn't say).
     pub fn apply_server(&self, server_clip_id: &str, server: &ServerFields) -> Result<bool> {
-        let mut stmt = self.conn.prepare("SELECT id, sync_pending FROM clips WHERE server_clip_id = ?1")?;
+        let mut stmt = self.conn.prepare_cached("SELECT id, sync_pending FROM clips WHERE server_clip_id = ?1")?;
         let linked = stmt
             .query_map([server_clip_id], |r| Ok((r.get::<_, String>(0)?, split_fields(&r.get::<_, String>(1)?))))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1315,6 +1318,14 @@ mod tests {
 
         f.lib.set_game(&c.id, None, None).unwrap();
         assert_eq!(f.lib.get(&c.id).unwrap().game_name, None);
+    }
+
+    #[test]
+    fn looking_a_clip_up_by_its_server_clip_uses_the_index() {
+        let f = Fixture::new();
+        let sql = "EXPLAIN QUERY PLAN SELECT id FROM clips WHERE server_clip_id = ?1";
+        let plan: String = f.lib.conn.query_row(sql, ["srv-1"], |r| r.get(3)).unwrap();
+        assert!(plan.contains("clips_server_clip_id"), "{plan}");
     }
 
     #[test]

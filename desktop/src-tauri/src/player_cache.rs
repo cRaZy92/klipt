@@ -180,12 +180,13 @@ impl PlayerCache {
 
 /// An HTTP client for server videos: gives up on a server that stalls.
 pub(crate) fn http_client() -> Result<reqwest::Client, String> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(STALL_TIMEOUT)
-        .build()
-        .map_err(|e| e.to_string())
+    let options = crate::http::ClientOptions {
+        connect_timeout: Duration::from_secs(15),
+        timeout: None,
+        read_timeout: Some(STALL_TIMEOUT),
+        api: false,
+    };
+    crate::http::client(options).map_err(|e| e.to_string())
 }
 
 /// Streams `url` into the download's `.part` file, then renames it to its finished name.

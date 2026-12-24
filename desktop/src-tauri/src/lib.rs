@@ -20,6 +20,7 @@ pub mod friends;
 pub mod ffmpeg;
 pub mod games;
 pub mod hotkey;
+mod http;
 pub mod i18n;
 pub mod import;
 pub mod import_date;

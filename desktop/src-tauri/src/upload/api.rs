@@ -5,6 +5,8 @@ use std::time::Duration;
 use reqwest::{Response, StatusCode};
 use serde::{Deserialize, Serialize};
 
+use crate::http::ClientOptions;
+
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ApiError {
     #[error("unauthorized")]
@@ -228,32 +230,28 @@ impl ApiClient {
     }
 
     pub fn with_timeout(base_url: &str, timeout: Duration) -> Result<ApiClient, ApiError> {
-        ApiClient::build(base_url, |b| b.connect_timeout(Duration::from_secs(15).min(timeout)).timeout(timeout))
+        ApiClient::build(base_url, timeout, Some(timeout), None)
     }
 
     /// For a download of any length (all your clips as one zip): no limit on the whole transfer,
     /// only on the server going quiet for `quiet`.
     pub fn for_long_download(base_url: &str, quiet: Duration) -> Result<ApiClient, ApiError> {
-        ApiClient::build(base_url, |b| b.connect_timeout(Duration::from_secs(15).min(quiet)).read_timeout(quiet))
+        ApiClient::build(base_url, quiet, None, Some(quiet))
     }
 
     fn build(
         base_url: &str,
-        timeouts: impl FnOnce(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
+        connect_timeout: Duration,
+        timeout: Option<Duration>,
+        read_timeout: Option<Duration>,
     ) -> Result<ApiClient, ApiError> {
-        // rustls needs a crypto provider; `ring` avoids a C toolchain on Windows. Already
-        // installed is fine.
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let base = base_url.trim().trim_end_matches('/').to_string();
         match reqwest::Url::parse(&base) {
             Ok(u) if matches!(u.scheme(), "http" | "https") => {}
             _ => return Err(ApiError::Network("invalid server address".into())),
         }
-        // Tells the server this app knows the visibilities link/friends/public (older apps get
-        // 'feed' instead, see the server's compat/legacyVisibility.ts).
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert("x-klipt-api", reqwest::header::HeaderValue::from_static("2"));
-        let http = timeouts(reqwest::Client::builder().default_headers(headers)).build().map_err(network)?;
+        let connect_timeout = connect_timeout.min(Duration::from_secs(15));
+        let http = crate::http::client(ClientOptions { connect_timeout, timeout, read_timeout, api: true }).map_err(network)?;
         Ok(ApiClient { base, http })
     }
 

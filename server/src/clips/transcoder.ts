@@ -8,6 +8,7 @@ import { clips } from '../db/schema.js';
 import { embedFileName, MEDIA_FILE, mediaFileName, videoFileName } from './files.js';
 import { probeVideo, transcodeH264 } from './media.js';
 import type { DiskGuard } from '../disk.js';
+import { WorkerRetry } from '../workerRetry.js';
 
 type ClipRow = typeof clips.$inferSelect;
 
@@ -26,6 +27,8 @@ export interface TranscoderOptions {
   disk?: DiskGuard;
   /** How long to wait before looking for space again (ms). */
   diskRetryMs?: number;
+  /** How long to wait before going on after a crash (ms). */
+  crashRetryMs?: number;
 }
 
 /** The job ffmpeg is on right now. */
@@ -56,8 +59,13 @@ export class Transcoder {
   private timers = new Set<NodeJS.Timeout>();
   /** Set while the queue waits for disk space. */
   private spaceTimer: NodeJS.Timeout | null = null;
+  /** The worker crashed: the job it was on may still say `running`, with nobody working on it. */
+  private crashed = false;
+  private retry: WorkerRetry;
 
-  constructor(private opts: TranscoderOptions) {}
+  constructor(private opts: TranscoderOptions) {
+    this.retry = new WorkerRetry(() => this.kick(), opts.crashRetryMs);
+  }
 
   get enabled(): boolean {
     return this.opts.enabled;
@@ -73,7 +81,7 @@ export class Transcoder {
         .where(inArray(clips.transcodeState, ['queued', 'running']));
       return;
     }
-    await this.opts.db.update(clips).set({ transcodeState: 'queued', transcodeStartedAt: null }).where(eq(clips.transcodeState, 'running'));
+    await this.requeueRunning();
     await this.sweepOrphans().catch((err) => this.opts.log.error({ err }, 'transcode: orphan sweep failed'));
     this.kick();
   }
@@ -84,10 +92,21 @@ export class Transcoder {
     this.wanted = true;
     if (this.running) return;
     this.running = this.loop()
-      .catch((err) => this.opts.log.error({ err }, 'transcode worker crashed'))
+      .catch((err) => {
+        this.opts.log.error({ err }, 'transcode worker crashed');
+        this.crashed = true;
+        if (!this.stopped) this.retry.schedule();
+      })
       .finally(() => {
         this.running = null;
+        // Kicked just as the loop was ending: nobody has looked at that work yet.
+        if (this.wanted) this.kick();
       });
+  }
+
+  /** Puts a cut-off job back in the queue. Only while no job is running: there's one worker. */
+  private async requeueRunning(): Promise<void> {
+    await this.opts.db.update(clips).set({ transcodeState: 'queued', transcodeStartedAt: null }).where(eq(clips.transcodeState, 'running'));
   }
 
   /** The clip was deleted: stop compressing it. */
@@ -110,6 +129,7 @@ export class Transcoder {
     this.stopped = true;
     this.child?.kill('SIGKILL');
     await this.running;
+    this.retry.cancel();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     this.spaceTimer = null;
@@ -118,6 +138,10 @@ export class Transcoder {
   private async loop(): Promise<void> {
     while (!this.stopped) {
       this.wanted = false;
+      if (this.crashed) {
+        await this.requeueRunning();
+        this.crashed = false;
+      }
       const job = await this.claimNext();
       if (!job) {
         if (this.wanted) continue;
@@ -238,7 +262,9 @@ export class Transcoder {
       }
       const message = err instanceof Error ? err.message : String(err);
       log.error({ err, clipId: job.id }, 'transcode failed');
-      await finish({ transcodeState: 'failed', transcodeError: message.slice(-1000) }).catch(() => {});
+      // Not even that can be written (the database is away): the worker stops here and tries the
+      // clip again later, instead of leaving it "Processing" for good.
+      await finish({ transcodeState: 'failed', transcodeError: message.slice(-1000) });
     } finally {
       this.cancelled.delete(job.id);
       this.current = null;

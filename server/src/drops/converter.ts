@@ -7,6 +7,7 @@ import { newClipId } from '../clips/ids.js';
 import { probeVideo, transcodeH264 } from '../clips/media.js';
 import { COULD_NOT_READ, dropsDir, dropSourcePath, failDropUpload, insertVisitorClip, removeStoredFiles, storeDropVideo } from './finalize.js';
 import type { DropUploadRow } from './repo.js';
+import { WorkerRetry } from '../workerRetry.js';
 
 export interface DropConverterOptions {
   app: FastifyInstance;
@@ -14,6 +15,8 @@ export interface DropConverterOptions {
   crf: number;
   preset: string;
   threads: number;
+  /** How long to wait before going on after a crash (ms). */
+  crashRetryMs?: number;
 }
 
 /**
@@ -28,12 +31,18 @@ export class DropConverter {
   private stopped = false;
   private kill: (() => void) | null = null;
 
-  constructor(private opts: DropConverterOptions) {}
+  /** The worker crashed: its job may still say `converting`, with nobody working on it. */
+  private crashed = false;
+  private retry: WorkerRetry;
+
+  constructor(private opts: DropConverterOptions) {
+    this.retry = new WorkerRetry(() => this.kick(), opts.crashRetryMs);
+  }
 
   /** After a restart: a cut-off job goes back in the queue, an upload left without its file fails, stray files go. */
   async start(): Promise<void> {
     const { app } = this.opts;
-    await app.db.update(dropUploads).set({ state: 'preparing' }).where(eq(dropUploads.state, 'converting'));
+    await this.requeueConverting();
     // A video being stored as it is when the server stopped: its request is gone, so it failed.
     for (const row of await app.db.select({ id: dropUploads.uploadId }).from(dropUploads).where(eq(dropUploads.state, 'storing'))) {
       await failDropUpload(app, row.id, 'The upload was cut off. Send it again.');
@@ -53,10 +62,21 @@ export class DropConverter {
     this.wanted = true;
     if (this.running) return;
     this.running = this.loop()
-      .catch((err) => this.opts.log.error({ err }, 'drop converter crashed'))
+      .catch((err) => {
+        this.opts.log.error({ err }, 'drop converter crashed');
+        this.crashed = true;
+        if (!this.stopped) this.retry.schedule();
+      })
       .finally(() => {
         this.running = null;
+        // Kicked just as the loop was ending: nobody has looked at that work yet.
+        if (this.wanted) this.kick();
       });
+  }
+
+  /** Puts a cut-off job back in the queue. Only while no job is running: there's one worker. */
+  private async requeueConverting(): Promise<void> {
+    await this.opts.app.db.update(dropUploads).set({ state: 'preparing' }).where(eq(dropUploads.state, 'converting'));
   }
 
   async idle(): Promise<void> {
@@ -67,11 +87,16 @@ export class DropConverter {
     this.stopped = true;
     this.kill?.();
     await this.running;
+    this.retry.cancel();
   }
 
   private async loop(): Promise<void> {
     while (!this.stopped) {
       this.wanted = false;
+      if (this.crashed) {
+        await this.requeueConverting();
+        this.crashed = false;
+      }
       const job = await this.claimNext();
       if (!job) {
         if (this.wanted) continue;

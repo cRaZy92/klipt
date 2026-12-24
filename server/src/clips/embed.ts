@@ -7,6 +7,7 @@ import type { DiskGuard } from '../disk.js';
 import { clips } from '../db/schema.js';
 import { embedFileName, mediaFileName } from './files.js';
 import { encodeEmbed, probeVideo } from './media.js';
+import { WorkerRetry } from '../workerRetry.js';
 
 /**
  * Discord's crawler downloads the whole og:video file and drops the embed (title card included)
@@ -152,7 +153,12 @@ export class EmbedBackfill {
   /** Copies that failed since the server started, as `<id>@<mediaVersion>`. */
   private failed = new Set<string>();
 
-  constructor(private opts: { db: Db; clipsDir: string; threads: number; log: FastifyBaseLogger; disk?: DiskGuard }) {}
+  private retry: WorkerRetry;
+
+  /** `crashRetryMs`: how long to wait before going on after a crash. */
+  constructor(private opts: { db: Db; clipsDir: string; threads: number; log: FastifyBaseLogger; disk?: DiskGuard; crashRetryMs?: number }) {
+    this.retry = new WorkerRetry(() => this.kick(), opts.crashRetryMs);
+  }
 
   start(): void {
     this.kick();
@@ -176,6 +182,7 @@ export class EmbedBackfill {
   async stop(): Promise<void> {
     this.stopped = true;
     await this.idle();
+    this.retry.cancel();
   }
 
   private async loop(): Promise<void> {
@@ -186,6 +193,8 @@ export class EmbedBackfill {
       } while (this.again && !this.stopped);
     } catch (err) {
       this.opts.log.error({ err }, 'embed backfill crashed');
+      // Clips may be waiting for their copy to hand out their link: don't leave them until a restart.
+      if (!this.stopped) this.retry.schedule();
     } finally {
       this.running = null;
     }

@@ -65,6 +65,25 @@ const REMOTE_PIECE: u64 = 256 * 1024;
 /// recording) is fetched from the server on its own instead of waiting for the download.
 const PASS_THROUGH_AHEAD: u64 = 8 * 1024 * 1024;
 
+/// One of the `MAX_CONNECTIONS` a connection holds. Given back however it ends: a slot lost to a
+/// panic or a thread that couldn't start would stay taken until the app restarts, and with all of
+/// them lost no clip plays anymore.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// A free one, if any.
+    fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
+        let slot = (open.fetch_add(1, Ordering::SeqCst) < MAX_CONNECTIONS, Slot(open.clone()));
+        slot.0.then_some(slot.1)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl MediaServer {
     /// Binds to a random free port on loopback and serves in background threads.
     pub fn start(cache: PlayerCache) -> io::Result<MediaServer> {
@@ -76,8 +95,7 @@ impl MediaServer {
         let counter = open.clone();
         std::thread::Builder::new().name("klipt-media".into()).spawn(move || {
             for stream in listener.incoming().flatten() {
-                if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                    open.fetch_sub(1, Ordering::SeqCst);
+                let Some(slot) = Slot::take(&open) else {
                     // Answered, not just closed: a player reports a clear error instead of a
                     // broken stream, and the log says why a clip didn't play.
                     crate::elog!("klipt: media server busy ({MAX_CONNECTIONS} connections), refusing one");
@@ -85,15 +103,15 @@ impl MediaServer {
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
                     let _ = respond_status(&mut stream, "503 Service Unavailable");
                     continue;
-                }
-                let (files, open, cache) = (shared.clone(), open.clone(), cache.clone());
+                };
+                let (files, cache) = (shared.clone(), cache.clone());
                 let spawned = std::thread::Builder::new().name("klipt-media-conn".into()).spawn(move || {
+                    let _slot = slot;
                     if let Err(e) = handle(stream, &files, &cache) {
                         if !player_went_away(&e) {
                             crate::elog!("klipt: media request failed: {e}");
                         }
                     }
-                    open.fetch_sub(1, Ordering::SeqCst);
                 });
                 if spawned.is_err() {
                     crate::elog!("klipt: can't start a media connection thread");
@@ -137,16 +155,25 @@ impl MediaServer {
     }
 
     fn register(&self, path: &Path, video_only: bool) -> String {
-        let mut files = self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((token, _)) = files.iter().find(|(_, s)| {
-            matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && *v == video_only)
-        }) {
-            return format!("http://127.0.0.1:{}/{}", self.port, token);
+        let known = |files: &HashMap<String, Served>| {
+            let mut all = files.iter();
+            let same = all.find(|(_, s)| matches!(s, Served::File { path: p, video_only: v } if p.as_path() == path && *v == video_only));
+            same.map(|(token, _)| format!("http://127.0.0.1:{}/{}", self.port, token))
+        };
+        let lock = || self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(url) = known(&lock()) {
+            return url;
         }
+        // Not while holding the lock: every media request needs it, and a slow disk would hold up
+        // whatever is playing.
         if video_only {
             if let Err(e) = File::open(path).and_then(|mut f| crate::mp4_mute::audio_handler_offsets(&mut f)) {
                 crate::elog!("klipt: can't read the tracks of {}, serving it with sound: {e}", path.display());
             }
+        }
+        let mut files = lock();
+        if let Some(url) = known(&files) {
+            return url; // registered meanwhile
         }
         let token = uuid::Uuid::new_v4().simple().to_string();
         files.insert(token.clone(), Served::File { path: path.to_path_buf(), video_only });
@@ -456,6 +483,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(server.open_connections(), 0);
+    }
+
+    #[test]
+    fn a_connection_gives_its_slot_back_even_after_a_panic() {
+        let open = Arc::new(AtomicUsize::new(0));
+        let slot = Slot::take(&open).unwrap();
+        let crashed = std::thread::spawn(move || {
+            let _slot = slot;
+            panic!("on purpose");
+        });
+        assert!(crashed.join().is_err());
+        assert_eq!(open.load(Ordering::SeqCst), 0);
+        let all: Vec<Slot> = (0..MAX_CONNECTIONS).map(|_| Slot::take(&open).unwrap()).collect();
+        assert!(Slot::take(&open).is_none());
+        assert_eq!(open.load(Ordering::SeqCst), MAX_CONNECTIONS);
+        drop(all);
+        assert!(Slot::take(&open).is_some());
     }
 
     #[test]

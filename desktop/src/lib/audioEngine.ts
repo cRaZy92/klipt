@@ -59,6 +59,8 @@ export class AudioEngine {
   private segments: Segment[] = [];
   private startedAt = 0;
   playing = false;
+  /** Stops the loads still running when the engine is closed. */
+  private loads = new AbortController();
 
   constructor(private makeContext: (sampleRate?: number) => AudioContext = defaultContext) {}
 
@@ -79,6 +81,7 @@ export class AudioEngine {
     sampleRate?: number,
   ): Promise<string[]> {
     const ctx = this.context(sampleRate);
+    const { signal } = this.loads;
     // Bytes read and expected per track; the total is unknown until every size is.
     const loaded = tracks.map(() => 0);
     const sizes: (number | null)[] = tracks.map(() => null);
@@ -89,12 +92,14 @@ export class AudioEngine {
     const results = await Promise.all(
       tracks.map(async ({ key, url }, i) => {
         try {
-          const data = await readAll(await fetch(url), (bytes, size) => {
+          const data = await readAll(await fetch(url, { signal }), (bytes, size) => {
             loaded[i] = bytes;
             sizes[i] = size;
             report();
           });
           const buffer = await ctx.decodeAudioData(data);
+          // Closed meanwhile: a decoded track is far too big to keep around.
+          signal.throwIfAborted();
           const gain = ctx.createGain();
           gain.connect(this.master!);
           const parts = ctx.createGain();
@@ -252,6 +257,8 @@ export class AudioEngine {
 
   close() {
     this.stop();
+    this.loads.abort();
+    this.loads = new AbortController();
     void this.ctx?.close();
     this.ctx = null;
     this.master = null;
@@ -271,21 +278,22 @@ async function readAll(response: Response, progress: (bytes: number, size: numbe
     progress(data.byteLength, data.byteLength);
     return data;
   }
-  const parts: Uint8Array[] = [];
+  // Read straight into one buffer of the right size: collected in pieces and joined at the end, a
+  // long recording's sound took twice its size.
+  let data = new Uint8Array(size ?? 0);
   let bytes = 0;
   progress(0, size);
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    parts.push(value);
+    if (bytes + value.byteLength > data.byteLength) {
+      const bigger = new Uint8Array(Math.max(bytes + value.byteLength, data.byteLength * 2));
+      bigger.set(data.subarray(0, bytes));
+      data = bigger;
+    }
+    data.set(value, bytes);
     bytes += value.byteLength;
     progress(bytes, size === null ? null : Math.max(size, bytes));
   }
-  const data = new Uint8Array(bytes);
-  let at = 0;
-  for (const part of parts) {
-    data.set(part, at);
-    at += part.byteLength;
-  }
-  return data.buffer;
+  return bytes === data.byteLength ? data.buffer : data.buffer.slice(0, bytes);
 }

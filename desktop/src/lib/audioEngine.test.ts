@@ -92,6 +92,43 @@ describe("AudioEngine", () => {
     expect(seen.every(([l, t]) => t === null || l <= t)).toBe(true);
   });
 
+  it("reads a body in pieces, whatever size it was said to be", async () => {
+    const f = fakeContext();
+    for (const size of ["11", "4", "500", null]) {
+      vi.stubGlobal("fetch", async () => {
+        const body = new ReadableStream({
+          start(c) {
+            for (const piece of ["loud", "-and", "-on"]) c.enqueue(new TextEncoder().encode(piece));
+            c.close();
+          },
+        });
+        return new Response(body, size ? { headers: { "content-length": size } } : {});
+      });
+      const read: string[] = [];
+      const ctx = { ...f.ctx, decodeAudioData: (d: ArrayBuffer) => (read.push(new TextDecoder().decode(d)), f.ctx.decodeAudioData(d)) };
+      const engine = new AudioEngine(() => ctx as unknown as AudioContext);
+      expect(await engine.load([{ key: "game", url: "game" }])).toEqual([]);
+      expect(read).toEqual(["loud-and-on"]);
+    }
+  });
+
+  it("closed while loading: stops the download and keeps no track", async () => {
+    let signal: AbortSignal | undefined;
+    let answer = () => {};
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      signal = init.signal!;
+      return new Promise<Response>((resolve) => (answer = () => resolve(new Response(url))));
+    });
+    const f = fakeContext();
+    const engine = new AudioEngine(() => f.ctx as unknown as AudioContext);
+    const loading = engine.load([{ key: "game", url: "game" }]);
+    engine.close();
+    expect(signal!.aborted).toBe(true);
+    answer();
+    expect(await loading).toEqual(["game"]);
+    expect(engine.peaks("game", 2)).toBeNull();
+  });
+
   it("makes its context at the sample rate asked for", async () => {
     stubFetch();
     const f = fakeContext();

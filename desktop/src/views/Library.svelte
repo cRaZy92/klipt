@@ -252,9 +252,12 @@
   // Bumped to drop answers from older requests.
   let localRequest = 0;
   let uploadsRequest = 0;
+  /** The clips on this PC are being listed right now. */
+  let localLoading = false;
 
   async function loadLocal() {
     const mine = ++localRequest;
+    localLoading = true;
     try {
       const list = await api.listClips({ game: null, sort: "newestFirst" });
       if (mine !== localRequest) return;
@@ -263,8 +266,17 @@
     } catch (e) {
       if (mine === localRequest) loadError = errorMessage(e);
     } finally {
-      if (mine === localRequest) loaded = true;
+      if (mine === localRequest) {
+        loaded = true;
+        localLoading = false;
+      }
     }
+  }
+
+  /** A clip that was just made goes on top. A list asked for before that doesn't have it: ask again. */
+  function showNew(clip: ClipView) {
+    local = [clip, ...local.filter((c) => c.id !== clip.id)];
+    if (localLoading) void loadLocal();
   }
 
   async function loadUploads() {
@@ -305,11 +317,9 @@
     const stops = [
       on("clip-saved", (clip) => {
         now = Date.now();
-        local = [clip, ...local.filter((c) => c.id !== clip.id)];
+        showNew(clip);
       }),
-      on("clip-imported", (clip) => {
-        local = [clip, ...local.filter((c) => c.id !== clip.id)];
-      }),
+      on("clip-imported", showNew),
       on("upload-done", load),
       on("clips-moved", load),
       on("local-clips-synced", () => void loadLocal()),
@@ -507,7 +517,7 @@
 
   /** A combine finished: show the new clip, and open its upload when that was asked for. */
   function combined(clip: ClipView, upload: boolean) {
-    local = [clip, ...local.filter((c) => c.id !== clip.id)];
+    showNew(clip);
     // Hidden while it ran: the selection may be a new one by now.
     if (combining) clearSelection();
     combining = null;

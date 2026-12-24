@@ -18,6 +18,14 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 
 ### Fixed
 
+- Screens that load from your server open faster, and so does jumping ahead in a long online clip:
+  requests that follow each other share one connection.
+- A saved clip ends right when you press the shortcut; Klipt used to look up the game first.
+- A clip saved while My clips was still loading could be missing from the list.
+- Online clips no longer stop playing after Klipt has been open for a long time and connections
+  failed along the way.
+- Opening the editor for a long recording needs less memory, and closing it early stops the loading.
+
 ## 1.16.0 — 2026-12-13
 
 ### New

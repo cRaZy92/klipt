@@ -783,11 +783,13 @@ impl Supervisor {
             self.emit(SupervisorEvent::SaveBusy);
             return;
         }
-        // The game is captured now: it may close before the file is written.
-        let game = (self.deps.detect_game)();
+        // The save goes first: looking for the game takes a moment, and the clip would end (and
+        // begin) that much later than the key press.
         match self.backend.save() {
             Ok(()) => {
                 let requested_at = Instant::now();
+                // The game is captured now: it may close before the file is written.
+                let game = (self.deps.detect_game)();
                 self.pending_save = Some(PendingSave { game, requested_at, deadline: self.now() + SAVE_TIMEOUT })
             }
             Err(AppError::RecorderStarting) => {

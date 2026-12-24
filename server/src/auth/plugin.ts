@@ -24,6 +24,13 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * Files that are the same for everyone who has their address (see each route). Browsers send the
+ * session cookie with them too, and a playing video asks for its next part again and again:
+ * looking the login up each time would cost several queries per request for nothing.
+ */
+const PUBLIC_FILES = new Set(['/media/:file', '/avatars/:file', '/static/*', '/favicon.ico']);
+
 /** Registered directly on the root instance (not encapsulated) so decorations are visible everywhere. */
 export async function registerAuth(app: FastifyInstance): Promise<void> {
   await app.register(cookie);
@@ -32,6 +39,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
 
   app.decorateRequest('user', null);
   app.addHook('onRequest', async (req) => {
+    if (PUBLIC_FILES.has(req.routeOptions.url ?? '')) return;
     const header = req.headers.authorization;
     let token: string | undefined;
     if (header && /^bearer /i.test(header)) token = header.slice(7).trim();

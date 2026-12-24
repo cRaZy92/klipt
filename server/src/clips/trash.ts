@@ -1,11 +1,11 @@
-import { and, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Clip } from '@klipt/shared';
 import { requireUser } from '../auth/plugin.js';
 import { clips } from '../db/schema.js';
-import { getClip, type ClipRow } from './repo.js';
+import { getClip, listDeletedClips, type ClipRow } from './repo.js';
 import { removeClip, toClip } from './routes.js';
 
 /** How long a deleted clip stays in its owner's Recently deleted before it's removed for good. */
@@ -43,11 +43,11 @@ const ownTrash = (userId: string) => and(eq(clips.userId, userId), isNotNull(cli
 
 /** Your Recently deleted, the most recently deleted first. */
 export async function listTrash(db: Db, userId: string, baseUrl: string): Promise<TrashedClip[]> {
-  const ids = await db.select({ id: clips.id }).from(clips).where(ownTrash(userId)).orderBy(desc(clips.deletedAt), desc(clips.id));
-  const found = await Promise.all(ids.map((r) => getClip(db, r.id, userId, null, { includeDeleted: true })));
-  return found
-    .filter((f) => f?.clip.deletedAt)
-    .map((f) => ({ ...toClip(f!, baseUrl), deletedAt: f!.clip.deletedAt!.toISOString(), purgeAt: purgeAt(f!.clip.deletedAt!).toISOString() }));
+  return (await listDeletedClips(db, userId)).map((f) => ({
+    ...toClip(f, baseUrl),
+    deletedAt: f.clip.deletedAt!.toISOString(),
+    purgeAt: purgeAt(f.clip.deletedAt!).toISOString(),
+  }));
 }
 
 /** How many clips are in your Recently deleted. */

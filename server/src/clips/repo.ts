@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { ClipReactions, GameCount, MyStorage } from '@klipt/shared';
 import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
@@ -194,6 +194,18 @@ export function searchCondition(text: string | undefined): SQL | undefined {
   );
 }
 
+/** Clips with everything shown about them, as `viewerId` (or the logged-out browser `visitorId`) sees them. */
+function selectClips(db: Db, viewerId?: string | null, visitorId?: string | null) {
+  return db
+    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
+    .from(clips)
+    .innerJoin(users, eq(users.id, clips.userId));
+}
+
+function toClipWithOwner(row: Awaited<ReturnType<typeof selectClips>>[number]): ClipWithOwner {
+  return { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], taggedGuests: row.taggedGuests ?? [], favorite: !!row.favorite };
+}
+
 export async function listClips(
   db: Db,
   viewer: AuthUser | null,
@@ -243,15 +255,12 @@ export async function listClips(
     sort === 'old' ? [asc(recordedExpr), asc(clips.id)]
     : sort === 'views' ? [desc(viewsExpr), desc(clips.createdAt), desc(clips.id)]
     : [desc(clips.createdAt), desc(clips.id)];
-  const rows = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewer?.id), labels: labelsExpr(viewer?.id), reactions: reactionsExpr(viewer?.id) })
-    .from(clips)
-    .innerJoin(users, eq(users.id, clips.userId))
+  const rows = await selectClips(db, viewer?.id)
     .where(and(...conds))
     .orderBy(...order)
     .limit(limit + 1)
     .offset(offset);
-  const items = rows.slice(0, limit).map((r) => ({ ...r, views: Number(r.views), tagged: r.tagged ?? [], taggedNames: r.taggedNames ?? [], taggedGuests: r.taggedGuests ?? [], favorite: !!r.favorite }));
+  const items = rows.slice(0, limit).map(toClipWithOwner);
   const last = items[items.length - 1];
   const more = rows.length > limit && last;
   const nextCursor =
@@ -409,13 +418,18 @@ export async function getClip(
   visitorId?: string | null,
   opts: { includeDeleted?: boolean } = {},
 ): Promise<ClipWithOwner | null> {
-  const [row] = await db
-    .select({ clip: clips, owner: ownerExpr, views: viewsExpr, tagged: taggedExpr, taggedNames: taggedNamesExpr, taggedGuests: taggedGuestsExpr, favorite: favoriteExpr(viewerId), labels: labelsExpr(viewerId), reactions: reactionsExpr(viewerId, visitorId) })
-    .from(clips)
-    .innerJoin(users, eq(users.id, clips.userId))
+  const [row] = await selectClips(db, viewerId, visitorId)
     // A clip in its owner's Recently deleted is gone, for its owner too (the trash list is their way in).
     .where(opts.includeDeleted ? eq(clips.id, id) : and(eq(clips.id, id), isNull(clips.deletedAt)));
-  return row ? { ...row, views: Number(row.views), tagged: row.tagged ?? [], taggedNames: row.taggedNames ?? [], taggedGuests: row.taggedGuests ?? [], favorite: !!row.favorite } : null;
+  return row ? toClipWithOwner(row) : null;
+}
+
+/** Clips in `userId`'s Recently deleted, the most recently deleted first. */
+export async function listDeletedClips(db: Db, userId: string): Promise<ClipWithOwner[]> {
+  const rows = await selectClips(db, userId)
+    .where(and(eq(clips.userId, userId), isNotNull(clips.deletedAt)))
+    .orderBy(desc(clips.deletedAt), desc(clips.id));
+  return rows.map(toClipWithOwner);
 }
 
 /** How many clips a share page offers to play next, at most. */

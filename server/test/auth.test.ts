@@ -22,6 +22,19 @@ describe('auth', () => {
     expect(res.json().username).toBe('adam');
   });
 
+  it('looks the login up for pages and the API, not for public files', async () => {
+    const { id } = await createUser(t.db, { username: 'bea' });
+    const { headers } = await sessionFor(t.db, id);
+    // A lookup of a login unused for a while notes that it's used again.
+    const old = new Date(Date.now() - 24 * 3600_000);
+    const used = async () => (await t.db.select().from(sessions).where(eq(sessions.userId, id)))[0]!.lastUsedAt.getTime();
+    await t.db.update(sessions).set({ lastUsedAt: old }).where(eq(sessions.userId, id));
+    for (const url of ['/media/abcdefghijkl.mp4', `/avatars/${id}.jpg`, '/static/app.css', '/favicon.ico']) await t.app.inject({ url, headers });
+    expect(await used()).toBe(old.getTime());
+    expect((await t.app.inject({ url: '/api/me', headers })).statusCode).toBe(200);
+    expect(await used()).toBeGreaterThan(old.getTime());
+  });
+
   it('rejects wrong password and unknown user identically', async () => {
     const a = await login('adam', 'nope');
     const b = await login('ghost', 'nope');

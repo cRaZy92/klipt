@@ -97,13 +97,14 @@ pub fn find_steam_game() -> Option<SteamProcess> {
     let mut found: Option<(u32, Option<(u64, String)>)> = None;
     for entry in fs::read_dir("/proc").ok()?.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
-        if in_our_tree(pid, ours, &mut parents) {
-            continue;
-        }
         // Other users' processes are unreadable; skip them quietly.
         let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) else { continue };
         // Idle/overlay apps (Bongo Cat, Wallpaper Engine…) also carry a SteamAppId: keep looking.
         let Some(app_id) = parse_environ(&environ).filter(|id| !super::known::is_idle_app(*id)) else { continue };
+        // Only for processes with an app id: it reads a file per ancestor.
+        if in_our_tree(pid, ours, &mut parents) {
+            continue;
+        }
         let (game_id, best) = found.get_or_insert((app_id, None));
         if *game_id != app_id {
             continue;

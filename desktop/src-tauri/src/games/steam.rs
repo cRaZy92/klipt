@@ -3,6 +3,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppManifest {
@@ -179,9 +181,58 @@ fn parse_manifest(text: &str) -> Option<AppManifest> {
     })
 }
 
-/// Every installed game across every library.
-pub fn all_manifests(steam_root: &Path) -> Vec<AppManifest> {
-    libraries(steam_root).iter().flat_map(|l| manifests(l)).collect()
+/// The installed games as last read, and what they were read from.
+struct Installed {
+    root: PathBuf,
+    /// Each file or folder the list depends on, and when it last changed.
+    stamps: Vec<(PathBuf, Option<SystemTime>)>,
+    read_at: Instant,
+    games: Arc<Vec<AppManifest>>,
+}
+
+/// The list is read again after this long whatever the stamps say: some drives (exFAT) don't
+/// note when a folder's contents changed.
+const REREAD_AFTER: Duration = Duration::from_secs(5 * 60);
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+impl Installed {
+    fn read(root: &Path) -> Installed {
+        let list = root.join("steamapps/libraryfolders.vdf");
+        // The stamps first: a game installed while reading shows as a change next time.
+        let mut stamps = vec![(list.clone(), modified(&list))];
+        let libs = libraries(root);
+        stamps.extend(libs.iter().map(|l| l.join("steamapps")).map(|dir| (dir.clone(), modified(&dir))));
+        let games = Arc::new(libs.iter().flat_map(|l| manifests(l)).collect());
+        Installed { root: root.to_path_buf(), stamps, read_at: Instant::now(), games }
+    }
+
+    fn is_current(&self, root: &Path) -> bool {
+        self.root == root
+            && self.read_at.elapsed() < REREAD_AFTER
+            && self.stamps.iter().all(|(path, at)| modified(path) == *at)
+    }
+}
+
+/// Every installed Steam game (none without Steam). Looking for the running game asks for this
+/// every few seconds and at each window switch while you play, and reading it takes a file per
+/// installed game: it's only read again once a library changed.
+pub fn installed_games() -> Arc<Vec<AppManifest>> {
+    static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
+    match steam_root() {
+        Some(root) => cached_games(&INSTALLED, &root),
+        None => Arc::default(),
+    }
+}
+
+fn cached_games(cache: &Mutex<Option<Installed>>, root: &Path) -> Arc<Vec<AppManifest>> {
+    let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    if !cache.as_ref().is_some_and(|c| c.is_current(root)) {
+        *cache = Some(Installed::read(root));
+    }
+    cache.as_ref().map(|c| c.games.clone()).unwrap_or_default()
 }
 
 pub fn header_art_url(appid: u32) -> String {
@@ -191,6 +242,28 @@ pub fn header_art_url(appid: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_games_are_read_again_only_after_a_change() {
+        let root = tempfile::tempdir().unwrap();
+        let apps = root.path().join("steamapps");
+        fs::create_dir(&apps).unwrap();
+        let install = |id: u32| {
+            let text = format!("\"AppState\" {{ \"appid\" \"{id}\" \"name\" \"Game {id}\" \"installdir\" \"g{id}\" }}");
+            fs::write(apps.join(format!("appmanifest_{id}.acf")), text).unwrap();
+        };
+        install(10);
+        let cache = Mutex::new(None);
+        let first = cached_games(&cache, root.path());
+        assert_eq!(first.len(), 1);
+        assert!(Arc::ptr_eq(&first, &cached_games(&cache, root.path())), "nothing changed");
+        // A file system may note times in steps of a few milliseconds.
+        std::thread::sleep(Duration::from_millis(30));
+        install(20);
+        let ids: Vec<u32> = cached_games(&cache, root.path()).iter().map(|g| g.appid).collect();
+        assert_eq!(ids, [10, 20]);
+        assert!(cached_games(&cache, Path::new("/nowhere")).is_empty(), "another Steam folder");
+    }
 
     fn fixtures() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/steam")

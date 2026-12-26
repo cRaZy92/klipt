@@ -47,7 +47,13 @@ pub fn is_complete(dir: &Path) -> bool {
 /// How many frames from 0 on are readable. Until extraction is complete the highest one is left
 /// out, since it may be half-written.
 pub fn ready_frames(dir: &Path) -> u32 {
-    let mut count = 0;
+    ready_frames_from(dir, 0)
+}
+
+/// Like [`ready_frames`], when the first `known` frames are known to be there: a long recording
+/// has tens of thousands, too many to look for again each time a few more were made.
+fn ready_frames_from(dir: &Path, known: u32) -> u32 {
+    let mut count = known;
     while frame_path(dir, count).exists() {
         count += 1;
     }
@@ -207,6 +213,7 @@ pub fn extract(
         }
     });
     let mut stopped = false;
+    let mut ready = start;
     loop {
         if stop.load(Ordering::SeqCst) {
             stopped = true;
@@ -216,7 +223,8 @@ pub fn extract(
         match lines_rx.recv_timeout(STOP_POLL) {
             Ok(line) => {
                 if line.starts_with("out_time_us=") {
-                    progress(ready_frames(dir));
+                    ready = ready_frames_from(dir, ready);
+                    progress(ready);
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -385,6 +393,8 @@ mod tests {
 
         let gappy = strip_with_frames(&[0, 1, 3]);
         assert_eq!(ready_frames(gappy.path()), 1);
+        // Going on from a count gives the same as counting from the start.
+        assert_eq!(ready_frames_from(dir.path(), 3), ready_frames(dir.path()));
     }
 
     #[test]

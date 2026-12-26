@@ -219,18 +219,22 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
     }
     const canDelete = !!req.user && (req.user.id === found.clip.userId || req.user.isAdmin);
     const clip = toClip(found, config.baseUrl);
-    const viewers = req.user?.id === found.clip.userId ? (await listViewers(db, clip.id)).map((v) => v.displayName) : undefined;
-    const reactors = req.user?.id === found.clip.userId ? await listReactors(db, clip.id, found.clip.userId, config.baseUrl) : undefined;
+    const own = req.user?.id === found.clip.userId;
     const plan = clip.kind === 'clip' ? embedPlan(clip) : null;
+    const [viewers, reactors, upNext, hasCopy] = await Promise.all([
+      own ? listViewers(db, clip.id).then((all) => all.map((v) => v.displayName)) : undefined,
+      own ? listReactors(db, clip.id, found.clip.userId, config.baseUrl) : undefined,
+      clip.kind === 'clip' && !clip.visitor ? listUpNext(db, found.clip).then((all) => all.map((c) => toClip(c, config.baseUrl))) : [],
+      plan ? hasEmbed(join(config.dataDir, 'clips'), clip.id) : false,
+    ]);
     // Without a small copy the full video goes in the embed only when Discord can fetch it in time:
     // it gives up on a huge one (an upload still being compressed) and then shows no embed at all.
     const embed =
-      plan && (await hasEmbed(join(config.dataDir, 'clips'), clip.id))
+      plan && hasCopy
         ? { url: `${config.baseUrl}/media/${embedFileName(clip.id)}${versionQuery(found.clip)}`, width: plan.width, height: plan.height }
         : clip.kind === 'clip' && clip.sizeBytes <= FULL_VIDEO_EMBED_MAX_BYTES
           ? { url: clip.videoUrl, width: clip.width, height: clip.height }
           : null;
-    const upNext = clip.kind === 'clip' && !clip.visitor ? (await listUpNext(db, found.clip)).map((c) => toClip(c, config.baseUrl)) : [];
     return html(reply, SharePage({ user: req.user, clip, embed, canDelete, viewers, upNext, reactors }) as string);
   });
 
@@ -304,8 +308,7 @@ export async function webRoutes(app: FastifyInstance): Promise<void> {
   app.get('/me', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const user = req.user!;
-    const data = await load(req, 'mine');
-    const [storage, drops, trashed] = await Promise.all([getUserStorage(db, user.id), listDropLinks(db, user.id, config.baseUrl), trashCount(db, user.id)]);
+    const [data, storage, drops, trashed] = await Promise.all([load(req, 'mine'), getUserStorage(db, user.id), listDropLinks(db, user.id, config.baseUrl), trashCount(db, user.id)]);
     return html(reply, MePage({ user, ...data, storage, drops, trashed }) as string);
   });
 

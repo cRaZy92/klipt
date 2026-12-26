@@ -24,6 +24,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - A clip saved while My clips was still loading could be missing from the list.
 - Online clips no longer stop playing after Klipt has been open for a long time and connections
   failed along the way.
+- Klipt does much less in the background while you play: it no longer reads your whole Steam library
+  every few seconds to see whether a game runs.
+- The editor no longer stutters while it saves an edit, and a long recording's timeline pictures
+  take less work to make.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.
 
 ## 1.16.0 — 2026-12-13

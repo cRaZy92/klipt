@@ -9,6 +9,7 @@ import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ExportQuality } from "./exportQuality";
+import { writeQueue } from "./writeQueue";
 
 /** Where a clip is listed; its link works for anyone in all three. */
 export type Visibility = "link" | "friends" | "public";
@@ -827,6 +828,9 @@ export interface AdminParts {
   "visitor-clips": AdminVisitorClip[];
 }
 
+/** The editor's saves; lists and the editor wait for them, so they never show the edit before. */
+const editSaves = writeQueue();
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   /** The language the window shows ("en", "sk"): the setting, or the PC's for "system". */
@@ -886,7 +890,7 @@ export const api = {
   getFullRecording: () => invoke<number | null>("get_full_recording"),
   /** Takes a screenshot; it arrives as `clip-saved`. */
   takeScreenshot: () => invoke<void>("take_screenshot"),
-  listClips: (filter: ListFilter) => invoke<ClipView[]>("list_clips", { filter }),
+  listClips: (filter: ListFilter) => editSaves.after(() => invoke<ClipView[]>("list_clips", { filter })),
   listGames: () => invoke<GameCount[]>("list_games"),
   renameClip: (id: string, title: string) => invoke<void>("rename_clip", { id, title }),
   setClipGame: (id: string, name: string | null) => invoke<void>("set_clip_game", { id, name }),
@@ -1114,11 +1118,11 @@ export const api = {
   appInfo: () => invoke<{ version: string; commit: string | null; dev: boolean; platform: string }>("app_info"),
   /** The website's home page, or `url` (a link on the server, e.g. a clip's share link). */
   openWebsite: (url?: string) => invoke<void>("open_website", { url: url ?? null }),
-  openEditor: (id: string) => invoke<EditorData>("open_editor", { id }),
+  openEditor: (id: string) => editSaves.after(() => invoke<EditorData>("open_editor", { id })),
   closeEditor: (id: string) => invoke<void>("close_editor", { id }),
   /** Saves the trim and volumes, and the thumbnail frame (null = automatic). */
   saveEdit: (id: string, edit: EditInput, thumbnailMs: number | null) =>
-    invoke<void>("save_edit", { id, ...edit, thumbnailMs }),
+    editSaves.write(() => invoke<void>("save_edit", { id, ...edit, thumbnailMs })),
   /** Resolves once the copy is written; progress arrives as `export-progress`. */
   exportCopy: (id: string, destPath: string, edit: EditInput, quality: ExportQuality) =>
     invoke<void>("export_copy", { id, destPath, ...edit, quality }),

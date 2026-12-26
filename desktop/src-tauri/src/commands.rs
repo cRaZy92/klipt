@@ -1770,10 +1770,8 @@ fn edit_from(
 /// while the clip uploads; a changed edit makes an interrupted upload start over with the new cut.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn save_edit(
+pub async fn save_edit(
     app: AppHandle,
-    state: State<'_, AppState>,
-    uploads: State<'_, Uploads>,
     id: String,
     trim_start_ms: Option<u64>,
     trim_end_ms: Option<u64>,
@@ -1793,28 +1791,35 @@ pub fn save_edit(
     effects_volume: Option<f32>,
     thumbnail_ms: Option<u64>,
 ) -> Result<()> {
-    let cache_dir = cache_dir(&app)?;
     let edit = edit_from(trim_start_ms, trim_end_ms, game_volume, mic_volume, voice_volume, master_volume, extra_volumes, blur_video, removed_ranges, zoom_ranges, blur_ranges, subtitles, audio_ranges, input_display, effects, effects_volume);
+    // The editor saves by itself after each change: waiting for the library or the disk on the
+    // main thread would freeze the window mid-edit. The window keeps saves in order (`editSaves`).
+    off_main(move || store_edit(app, &id, edit, thumbnail_ms)).await?
+}
+
+fn store_edit(app: AppHandle, id: &str, edit: export::Edit, thumbnail_ms: Option<u64>) -> Result<()> {
+    let state = app.state::<AppState>();
+    let cache_dir = cache_dir(&app)?;
     let clip = {
         let library = lock(&state.library);
-        editor::save_edit(&library, &uploads, &cache_dir, &id, edit)?;
+        editor::save_edit(&library, &app.state::<Uploads>(), &cache_dir, id, edit)?;
         // Editor tools used count for achievements.
         crate::activity::changed(&app);
-        let clip = library.get(&id)?;
+        let clip = library.get(id)?;
         if clip.thumbnail_ms == thumbnail_ms {
             return Ok(());
         }
-        library.set_thumbnail(&id, thumbnail_ms)?;
-        library.get(&id)?
+        library.set_thumbnail(id, thumbnail_ms)?;
+        library.get(id)?
     };
     // The library's thumbnail follows (unless a picture is the thumbnail); ffmpeg runs off the UI thread.
     let (thumb, image, tools) = {
         let library = lock(&state.library);
-        (library.thumb_path(&id), library.thumb_image_path(&id), state.tools.clone())
+        (library.thumb_path(id), library.thumb_image_path(id), state.tools.clone())
     };
     if let Some(tools) = tools {
         // Saves can follow each other faster than ffmpeg: only the newest redraw is kept.
-        let redraw = THUMBNAIL_REDRAWS.begin(&id);
+        let (app, redraw) = (app.clone(), THUMBNAIL_REDRAWS.begin(id));
         std::thread::spawn(move || {
             let at = clip.thumbnail_ms.unwrap_or_else(|| crate::recorder::thumbnail_at_ms(clip.duration_ms));
             let wanted = || if image.is_file() { None } else { THUMBNAIL_REDRAWS.latest(&clip.id, redraw) };

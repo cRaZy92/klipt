@@ -206,7 +206,11 @@ pub struct PendingCard {
 
 /// The unfinished uploads, so the window can show their cards.
 #[tauri::command]
-pub fn pending_uploads(app: AppHandle) -> Result<Vec<PendingCard>> {
+pub async fn pending_uploads(app: AppHandle) -> Result<Vec<PendingCard>> {
+    commands::off_main(move || pending_cards(&app)).await?
+}
+
+fn pending_cards(app: &AppHandle) -> Result<Vec<PendingCard>> {
     let state = app.state::<AppState>();
     let logged_in = auth::load(&state.data_dir).is_some();
     let resuming = app.state::<Resuming>();

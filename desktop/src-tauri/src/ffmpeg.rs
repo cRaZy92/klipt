@@ -56,6 +56,30 @@ pub fn locate_in(exe_dir: Option<&Path>, path_var: Option<&OsStr>) -> Option<Too
     Some(Tools { ffmpeg: find("ffmpeg")?, ffprobe: find("ffprobe")? })
 }
 
+/// Makes `command` (an ffmpeg that may run for a while) start without a console window and at a
+/// lower CPU priority: an export or import uses every core, and someone may be playing meanwhile.
+/// With the CPU otherwise free it's as fast as ever.
+pub(crate) fn in_background(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setpriority is async-signal-safe, so it is fine between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW);
+    }
+}
+
 pub fn probe(tools: &Tools, input: &Path) -> Result<Probe> {
     #[derive(Deserialize)]
     struct Output {
@@ -213,12 +237,7 @@ pub fn write_mp4_progress(
     let mut command = Command::new(&tools.ffmpeg);
     command.args(args).args(["-progress", "pipe:1", "-nostats"]).arg(&temp);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    in_background(&mut command);
     let mut child = command
         .spawn()
         .map_err(|e| AppError::ToolFailed { tool: "ffmpeg", detail: format!("can't start {}: {e}", tools.ffmpeg.display()) })?;
@@ -451,12 +470,7 @@ fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &
     use std::io::{BufRead, BufReader, Read};
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    in_background(&mut command);
     let fail = |detail: String| AppError::ToolFailed { tool: "ffmpeg", detail };
     let mut child = command.spawn().map_err(|e| fail(format!("can't start {}: {e}", program.display())))?;
     // stderr on its own thread, so a chatty ffmpeg can't block on a full pipe.
@@ -486,8 +500,11 @@ fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &
 fn run(tool: &'static str, program: &Path, args: &[OsString]) -> Result<Output> {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null());
+    if tool == "ffmpeg" {
+        in_background(&mut command);
+    }
     #[cfg(windows)]
-    {
+    if tool != "ffmpeg" {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
@@ -546,6 +563,15 @@ pub(crate) mod tests {
                 (dir, path)
             })
             .1
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn long_runs_give_way_to_other_programs() {
+        let mut command = Command::new("nice");
+        in_background(&mut command);
+        let nice = |c: &mut Command| String::from_utf8(c.output().unwrap().stdout).unwrap().trim().parse::<i32>().unwrap();
+        assert_eq!(nice(&mut command), 10.max(nice(&mut Command::new("nice"))));
     }
 
     #[test]

@@ -26,6 +26,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   failed along the way.
 - Klipt does much less in the background while you play: it no longer reads your whole Steam library
   every few seconds to see whether a game runs.
+- Exporting, uploading or importing a clip while you play leaves the processor to the game.
+- The Feed and your friends' profiles load much faster on a server with many clips.
 - The editor no longer stutters while it saves an edit, and a long recording's timeline pictures
   take less work to make.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.

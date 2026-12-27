@@ -799,12 +799,7 @@ pub(crate) fn run(tools: &Tools, args: &[String], cwd: &Path, expected_us: f64, 
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut command = Command::new(&tools.ffmpeg);
     command.current_dir(cwd).args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    crate::ffmpeg::in_background(&mut command);
     let fail = |detail: String| AppError::ToolFailed { tool: "ffmpeg", detail };
     let mut child = command.spawn().map_err(|e| fail(format!("can't start {}: {e}", tools.ffmpeg.display())))?;
     // Drain stderr on its own thread so a full pipe can't stall ffmpeg.

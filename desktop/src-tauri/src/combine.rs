@@ -60,6 +60,14 @@ pub fn fit(w: u32, h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
     (even(f64::from(w) * scale, out_w), even(f64::from(h) * scale, out_h))
 }
 
+/// How many threads each of `clips` decoders gets. ffmpeg opens every clip at once, and left alone
+/// each decoder takes a thread per core, with a set of whole pictures for each of them: joining 30
+/// clips in 1080p took 4.3 GB with 16 threads each (1.2 GB with two). Only one clip is read at a
+/// time, and two threads keep up with the encoder.
+fn decoder_threads(clips: usize) -> usize {
+    (16 / clips.max(1)).clamp(2, 4)
+}
+
 /// The ffmpeg arguments (without the program name) that join `inputs` (exports: one video and one
 /// AAC track each) in order into `output`, at `out_w`×`out_h` and `fps`, encoded with `encoder`.
 pub fn join_args(
@@ -69,8 +77,9 @@ pub fn join_args(
     encoder: &[&str],
 ) -> Vec<String> {
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y"].map(String::from).into();
+    let threads = decoder_threads(inputs.len()).to_string();
     for (path, _) in inputs {
-        args.extend(["-i".into(), path.to_string_lossy().into_owned()]);
+        args.extend(["-threads".into(), threads.clone(), "-i".into(), path.to_string_lossy().into_owned()]);
     }
     let mut graph = Vec::new();
     let mut pairs = String::new();
@@ -298,6 +307,11 @@ mod tests {
     }
 
     #[test]
+    fn many_clips_get_fewer_decoder_threads_each() {
+        assert_eq!([2, 4, 6, 8, MAX_CLIPS].map(decoder_threads), [4, 4, 2, 2, 2]);
+    }
+
+    #[test]
     fn a_picture_fits_keeping_its_shape() {
         assert_eq!(fit(1920, 1080, 1920, 1080), (1920, 1080));
         assert_eq!(fit(1280, 720, 1920, 1080), (1920, 1080));
@@ -313,7 +327,7 @@ mod tests {
         let inputs =
             vec![(PathBuf::from("a.mp4"), part(1920, 1080, 60.0)), (PathBuf::from("b.mp4"), part(1280, 720, 30.0))];
         let joined = join_args(&inputs, Path::new("out.mp4"), (1920, 1080, 60), &["-c:v", "libx264"]).join(" ");
-        assert!(joined.starts_with("-hide_banner -nostdin -y -i a.mp4 -i b.mp4 -filter_complex "), "{joined}");
+        assert!(joined.starts_with("-hide_banner -nostdin -y -threads 4 -i a.mp4 -threads 4 -i b.mp4 -filter_complex "), "{joined}");
         assert!(joined.contains("[1:v:0]scale=1920:1080,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=60,format=yuv420p[v1]"), "{joined}");
         assert!(
             joined.contains("[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1]"),

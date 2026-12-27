@@ -70,7 +70,9 @@ link, with no help.
 - [ ] **C9 in a real game (owner's PC).** FPS cost under 5% (60 s off vs 60 s on, FPS uncapped).
       Measured 2026-12-17 in WARDOGS (GPU-bound, 198–199 FPS paused): DXGI capture cost **~9%**
       (180–181); Windows Graphics Capture, now the default, **~5.5%** (187–188), same clips. Next:
-      try HAGS off; check an exclusive-fullscreen game still records with WGC.
+      measure again with NVENC's adaptive quantization off (2026-12-27: it ran on the game's cores),
+      and compare video memory (Task Manager → Details → Dedicated GPU memory); try HAGS off;
+      check an exclusive-fullscreen game still records with WGC.
       Details in the C9 row of `docs/superpowers/specs/2026-11-09-klipt-capture-decision.md`.
 - [ ] **Windows checks.** Checked on the owner's PC on 2026-12-17 (dev.182, WARDOGS running):
   - [x] Screenshot capture: gdigrab got a clean frame of WARDOGS (borderless). Exclusive

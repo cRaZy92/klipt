@@ -147,10 +147,18 @@ pub enum Setting {
     Bool(bool),
 }
 
+/// OBS 33 hands Intel's encoder the bitrate, and 1.3 times the bitrate, as 16-bit numbers. Above
+/// this they wrap around: 80 Mb/s would come out as 14.
+const QSV_MAX_KBPS: u32 = 50_000;
+
 /// CBR at `bitrate_kbps`, one keyframe per second, no B-frames, plus per-encoder speed settings.
 /// Keys are the ones OBS 33's encoders read (unknown keys would be silently ignored, so the
 /// encoder's startup log is the way to confirm them).
+///
+/// OBS's defaults that make the encoder work outside its own chip are turned off: they take video
+/// memory and GPU time from the game.
 pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'static str, Setting)> {
+    let bitrate_kbps = if encoder_id.contains("qsv") { bitrate_kbps.min(QSV_MAX_KBPS) } else { bitrate_kbps };
     let mut s = vec![
         ("rate_control", Setting::Str("CBR")),
         ("bitrate", Setting::Int(bitrate_kbps as i64)),
@@ -166,9 +174,19 @@ pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'sta
             ("tune", Setting::Str("hq")),
             ("multipass", Setting::Str("disabled")),
             ("lookahead", Setting::Bool(false)),
+            // On by default. NVIDIA's NVENC guide lists every adaptive quantization mode under
+            // "Encoder Features using CUDA": it runs on the cores the game renders with. gsr on
+            // Linux doesn't use it either.
+            ("adaptive_quantization", Setting::Bool(false)),
         ]);
     } else if encoder_id.contains("amf") {
         s.push(("preset", Setting::Str("quality")));
+    } else if encoder_id.contains("qsv") {
+        // The default, "normal", looks 60 frames ahead: it keeps up to that many pictures in
+        // memory, analyses them on the GPU, and hands them over that much later, so a saved clip
+        // would end a second before the shortcut was pressed. "ultra-low" is OBS's only mode
+        // without look-ahead.
+        s.push(("latency", Setting::Str("ultra-low")));
     } else if encoder_id == "obs_x264" {
         s.push(("preset", Setting::Str("veryfast")));
     }
@@ -972,6 +990,7 @@ mod tests {
             ("tune", Setting::Str("hq")),
             ("multipass", Setting::Str("disabled")),
             ("lookahead", Setting::Bool(false)),
+            ("adaptive_quantization", Setting::Bool(false)),
             ("bf", Setting::Int(0)),
             ("profile", Setting::Str("high")),
         ] {
@@ -982,5 +1001,15 @@ mod tests {
         assert!(amf.contains(&("bitrate", Setting::Int(14000))));
         assert!(amf.contains(&("preset", Setting::Str("quality"))));
         assert!(!amf.iter().any(|(k, _)| *k == "tune"));
+    }
+
+    #[test]
+    fn intel_records_without_look_ahead_and_within_its_bitrate_range() {
+        let s = video_encoder_settings("obs_qsv11_v2", 20_000);
+        assert!(s.contains(&("latency", Setting::Str("ultra-low"))));
+        assert!(s.contains(&("bitrate", Setting::Int(20_000))));
+        assert!(video_encoder_settings("obs_qsv11_v2", 80_000).contains(&("bitrate", Setting::Int(50_000))));
+        // Only Intel's encoder has that limit.
+        assert!(video_encoder_settings("obs_nvenc_h264_tex", 80_000).contains(&("bitrate", Setting::Int(80_000))));
     }
 }

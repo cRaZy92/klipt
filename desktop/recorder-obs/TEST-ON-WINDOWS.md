@@ -33,7 +33,7 @@ Turn off any other background recorder for the whole test, or it skews both FPS 
    .\bin\64bit\klipt-recorder.exe --selftest --mic --hotkey ALT+F8 --exit-after 180 --out "$env:USERPROFILE\Videos\Klipt-test"
    ```
    It records for 3 minutes, keeping the last 30 seconds in memory.
-3. Switch to the game (fullscreen) and stand in the same spot for 60 seconds. Note the average FPS again.
+3. Switch to the game (fullscreen) and stand in the same spot for 60 seconds. Note the average FPS again. Also note the recorder's video memory: Task Manager → Details → right-click a column heading → Select columns → Dedicated GPU memory, in the `klipt-recorder.exe` row.
 4. Still in the game, say something into your mic and press **Alt+F8**. Wait a few seconds and press it again.
 5. When the 3 minutes are up, the recorder prints a `stats` line and stops.
 
@@ -46,7 +46,7 @@ Open `Videos\Klipt-test`. Each Alt+F8 press should have made a file called `Klip
 ## 5. Send back
 
 - The three lines from step 2.
-- The FPS without and with recording.
+- The FPS without and with recording, and the recorder's video memory.
 - Everything the recorder printed in step 3, especially the `started`, `saved` and `stats` lines.
 - Whether Alt+F8 worked while the game was fullscreen.
 - Your GPU model.

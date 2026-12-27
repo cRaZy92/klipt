@@ -27,6 +27,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Klipt does much less in the background while you play: it no longer reads your whole Steam library
   every few seconds to see whether a game runs.
 - Exporting, uploading or importing a clip while you play leaves the processor to the game.
+- Recording on Windows takes less from your game: on NVIDIA cards the encoder no longer works on the
+  same cores as the game, and on Intel graphics it needs far less video memory.
+- On Intel graphics a saved clip no longer ends a second or two before you pressed the shortcut.
 - The Feed and your friends' profiles load much faster on a server with many clips.
 - The Feed, profiles and Recently deleted stay smooth however far you scroll, and coming back to a
   long Feed no longer freezes for a moment.

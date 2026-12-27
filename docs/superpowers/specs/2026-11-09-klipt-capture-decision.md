@@ -29,6 +29,7 @@ Measured in Active Matter, at a fixed spot, with FPS uncapped and the GPU at 99%
 
 - The NVENC preset made no difference. The libobs cost comes from capturing and compositing the screen on the GPU, and from the portal delivering up to 144 frames per second on this monitor.
   - *Correction (2026-11-10, Windows session):* the spike set `preset2`, which OBS 33's NVENC plugin ignores, so every libobs run actually used the default `p5`; only `tune` (`hq` vs `ll`) took effect. The conclusion stands: even the low-latency tune and 30 fps stayed at −7% to −10%, so the cost is in capture and compositing, not encoding.
+  - *Correction (2026-12-27):* the libobs runs also left NVENC's adaptive quantization on (OBS's default). NVIDIA lists it among the features that run on CUDA cores, so part of libobs's cost may have been encoding after all. gsr never uses it.
 - gsr direct capture is the only setup that meets C5 (under 5%).
 
 ## Pass criteria
@@ -75,6 +76,7 @@ Measured in Active Matter, at a fixed spot, with FPS uncapped and the GPU at 99%
 - Proven on Linux with libobs 33: explicit module loading (`obs_open_module` + `obs_init_module`) and the replay-buffer output with multiple audio tracks.
 - Helper executables must sit **next to the recorder executable**: `obs-ffmpeg-mux` (replay muxing) and `obs-nvenc-test` (NVENC detection). Both apply to Windows too (`.exe`).
 - Encoder settings: `rate_control=CBR`, `bitrate=20000`, `keyint_sec=1`, `preset=p4` (not `preset2`, see the correction above), `tune=hq`, `multipass=disabled`, `lookahead=false`, `bf=0`. Confirmed in the encoder's startup log on Windows.
+  - Since 2026-12-27 also `adaptive_quantization=false` (it runs on CUDA cores, see the correction above). Intel: `latency=ultra-low`, because the default looks 60 frames ahead. **Not yet measured on Windows.**
 - Windows specifics found while building `klipt-recorder`: OBS 33 keeps plugins in `core/<name>/`; libobs loads DLLs with `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` (register the OBS bin folder with `AddDllDirectory`); libobs's default log handler prints to stdout. Details in `docs/WINDOWS-DEV.md`.
 - Still to verify (C9): `monitor_capture` (DXGI/WGC), `wasapi_output_capture` / `wasapi_input_capture`, AMF on an AMD card, FPS cost, and `RegisterHotKey` in fullscreen-exclusive games. That needs friends' machines.
 

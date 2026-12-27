@@ -62,6 +62,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.
 - Combining many clips needs far less memory; with dozens of them it could use up all your PC has.
 - The editor freezes far less when a long recording's sound has loaded.
+- Importing a video that has to be converted no longer skips it when the graphics card is busy (with
+  a game, say): the processor converts it instead.
 - Klipt starts a bit faster, and scrolling no longer catches when the heading of My clips, the Feed or
   another page shrinks or grows.
 

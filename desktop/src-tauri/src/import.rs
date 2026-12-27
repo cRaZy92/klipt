@@ -123,8 +123,13 @@ pub fn video_encoders() -> Vec<Encoder> {
         });
         list.push(Encoder { args: vec!["-c:v", "h264_qsv", "-global_quality", "21"], label: "Intel GPU", gpu: true });
     }
-    list.push(Encoder { args: vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"], label: "CPU", gpu: false });
+    list.push(cpu_encoder());
     list
+}
+
+/// x264: slower than a graphics card, but always free to use.
+fn cpu_encoder() -> Encoder {
+    Encoder { args: vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"], label: "CPU", gpu: false }
 }
 
 /// `encoder` set to keep far more detail (fast motion, compilations with many cuts), for an
@@ -711,8 +716,20 @@ pub fn import_planned(
             std::fs::create_dir_all(copies_dir)?;
             let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("clip");
             let out = free_path(copies_dir, stem, "mp4");
-            let args = convert_args(source, reencode_video, audio, encoder_args);
-            if let Err(e) = crate::ffmpeg::write_mp4_progress(tools, &args, &out, info.duration_ms, stop, &mut progress) {
+            let mut convert = |encoder_args: &[&str]| {
+                let args = convert_args(source, reencode_video, audio, encoder_args);
+                crate::ffmpeg::write_mp4_progress(tools, &args, &out, info.duration_ms, stop, &mut progress)
+            };
+            let mut result = convert(encoder_args);
+            // The graphics card's encoder worked when it was tested, but a game or a recording can
+            // leave it no room now: the CPU does this file then.
+            if reencode_video && encoder.is_some_and(|e| e.gpu) && !stop.load(Ordering::SeqCst) {
+                if let Err(e) = &result {
+                    eprintln!("klipt: the graphics card couldn't convert {}, trying the CPU: {e}", source.display());
+                    result = convert(&cpu_encoder().args);
+                }
+            }
+            if let Err(e) = result {
                 if stop.load(Ordering::SeqCst) {
                     return Ok(Outcome::Stopped);
                 }
@@ -1385,6 +1402,27 @@ mod tests {
         let left: Vec<_> = fs::read_dir(&copies).map(|d| d.flatten().collect()).unwrap_or_default();
         assert!(left.is_empty(), "{left:?}");
         assert!(!crate::commands::lock(&w.library).contains_file(&long.path).unwrap());
+    }
+
+    #[test]
+    fn converts_with_the_cpu_when_the_gpu_encoder_fails() {
+        let w = World::new();
+        let root = w.root();
+        make(&root.join("odd.mkv"), &[&SRC[..], &["-t", "1", "-c:v", "mpeg4"]].concat());
+        let files = check_folder(&tools(), &w.library, &root, &AtomicBool::new(false), |_, _| {}).unwrap();
+        let copies = w.dir.path().join("clips/Imported");
+        let import = |encoder: &Encoder| import_planned(&tools(), &w.library, &files[0], &copies, Some(encoder), &AtomicBool::new(false), |_| {}).unwrap();
+
+        // Fails to open on every PC, as a real one does while a game holds the graphics card.
+        let busy = Encoder { args: vec!["-c:v", "no_such_encoder"], label: "NVIDIA GPU", gpu: true };
+        // One that isn't the graphics card's has nothing to fall back to.
+        assert!(matches!(import(&Encoder { gpu: false, ..busy.clone() }), Outcome::Skipped(_)));
+        assert_eq!(fs::read_dir(&copies).unwrap().count(), 0, "a failed try leaves nothing");
+
+        let Outcome::Imported { view, converted } = import(&busy) else { panic!("not imported") };
+        assert!(converted);
+        assert_eq!(crate::ffmpeg::inspect(&tools(), &view.clip.path).unwrap().video_codec.as_deref(), Some("h264"));
+        assert_eq!(fs::read_dir(&copies).unwrap().count(), 1, "only the copy is there");
     }
 
     #[test]

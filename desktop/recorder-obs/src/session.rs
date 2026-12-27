@@ -131,6 +131,40 @@ pub fn fit_inside(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) 
     (even(src_w as f64 * scale), even(src_h as f64 * scale))
 }
 
+/// The CPU encoder, only used when no hardware encoder starts.
+const SOFTWARE_ENCODER: &str = "obs_x264";
+
+/// How often, and how far apart, hardware encoders are tried again before the CPU takes over.
+const HARDWARE_RETRIES: usize = 3;
+const HARDWARE_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// One try at starting an encoder, after waiting `wait`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncoderAttempt {
+    pub id: String,
+    pub wait: Duration,
+}
+
+/// The tries to make for `candidates`, in order. A game that is loading can hold all video memory
+/// for a moment, and then no hardware encoder starts. Going straight to x264 would encode on the
+/// CPU for the whole session, so the hardware gets a few more chances first (the Linux backend
+/// does the same). An encoder that isn't in this OBS at all is tried once.
+pub fn encoder_attempts(candidates: &[String], registered: &[String]) -> Vec<EncoderAttempt> {
+    let (software, hardware): (Vec<&String>, Vec<&String>) =
+        candidates.iter().partition(|id| id.as_str() == SOFTWARE_ENCODER);
+    let now = |id: &String| EncoderAttempt { id: id.clone(), wait: Duration::ZERO };
+    let mut attempts: Vec<EncoderAttempt> = hardware.iter().map(|id| now(id)).collect();
+    for _ in 0..HARDWARE_RETRIES {
+        let again = hardware.iter().filter(|id| registered.contains(id)).enumerate();
+        attempts.extend(again.map(|(i, id)| EncoderAttempt {
+            wait: if i == 0 { HARDWARE_RETRY_DELAY } else { Duration::ZERO },
+            ..now(id)
+        }));
+    }
+    attempts.extend(software.into_iter().map(now));
+    attempts
+}
+
 /// Encoder ids to try, in order. `auto` means every known H.264 encoder that is registered.
 pub fn encoder_candidates(requested: &str, registered: &[String]) -> Vec<String> {
     if requested == "auto" {
@@ -187,7 +221,7 @@ pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'sta
         // would end a second before the shortcut was pressed. "ultra-low" is OBS's only mode
         // without look-ahead.
         s.push(("latency", Setting::Str("ultra-low")));
-    } else if encoder_id == "obs_x264" {
+    } else if encoder_id == SOFTWARE_ENCODER {
         s.push(("preset", Setting::Str("veryfast")));
     }
     s
@@ -494,7 +528,11 @@ impl Session {
         let candidates = encoder_candidates(&params.encoder, registered_encoders);
         let mut created_any = false;
         let mut last_error = String::from("no H.264 encoder is available");
-        for id in &candidates {
+        for EncoderAttempt { id, wait } in &encoder_attempts(&candidates, registered_encoders) {
+            if !wait.is_zero() {
+                log!("no hardware encoder started; trying again in {wait:?}");
+                std::thread::sleep(*wait);
+            }
             let mut settings = Data::new();
             for (k, v) in video_encoder_settings(id, params.bitrate_kbps) {
                 settings = match v {
@@ -1011,5 +1049,36 @@ mod tests {
         assert!(video_encoder_settings("obs_qsv11_v2", 80_000).contains(&("bitrate", Setting::Int(50_000))));
         // Only Intel's encoder has that limit.
         assert!(video_encoder_settings("obs_nvenc_h264_tex", 80_000).contains(&("bitrate", Setting::Int(80_000))));
+    }
+
+    fn ids(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn hardware_encoders_get_more_chances_before_the_cpu() {
+        let both = ids(&["obs_nvenc_h264_tex", "obs_qsv11_v2", "obs_x264"]);
+        let attempts = encoder_attempts(&both, &both);
+        let tried: Vec<&str> = attempts.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(tried[..2], ["obs_nvenc_h264_tex", "obs_qsv11_v2"]);
+        assert_eq!(tried.iter().filter(|id| **id == "obs_nvenc_h264_tex").count(), 1 + HARDWARE_RETRIES);
+        assert_eq!(tried.iter().position(|id| *id == "obs_x264"), Some(tried.len() - 1), "the CPU comes last, once");
+        // Every encoder is tried right away; each later round waits once, not once per encoder.
+        assert!(attempts[..2].iter().all(|a| a.wait.is_zero()));
+        assert_eq!(attempts[2].wait, HARDWARE_RETRY_DELAY);
+        // The app waits 15 s for a recorder it asked to stop, which can come during this.
+        let total: Duration = attempts.iter().map(|a| a.wait).sum();
+        assert_eq!(total, HARDWARE_RETRY_DELAY * HARDWARE_RETRIES as u32);
+        assert!(total < Duration::from_secs(10), "{total:?}");
+    }
+
+    #[test]
+    fn nothing_waits_without_a_hardware_encoder() {
+        let now = |id: &str| EncoderAttempt { id: id.into(), wait: Duration::ZERO };
+        let registered = ids(&["obs_x264", "ffmpeg_aac"]);
+        assert_eq!(encoder_attempts(&ids(&["obs_x264"]), &registered), [now("obs_x264")]);
+        // Asked for by name, but not in this OBS: trying again can't help.
+        assert_eq!(encoder_attempts(&ids(&["obs_nvenc_h264_tex"]), &registered), [now("obs_nvenc_h264_tex")]);
+        assert_eq!(encoder_attempts(&[], &registered), []);
     }
 }

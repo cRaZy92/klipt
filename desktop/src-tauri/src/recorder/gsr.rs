@@ -228,7 +228,15 @@ struct Shared {
 /// gsr stderr lines meaning the encoder (not the capture) failed, e.g. NVENC with no free VRAM
 /// while a game holds it. The portal can't help with these; retrying KMS later can.
 fn is_encoder_failure(line: &str) -> bool {
-    line.contains("gsr_cuda_load failed") || line.contains("is not supported by your hardware")
+    [
+        "gsr_cuda_load failed",
+        "is not supported by your hardware",
+        // Memory ran out a step later: for the encoder's pictures, or for its session.
+        "failed to start video encoder",
+        "Could not open video codec",
+    ]
+    .iter()
+    .any(|message| line.contains(message))
 }
 
 /// How often, and how far apart, a KMS capture whose encoder failed is retried.
@@ -602,6 +610,24 @@ mod tests {
                  -a default_input -a app:discord|app:vesktop -c mp4 -r 30 -replay-storage ram -v no -o /home/u/Videos/Klipt -ro /home/u/Videos/Klipt/Recordings"
             )
         );
+    }
+
+    #[test]
+    fn encoder_failures_are_told_apart_from_capture_failures() {
+        for line in [
+            "gsr error: gsr_cuda_load failed: unable to create CUDA context, error: out of memory (result: 2)",
+            "gsr error: failed to start video encoder",
+            "gsr error: Could not open video codec: Cannot allocate memory",
+            "gsr error: selected video codec h264 is not supported by your hardware",
+        ] {
+            assert!(is_encoder_failure(line), "{line}");
+        }
+        for line in [
+            "gsr error: gsr_capture_kms_start: failed to find monitor by name \"DP-1\"",
+            "gsr info: using h264 encoder",
+        ] {
+            assert!(!is_encoder_failure(line), "{line}");
+        }
     }
 
     #[test]

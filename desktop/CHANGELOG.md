@@ -30,6 +30,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Recording on Windows takes less from your game: on NVIDIA cards the encoder no longer works on the
   same cores as the game, and on Intel graphics it needs far less video memory.
 - On Intel graphics a saved clip no longer ends a second or two before you pressed the shortcut.
+- When a game leaves no video memory for the recorder, Klipt tries the graphics card again for a few
+  seconds before it records with the processor (Windows), and no longer opens the screen sharing
+  dialog in the middle of a game (Linux).
 - The Feed and your friends' profiles load much faster on a server with many clips.
 - The Feed, profiles and Recently deleted stay smooth however far you scroll, and coming back to a
   long Feed no longer freezes for a moment.

@@ -42,6 +42,7 @@ Turn off any other background recorder for the whole test, or it skews both FPS 
 Open `Videos\Klipt-test`. Each Alt+F8 press should have made a file called `Klipt <date> <time>.mp4`:
 - It plays, and shows the last ~30 seconds of the game.
 - The first audio track is the game sound only, the second is your mic only. (VLC: Audio → Audio Track.)
+- A clip of the still desktop or a menu is much smaller than one of the game moving (not on Intel graphics).
 
 ## 5. Send back
 

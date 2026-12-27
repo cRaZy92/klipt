@@ -80,7 +80,7 @@ It must run from `bin\64bit`, next to `obs.dll`, `obs-ffmpeg-mux.exe` and `obs-n
 - libobs loads the graphics module and plugins with `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`: only the exe's folder, System32 and `AddDllDirectory` folders are searched, never PATH or the working directory. libobs's own data is found at `..\..\data\libobs\` relative to the **working directory**.
 - `obs-ffmpeg-mux.exe` **must** sit next to the recorder executable, or replay saving fails with "Failed to create process pipe". `obs-nvenc-test.exe` / `obs-amf-test.exe` must be there too, or that encoder is unavailable.
 - libobs's default log handler prints to **stdout**; klipt-recorder installs its own that prints to stderr.
-- Encoder settings: `rate_control=CBR, bitrate=20000, keyint_sec=1, preset=p4, tune=hq, multipass=disabled, lookahead=false, bf=0, profile=high`. OBS 30.2+'s NVENC reads `preset`; the old `preset2` key is silently ignored (you get p5). Check the encoder's startup log to confirm settings.
+- Encoder settings: `rate_control=CBR, bitrate=20000, keyint_sec=1, preset=p4, tune=hq, multipass=disabled, lookahead=false, adaptive_quantization=false, bf=0, profile=high`, and `opts=enableFillerDataInsertion=0` (no padding). OBS 30.2+'s NVENC reads `preset`; the old `preset2` key is silently ignored (you get p5). Check the encoder's startup log to confirm settings.
 
 ## 5. Running the server locally (optional, for upload testing)
 

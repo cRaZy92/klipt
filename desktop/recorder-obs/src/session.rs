@@ -191,6 +191,10 @@ const QSV_MAX_KBPS: u32 = 50_000;
 ///
 /// OBS's defaults that make the encoder work outside its own chip are turned off: they take video
 /// memory and GPU time from the game.
+///
+/// So is the padding: with CBR, OBS has encoders fill quiet pictures up to the bitrate with empty
+/// data, for streaming services. In a file it only takes space: a menu was as big as a firefight.
+/// Intel's is the one encoder OBS has no switch for.
 pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'static str, Setting)> {
     let bitrate_kbps = if encoder_id.contains("qsv") { bitrate_kbps.min(QSV_MAX_KBPS) } else { bitrate_kbps };
     let mut s = vec![
@@ -212,9 +216,11 @@ pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'sta
             // "Encoder Features using CUDA": it runs on the cores the game renders with. gsr on
             // Linux doesn't use it either.
             ("adaptive_quantization", Setting::Bool(false)),
+            // Padding off. NVENC refuses to start on a name it doesn't know, so it's exact.
+            ("opts", Setting::Str("enableFillerDataInsertion=0")),
         ]);
     } else if encoder_id.contains("amf") {
-        s.push(("preset", Setting::Str("quality")));
+        s.extend([("preset", Setting::Str("quality")), ("ffmpeg_opts", Setting::Str("filler_data=false"))]);
     } else if encoder_id.contains("qsv") {
         // The default, "normal", looks 60 frames ahead: it keeps up to that many pictures in
         // memory, analyses them on the GPU, and hands them over that much later, so a saved clip
@@ -222,7 +228,7 @@ pub fn video_encoder_settings(encoder_id: &str, bitrate_kbps: u32) -> Vec<(&'sta
         // without look-ahead.
         s.push(("latency", Setting::Str("ultra-low")));
     } else if encoder_id == SOFTWARE_ENCODER {
-        s.push(("preset", Setting::Str("veryfast")));
+        s.extend([("preset", Setting::Str("veryfast")), ("x264opts", Setting::Str("filler=0"))]);
     }
     s
 }
@@ -1029,6 +1035,7 @@ mod tests {
             ("multipass", Setting::Str("disabled")),
             ("lookahead", Setting::Bool(false)),
             ("adaptive_quantization", Setting::Bool(false)),
+            ("opts", Setting::Str("enableFillerDataInsertion=0")),
             ("bf", Setting::Int(0)),
             ("profile", Setting::Str("high")),
         ] {
@@ -1039,6 +1046,19 @@ mod tests {
         assert!(amf.contains(&("bitrate", Setting::Int(14000))));
         assert!(amf.contains(&("preset", Setting::Str("quality"))));
         assert!(!amf.iter().any(|(k, _)| *k == "tune"));
+    }
+
+    /// The names are each encoder's own (OBS's `nvenc-opts-parser.c`, `texture-amf-opts.hpp` and
+    /// x264's parameters), under the setting each reads them from.
+    #[test]
+    fn quiet_pictures_are_not_padded() {
+        let has = |id: &str, key, value| video_encoder_settings(id, 20_000).contains(&(key, Setting::Str(value)));
+        assert!(has("obs_nvenc_h264_tex", "opts", "enableFillerDataInsertion=0"));
+        assert!(has("h264_texture_amf", "ffmpeg_opts", "filler_data=false"));
+        assert!(has("obs_x264", "x264opts", "filler=0"));
+        for id in crate::obs::H264_ENCODERS {
+            assert!(has(id, "rate_control", "CBR"), "{id}: the bitrate stays the limit");
+        }
     }
 
     #[test]

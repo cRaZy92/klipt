@@ -17,6 +17,18 @@ export function friendsExpr(viewer: string | SQL, owner: AnyPgColumn | SQL): SQL
     (f.user_a = ${a} and f.user_b = ${owner}) or (f.user_b = ${a} and f.user_a = ${owner})))`;
 }
 
+/**
+ * Whether the user in `col` is a friend of `user`, for filtering a list. Unlike [`friendsExpr`], which looks
+ * the pair up for every row, this reads `user`'s friends once and lets an index on `col` find the rows.
+ * `user` must not depend on the row.
+ */
+export function friendOf(user: string | SQL, col: AnyPgColumn): SQL<boolean> {
+  const u = typeof user === 'string' ? sql`${user}::uuid` : user;
+  return sql<boolean>`${col} = any(array(
+    select f.user_b from ${friendships} f where f.user_a = ${u} and f.status = 'accepted'
+    union all select f.user_a from ${friendships} f where f.user_b = ${u} and f.status = 'accepted'))`;
+}
+
 async function rowOf(db: Pick<Db, 'select'>, a: string, b: string) {
   const [x, y] = pairOf(a, b);
   const [row] = await db.select().from(friendships).where(and(eq(friendships.userA, x), eq(friendships.userB, y)));

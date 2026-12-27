@@ -15,6 +15,13 @@ export function blockedEitherWay(a: string | SQL, b: AnyPgColumn | SQL | string)
     (ub.blocker_id = ${x} and ub.blocked_id = ${y}) or (ub.blocker_id = ${y} and ub.blocked_id = ${x}))`;
 }
 
+/** Like `not blockedEitherWay(user, col)` for filtering a list: the blocks are read once, not per row. */
+export function notBlockedBy(user: string, col: AnyPgColumn): SQL<boolean> {
+  return sql<boolean>`${col} <> all(array(
+    select ub.blocked_id from ${userBlocks} ub where ub.blocker_id = ${user}::uuid
+    union all select ub.blocker_id from ${userBlocks} ub where ub.blocked_id = ${user}::uuid))`;
+}
+
 export async function isBlockedEitherWay(db: Pick<Db, 'select'>, a: string, b: string): Promise<boolean> {
   const [row] = await db
     .select({ n: sql<number>`1` })

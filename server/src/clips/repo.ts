@@ -4,8 +4,8 @@ import type { AuthUser } from '../auth/sessions.js';
 import type { Db } from '../db/client.js';
 import { clipFavorites, clipGuestTags, clipLabels, clipReactions, clipTags, clipViews, clips, gifs, labels, tagGuests, users } from '../db/schema.js';
 import { displayNameOf, userRefColumns, type UserRefRow } from '../users/ref.js';
-import { friendsExpr, listFriendRows } from '../friends/repo.js';
-import { blockedEitherWay } from '../safety/blocks.js';
+import { friendOf, friendsExpr, listFriendRows } from '../friends/repo.js';
+import { blockedEitherWay, notBlockedBy } from '../safety/blocks.js';
 
 export type ClipRow = typeof clips.$inferSelect;
 export type Scope = 'feed' | 'mine' | 'user';
@@ -128,7 +128,7 @@ export function canSee(viewerId: string | null): SQL {
   return or(
     eq(clips.userId, viewerId),
     eq(clips.visibility, 'public'),
-    and(eq(clips.visibility, 'friends'), friendsExpr(viewerId, clips.userId)),
+    and(eq(clips.visibility, 'friends'), friendOf(viewerId, clips.userId)),
   )!;
 }
 
@@ -139,7 +139,7 @@ export function canSee(viewerId: string | null): SQL {
 export function safetyCondition(viewerId: string | null): SQL {
   // Visitor clips (sent through a drop link) are in no list at all: they're reached by their link.
   if (!viewerId) return and(eq(clips.visitor, false), isNull(clips.hiddenAt), isNull(clips.deletedAt))!;
-  return and(eq(clips.visitor, false), isNull(clips.deletedAt), or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), sql`not ${blockedEitherWay(viewerId, clips.userId)}`)!;
+  return and(eq(clips.visitor, false), isNull(clips.deletedAt), or(isNull(clips.hiddenAt), eq(clips.userId, viewerId)), notBlockedBy(viewerId, clips.userId))!;
 }
 
 /** Whether a clip came through a drop link: it can then only be renamed or deleted. */
@@ -162,21 +162,26 @@ function scopeCondition(viewer: AuthUser | null, scope: Scope, username?: string
   if (scope === 'feed') {
     if (!viewer) return sql`false`;
     // Yours and your friends' clips, never link-only ones (yours stay in My clips).
-    return and(sql`${clips.visibility} <> 'link'`, or(eq(clips.userId, viewer.id), friendsExpr(viewer.id, clips.userId)))!;
+    return and(sql`${clips.visibility} <> 'link'`, or(eq(clips.userId, viewer.id), friendOf(viewer.id, clips.userId)))!;
   }
   const key = (username ?? '').toLowerCase();
   const isSelf = !!viewer && key === viewer.username.toLowerCase();
-  const owner = eq(users.usernameKey, key);
+  const profileId = sql`(select pu.id from ${users} pu where pu.username_key = ${key})`;
+  // By the clip's own column, so its index finds the profile's clips.
+  const owner = sql`${clips.userId} = ${profileId}`;
   const own = isSelf ? owner : and(owner, canSee(viewer?.id ?? null))!;
   if (ownOnly) return own;
-  const profileId = sql`(select pu.id from ${users} pu where pu.username_key = ${key})`;
   const fullProfile = isSelf
     ? sql`true`
     : viewer
       ? or(sql`exists (select 1 from ${users} pu where pu.username_key = ${key} and pu.profile_visibility = 'public')`, friendsExpr(viewer.id, profileId))!
       : sql`exists (select 1 from ${users} pu where pu.username_key = ${key} and pu.profile_visibility = 'public')`;
-  const tagged = and(fullProfile, taggedIn(key), canSee(viewer?.id ?? null), friendsExpr(sql`${clips.userId}`, profileId))!;
-  return or(own, tagged)!;
+  const tagged = and(fullProfile, taggedIn(key), canSee(viewer?.id ?? null), friendOf(profileId, clips.userId))!;
+  // Everything `own` and `tagged` can match, found through indexes: without it, the "or" of the two
+  // makes the database check every clip on the server.
+  const candidates = sql`${clips.id} in (select c.id from ${clips} c where c.user_id = ${profileId}
+    union all select ct.clip_id from ${clipTags} ct where ct.user_id = ${profileId})`;
+  return and(candidates, or(own, tagged))!;
 }
 
 /**

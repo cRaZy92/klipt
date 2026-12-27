@@ -62,6 +62,8 @@ This is step 2 of 3 (1: instant navigation, done; 3: visual design).
     minutes play from 30 s pieces of raw samples meanwhile (`editor_sound_piece`,
     `<cache>/edit/<id>-pieces/`, deleted on closing), and go over to the whole tracks once those
     are decoded. The filmstrip starts after the copying, so the two don't fight over the disk.
+  - Their waveforms are saved once made (`save_editor_wave`, `<cache>/edit/<id>-wave<n>.bin`, 256 KB
+    per track), so the next opening shows them at once.
 - CSP: `img-src` allows `http:` (loopback), `media-src` allows `http://127.0.0.1:*`;
   `connect-src` falls back to `default-src 'self'`, so `fetch` of loopback URLs needs a CSP change
   (or the data arrives another way).

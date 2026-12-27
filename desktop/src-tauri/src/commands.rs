@@ -1573,6 +1573,8 @@ pub struct EditorData {
     pub voice_track: Option<u32>,
     /// The clip's other audio tracks (an imported clip's): the editor shows a slider for each.
     pub extra_tracks: Vec<u32>,
+    /// The waveforms saved the last time (`save_editor_wave`), of the tracks that have one.
+    pub waves: Vec<TrackUrl>,
     pub duration_ms: u64,
     /// The clip's frame rate (0 when unknown), for stepping one frame at a time.
     pub fps: f64,
@@ -1612,13 +1614,15 @@ pub async fn open_editor(app: AppHandle, id: String) -> Result<EditorData> {
         (library.thumb_path(&id), library.thumb_image_path(&id).is_file())
     };
     let cache_dir = cache_dir(&app)?;
-    let (input, strip) = (clip.path.clone(), filmstrip::strip_dir(&cache_dir, &clip.id));
-    let strip_dir = strip.clone();
+    let strip = filmstrip::strip_dir(&cache_dir, &clip.id);
+    let (of, strip_dir) = (clip.clone(), strip.clone());
     // How many audio tracks the file has: an imported clip may have more than Klipt records.
-    let (info, frames) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+    let (info, frames, waves) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         editor::remove_pieces(&cache_dir);
         filmstrip::mark_opened(&strip_dir);
-        Ok((crate::ffmpeg::probe(&tools, &input)?, filmstrip::ready_frames(&strip_dir)))
+        let info = crate::ffmpeg::probe(&tools, &of.path)?;
+        let waves = editor::saved_waves(&of.path, 0..info.audio_tracks, &cache_dir, &of.id);
+        Ok((info, filmstrip::ready_frames(&strip_dir), waves))
     })
     .await
     .map_err(|e| AppError::Internal(format!("editor setup failed: {e}")))??;
@@ -1644,6 +1648,7 @@ pub async fn open_editor(app: AppHandle, id: String) -> Result<EditorData> {
         mic_track: tracks.mic,
         voice_track: tracks.voice,
         extra_tracks: tracks.extra,
+        waves: track_urls(&app, waves),
         video_path: clip.path.clone(),
         clip: ClipView { clip, file_missing: false, thumb_path: thumb.is_file().then_some(thumb) },
         duration_ms,
@@ -1698,6 +1703,22 @@ pub async fn editor_sound_piece(app: AppHandle, id: String, tracks: Vec<u32>, in
         .await
         .map_err(|e| AppError::Internal(format!("editor sound failed: {e}")))??;
     Ok(track_urls(&app, files))
+}
+
+/// Keeps the waveform of audio track `track` of a clip for its next opening: `wave` is base64, a
+/// byte per value.
+#[tauri::command]
+pub async fn save_editor_wave(app: AppHandle, id: String, track: u32, wave: String) -> Result<()> {
+    use base64::Engine;
+    let wave = base64::engine::general_purpose::STANDARD
+        .decode(wave)
+        .map_err(|e| AppError::Internal(format!("waveform: {e}")))?;
+    // Deleted meanwhile: nothing would clean up after it.
+    lock(&app.state::<AppState>().library).get(&id)?;
+    let cache_dir = cache_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || editor::save_wave(&cache_dir, &id, track, &wave))
+        .await
+        .map_err(|e| AppError::Internal(format!("saving a waveform failed: {e}")))?
 }
 
 /// Makes the rest of the filmstrip of the clip open in the editor, in the background. Asked for

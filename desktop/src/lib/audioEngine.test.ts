@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AudioEngine, DECODED_AUDIO_BUDGET, previewSampleRate } from "./audioEngine";
+import { AudioEngine, DECODED_AUDIO_BUDGET, FINE_PEAK_BUCKETS, previewSampleRate } from "./audioEngine";
 
 const skip = [
   { start: 0, end: 2000 },
@@ -345,6 +345,26 @@ describe("peaks", () => {
     });
     engine = new AudioEngine(() => ({ ...f.ctx, decodeAudioData }) as unknown as AudioContext);
     expect(await engine.load([{ key: "game", url: "game" }])).toEqual(["game"]);
+    expect(engine.peaks("game", 2)).toBeNull();
+  });
+
+  it("shows a saved waveform before the track is loaded, and doesn't read the samples again", async () => {
+    stubFetch();
+    const f = fakeContext();
+    const engine = new AudioEngine(() => f.ctx as unknown as AudioContext);
+    const wave = new Float32Array(FINE_PEAK_BUCKETS);
+    wave[FINE_PEAK_BUCKETS - 1] = 0.75;
+    engine.setWave("game", wave);
+    engine.setWave("mic", new Float32Array(3));
+    expect([engine.hasSavedWave("game"), engine.hasSavedWave("mic")]).toEqual([true, false]);
+    expect(Array.from(engine.peaks("game", 2)!)).toEqual([0, 0.75]);
+    expect(engine.peaks("mic", 2)).toBeNull();
+    // Part of it finer than that needs the samples.
+    expect(engine.peaksRange("game", 0, 0.5, 2)).toBeNull();
+    await engine.load([{ key: "game", url: "game" }, { key: "mic", url: "mic" }]);
+    expect(Array.from(engine.peaks("game", 2)!)).toEqual([0, 0.75]);
+    expect(Array.from(engine.peaks("mic", 2)!)).toEqual([0.5, 1]);
+    engine.close();
     expect(engine.peaks("game", 2)).toBeNull();
   });
 

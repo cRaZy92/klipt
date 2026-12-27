@@ -525,6 +525,8 @@ export interface EditorData {
   voiceTrack: number | null;
   /** The clip's other audio tracks (an imported clip's), each with its own slider. */
   extraTracks: number[];
+  /** The waveforms saved the last time (`saveEditorWave`), of the tracks that have one. */
+  waves: TrackUrl[];
   durationMs: number;
   /** The clip's frame rate; 0 when unknown. */
   fps: number;
@@ -1126,6 +1128,8 @@ export const api = {
   /** 30 s of the open clip's sound (`PIECE_MS`), as raw samples per track, to play until then. */
   editorSoundPiece: (id: string, tracks: number[], index: number) =>
     invoke<TrackUrl[]>("editor_sound_piece", { id, tracks, index }),
+  /** Keeps a track's waveform (`packPeaks`, as base64) for the clip's next opening. */
+  saveEditorWave: (id: string, track: number, wave: string) => invoke<void>("save_editor_wave", { id, track, wave }),
   startFilmstrip: (id: string) => invoke<void>("start_filmstrip", { id }),
   closeEditor: (id: string) => invoke<void>("close_editor", { id }),
   /** Saves the trim and volumes, and the thumbnail frame (null = automatic). */

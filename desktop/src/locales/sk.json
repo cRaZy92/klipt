@@ -414,7 +414,7 @@
   "editor.advancedTitle": "Viac nástrojov: priblíženie, titulky, rozmazanie, meme efekty, klávesy, hlasitosť častí",
   "editor.audio.decoding": "Dekóduje sa zvuk…",
   "editor.audio.loading": "Načítava sa zvuk…",
-  "editor.audio.meanwhile": "Upravovať a prehrávať sa už dá. Zvukové stopy sa zobrazia po načítaní zvuku",
+  "editor.audio.meanwhile": "Upravovať a prehrávať sa už dá. Zvyšok zvuku sa ešte načítava",
   "editor.audio.playAfter": "Prehrávanie začne po načítaní zvuku",
   "editor.backToClips": "Späť na klipy",
   "editor.blur": "Rozmazanie",

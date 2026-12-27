@@ -139,6 +139,35 @@ pub fn remove_pieces(cache_dir: &Path) {
     }
 }
 
+/// How many values a saved waveform has, a byte each (`FINE_PEAK_BUCKETS` in the UI).
+const WAVE_BUCKETS: usize = 1 << 18;
+
+/// The saved waveform of audio track `track` of clip `id`: `<cache>/edit/<id>-wave<track>.bin`.
+fn wave_path(cache_dir: &Path, id: &str, track: u32) -> PathBuf {
+    cache_dir.join("edit").join(format!("{id}-wave{track}.bin"))
+}
+
+/// Keeps the waveform the editor drew for a track, so the clip's next opening shows it at once:
+/// making it takes decoding all of the track.
+pub fn save_wave(cache_dir: &Path, id: &str, track: u32, wave: &[u8]) -> Result<()> {
+    if wave.len() != WAVE_BUCKETS {
+        return Err(AppError::Internal(format!("a waveform of {} values", wave.len())));
+    }
+    let out = wave_path(cache_dir, id, track);
+    fs::create_dir_all(cache_dir.join("edit"))?;
+    // Never half-written under its own name.
+    let temp = out.with_extension("tmp");
+    fs::write(&temp, wave).and_then(|_| fs::rename(&temp, &out)).inspect_err(|_| {
+        let _ = fs::remove_file(&temp);
+    })?;
+    Ok(())
+}
+
+/// The saved waveforms there are of `tracks` of a clip, if they still match its file.
+pub fn saved_waves(input: &Path, tracks: impl IntoIterator<Item = u32>, cache_dir: &Path, id: &str) -> Vec<(u32, PathBuf)> {
+    tracks.into_iter().map(|t| (t, wave_path(cache_dir, id, t))).filter(|(_, wave)| is_fresh(wave, input)).collect()
+}
+
 /// The one copying of a clip's audio tracks (`prepare_audio`) that may run: starting another stops
 /// it, and so does closing its editor. It reads most of the recording, which nobody waits for then.
 #[derive(Default)]
@@ -240,16 +269,16 @@ pub fn forget_upload_export(library: &Library, cache_dir: &Path, id: &str) -> Re
     library.set_upload_progress(id, None)
 }
 
-/// Best-effort cleanup of the editor's cached audio of a clip that was removed.
+/// Best-effort cleanup of the editor's cached audio and waveforms of a clip that was removed.
 pub fn remove_edit_cache(cache_dir: &Path, id: &str) {
     let (game, mic) = edit_audio_paths(cache_dir, id);
     let mut files = vec![game, mic, voice_audio_path(cache_dir, id)];
-    // An imported clip's other tracks: <id>-track<n>.m4a.
-    let prefix = format!("{id}-track");
+    // An imported clip's other tracks, and the waveforms: <id>-track<n>.m4a, <id>-wave<n>.bin.
+    let (track, wave) = (format!("{id}-track"), format!("{id}-wave"));
     if let Ok(entries) = fs::read_dir(cache_dir.join("edit")) {
         files.extend(
             entries.flatten().map(|e| e.path()).filter(|p| {
-                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".m4a"))
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&track) || n.starts_with(&wave))
             }),
         );
     }
@@ -414,6 +443,31 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let files = audio_files(Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "s");
         assert!(prepare_audio(&tools(), fixture(), files, 0, &c, &mut |_| {}).is_err(), "no track is tried on its own then");
+    }
+
+    #[test]
+    fn saved_waveforms_are_there_until_the_clip_changes_or_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("clip.mp4");
+        fs::write(&input, b"video").unwrap();
+        set_mtime(&input, SystemTime::now() - Duration::from_secs(60));
+        let saved = |id: &str| saved_waves(&input, [0, 1, 2], dir.path(), id).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        assert!(saved("c").is_empty());
+        let wave = vec![7u8; WAVE_BUCKETS];
+        save_wave(dir.path(), "c", 0, &wave).unwrap();
+        save_wave(dir.path(), "c", 2, &wave).unwrap();
+        save_wave(dir.path(), "other", 1, &wave).unwrap();
+        assert!(save_wave(dir.path(), "c", 1, &wave[1..]).is_err(), "not a whole waveform");
+        assert_eq!(saved("c"), [0, 2]);
+        assert_eq!(fs::read(&saved_waves(&input, [2], dir.path(), "c")[0].1).unwrap(), wave);
+        assert_eq!(fs::read_dir(dir.path().join("edit")).unwrap().count(), 3, "nothing half-written stays");
+
+        set_mtime(&input, SystemTime::now() + Duration::from_secs(60));
+        assert!(saved("c").is_empty(), "the clip's file changed");
+        set_mtime(&input, SystemTime::now() - Duration::from_secs(60));
+        remove_edit_cache(dir.path(), "c");
+        assert!(saved("c").is_empty());
+        assert_eq!(saved("other"), [1]);
     }
 
     #[test]

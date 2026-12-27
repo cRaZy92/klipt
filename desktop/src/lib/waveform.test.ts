@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { peaks, peaksInSteps, poolPeaks, STEP_SAMPLES, windowPeaks } from "./waveform";
+import { packPeaks, peaks, peaksInSteps, poolPeaks, STEP_SAMPLES, toBase64, unpackPeaks, windowPeaks } from "./waveform";
 
 describe("peaks", () => {
   it("takes the max absolute sample per bucket", () => {
@@ -89,5 +89,19 @@ describe("windowPeaks", () => {
   it("is empty with nothing to draw", () => {
     expect(windowPeaks(new Float32Array(0), 0, 1, 10).every((v) => v === 0)).toBe(true);
     expect(windowPeaks(p, 0, 1, 0)).toHaveLength(0);
+  });
+});
+
+describe("saving peaks", () => {
+  it("gives them back as good as they can be seen", () => {
+    const peaks = new Float32Array([0, 0.001, 0.25, 0.5, 0.999, 1, 1.3]);
+    const back = unpackPeaks(packPeaks(peaks));
+    peaks.forEach((p, i) => expect(Math.abs(back[i] - Math.min(1, p))).toBeLessThan(1 / 500));
+  });
+
+  it("sends any number of bytes", () => {
+    const bytes = Uint8Array.from({ length: 100_000 }, (_, i) => i % 256);
+    expect(Uint8Array.from(atob(toBase64(bytes)), (c) => c.charCodeAt(0))).toEqual(bytes);
+    expect(toBase64(new Uint8Array(0))).toBe("");
   });
 });

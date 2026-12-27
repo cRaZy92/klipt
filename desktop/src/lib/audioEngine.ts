@@ -68,6 +68,8 @@ export class AudioEngine {
   /** The muted and turned-down parts per track key (that track's own). */
   private partLists = new Map<string, AudioRange[]>();
   private peakCache = new Map<string, Float32Array>();
+  /** Per track, its waveform (FINE_PEAK_BUCKETS) from the last time the clip was open. */
+  private savedWaves = new Map<string, Float32Array>();
   /** Per track, the last part's peaks `peaksRange` made (one, so panning doesn't pile them up). */
   private windowCache = new Map<string, { id: string; peaks: Float32Array }>();
   private segments: Segment[] = [];
@@ -126,6 +128,15 @@ export class AudioEngine {
     }
     track.pieces.set(index, buffer);
     if (this.playing) this.start(track, buffer, this.joinAt(), index * PIECE_MS, PIECE_MS);
+  }
+
+  /** The waveform of track `key` saved the last time: `peaks` has it before the track is loaded. */
+  setWave(key: string, wave: Float32Array) {
+    if (wave.length === FINE_PEAK_BUCKETS) this.savedWaves.set(key, wave);
+  }
+
+  hasSavedWave(key: string): boolean {
+    return this.savedWaves.has(key);
   }
 
   /** Forgets piece `index` of every track (one that plays now plays on). */
@@ -207,10 +218,12 @@ export class AudioEngine {
           this.takeOver(this.track(key), buffer);
           // The waveform now, in steps: read all at once when it's first drawn, a long recording
           // froze the window.
-          const wave = await peaksInSteps(channelsOf(buffer), FINE_PEAK_BUCKETS, async () => {
-            await nextTask();
-            signal.throwIfAborted();
-          });
+          const wave =
+            this.savedWaves.get(key) ??
+            (await peaksInSteps(channelsOf(buffer), FINE_PEAK_BUCKETS, async () => {
+              await nextTask();
+              signal.throwIfAborted();
+            }));
           this.peakCache.set(`${key}:${FINE_PEAK_BUCKETS}`, wave);
           return null;
         } catch {
@@ -222,20 +235,19 @@ export class AudioEngine {
   }
 
   /**
-   * Waveform peaks of a loaded track, cached per key and bucket count; null if not loaded. `load`
-   * read the samples into FINE_PEAK_BUCKETS; a count that divides it is pooled from that.
+   * Waveform peaks of a track, cached per key and bucket count; null if it's neither loaded nor
+   * has a saved waveform. `load` read the samples into FINE_PEAK_BUCKETS; a count that divides it is
+   * pooled from that.
    */
   peaks(key: string, buckets: number): Float32Array | null {
-    const buffer = this.tracks.get(key)?.buffer;
-    if (!buffer) return null;
     const id = `${key}:${buckets}`;
-    let cached = this.peakCache.get(id);
-    if (!cached) {
-      const fine = this.peakCache.get(`${key}:${FINE_PEAK_BUCKETS}`);
-      cached = (fine && poolPeaks(fine, buckets)) ?? peaks(channelsOf(buffer), buckets);
-      this.peakCache.set(id, cached);
-    }
-    return cached;
+    const cached = this.peakCache.get(id);
+    if (cached) return cached;
+    const buffer = this.tracks.get(key)?.buffer;
+    const fine = this.peakCache.get(`${key}:${FINE_PEAK_BUCKETS}`) ?? this.savedWaves.get(key);
+    const made = (fine && poolPeaks(fine, buckets)) ?? (buffer ? peaks(channelsOf(buffer), buckets) : null);
+    if (made) this.peakCache.set(id, made);
+    return made;
   }
 
   /**
@@ -351,6 +363,7 @@ export class AudioEngine {
     this.tracks.clear();
     this.partLists.clear();
     this.peakCache.clear();
+    this.savedWaves.clear();
     this.windowCache.clear();
   }
 }

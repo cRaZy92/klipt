@@ -64,6 +64,24 @@ export function poolPeaks(fine: Float32Array, buckets: number): Float32Array | n
   return out;
 }
 
+/** Peaks as a byte each, to save them: finer than a lane can show. */
+export function packPeaks(peaks: Float32Array): Uint8Array {
+  return Uint8Array.from(peaks, (p) => Math.round(Math.min(1, p) * 255));
+}
+
+/** What `packPeaks` gave, as peaks again. */
+export function unpackPeaks(bytes: Uint8Array): Float32Array {
+  return Float32Array.from(bytes, (b) => b / 255);
+}
+
+/** `bytes` as base64, how they're sent to the core. */
+export function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  // In parts: a call takes only so many arguments.
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
 /**
  * One value per pixel for a lane `width` pixels wide showing the share `from`–`to` (0–1) of the
  * clip: the loudest bucket under each pixel, or the bucket a pixel falls in where there are fewer

@@ -23,6 +23,7 @@
   import { exportFileName, formatSize, hueOf } from "../lib/format";
   import { EXPORT_QUALITIES, loadExportQuality, saveExportQuality, type ExportQuality } from "../lib/exportQuality";
   import { LONG_MS, SoundPieces } from "../lib/soundPieces";
+  import { packPeaks, toBase64, unpackPeaks } from "../lib/waveform";
   import { frameUrl, previewIndex } from "../lib/filmstrip";
   import { clampTrim, formatClock, markIn, markOut, savedTrim, type TrimRange } from "../lib/trim";
   import {
@@ -162,6 +163,8 @@
   const engine = new AudioEngine();
   /** The tracks are decoded (or failed): the waveforms are there. */
   let audioReady = $state(false);
+  /** The waveforms saved the last time are there (of the tracks that have one). */
+  let wavesLoaded = $state(false);
   /** The engine takes the sliders and muted parts (its tracks may still be loading). */
   let engineOpen = $state(false);
   /** A long recording's sound around the playhead, until the whole tracks are loaded. */
@@ -679,9 +682,9 @@
   const peakBuckets = $derived(
     Math.min(FINE_PEAK_BUCKETS, PEAK_BUCKETS * 2 ** Math.ceil(Math.log2(viewScale(timelineView, duration)))),
   );
-  /** Each track's waveform, once the audio is decoded (null for a track that failed). */
+  /** Each track's waveform, once the audio is decoded or it was saved before (else null). */
   const lanePeaks = $derived<Record<string, Float32Array | null>>(
-    audioReady && data ? Object.fromEntries(audioTracks(data).map((t) => [t.key, engine.peaks(t.key, peakBuckets)])) : {},
+    (audioReady || wavesLoaded) && data ? Object.fromEntries(audioTracks(data).map((t) => [t.key, engine.peaks(t.key, peakBuckets)])) : {},
   );
 
   /** A track's slider (0–200) by its engine key. */
@@ -751,6 +754,7 @@
    * that takes a while, so its sound plays from pieces around the playhead meanwhile.
    */
   async function loadAudio(d: EditorData) {
+    const waves = loadWaves(d);
     try {
       const all = audioTracks(d);
       // A long recording is decoded at a lower rate, so all its tracks fit in memory.
@@ -765,6 +769,7 @@
       const urls = new Map(files.map((f) => [f.track, f.url]));
       unreadable = all.filter((tr) => !urls.has(tr.track)).map((tr) => tr.track);
       const tracks = audioTracks(d);
+      await waves;
       const failed = await engine.load(
         tracks.map((tr) => ({ key: tr.key, url: urls.get(tr.track)! })),
         (loaded, total) => {
@@ -775,6 +780,7 @@
       for (const tr of tracks) {
         if (failed.includes(tr.key)) toast(t("editor.trackFailed", { track: tr.label }), "error");
       }
+      if (d.durationMs > LONG_MS) saveWaves(tracks);
     } catch {
       // No sound at all (e.g. Web Audio isn't available): the video still plays, silently.
       if (closed) return;
@@ -785,6 +791,32 @@
     soundPieces?.stop();
     soundPieces = null;
     audioReady = true;
+  }
+
+  /** Shows the waveforms saved the last time, while the sound itself still loads. */
+  async function loadWaves(d: EditorData) {
+    await Promise.all(
+      audioTracks(d).map(async ({ key, track }) => {
+        const url = d.waves.find((w) => w.track === track)?.url;
+        if (!url) return;
+        try {
+          const response = await fetch(url);
+          if (response.ok && !closed) engine.setWave(key, unpackPeaks(new Uint8Array(await response.arrayBuffer())));
+        } catch {
+          // Made again from the sound.
+        }
+      }),
+    );
+    wavesLoaded = true;
+  }
+
+  /** Keeps the waveforms that had to be made, for the next time the clip is opened. */
+  function saveWaves(tracks: { key: string; track: number }[]) {
+    for (const { key, track } of tracks) {
+      const wave = engine.hasSavedWave(key) ? null : engine.peaks(key, FINE_PEAK_BUCKETS);
+      // Not worth a message: they're only made again the next time.
+      if (wave) api.saveEditorWave(clip.id, track, toBase64(packPeaks(wave))).catch(() => {});
+    }
   }
 
   /** Loads piece `index` of the sound of `tracks` into the engine. */

@@ -275,6 +275,7 @@ pub fn run() {
             commands::open_editor,
             commands::load_editor_audio,
             commands::editor_sound_piece,
+            commands::save_editor_wave,
             commands::start_filmstrip,
             commands::close_editor,
             commands::save_edit,

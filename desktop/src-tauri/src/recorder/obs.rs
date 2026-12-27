@@ -4,7 +4,7 @@
 //! One helper process per recording session. Its stderr (libobs logs) is always drained into the
 //! app log, because a full pipe would block libobs threads.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -180,7 +180,7 @@ impl Helper {
         };
 
         thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(|l| l.ok()) {
+            for line in crate::text_pipe::lines(stderr) {
                 crate::elog!("klipt-recorder: {line}");
             }
         });
@@ -188,7 +188,7 @@ impl Helper {
         let (reply_tx, replies) = mpsc::channel();
         let events = tx.clone();
         thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+            for line in crate::text_pipe::lines(stdout) {
                 let Some(event) = parse_event_line(&line) else {
                     crate::elog!("klipt: unexpected line from klipt-recorder: {line}");
                     continue;

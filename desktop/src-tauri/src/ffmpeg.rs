@@ -228,7 +228,6 @@ pub fn write_mp4_progress(
     stop: &std::sync::atomic::AtomicBool,
     mut progress: impl FnMut(f64),
 ) -> Result<()> {
-    use std::io::{BufRead, BufReader, Read};
     use std::sync::atomic::Ordering;
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir)?;
@@ -242,14 +241,10 @@ pub fn write_mp4_progress(
         .spawn()
         .map_err(|e| AppError::ToolFailed { tool: "ffmpeg", detail: format!("can't start {}: {e}", tools.ffmpeg.display()) })?;
     // stderr on its own thread, so a chatty ffmpeg can't block on a full pipe.
-    let mut stderr = child.stderr.take().expect("piped");
-    let stderr_reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
+    let stderr = child.stderr.take().expect("piped");
+    let stderr_reader = std::thread::spawn(move || crate::text_pipe::read_all(stderr));
     let mut stopped = false;
-    for line in BufReader::new(child.stdout.take().expect("piped")).lines().map_while(std::result::Result::ok) {
+    for line in crate::text_pipe::lines(child.stdout.take().expect("piped")) {
         if stop.load(Ordering::SeqCst) {
             stopped = true;
             let _ = child.kill();
@@ -467,20 +462,15 @@ fn os_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Vec<OsString> {
 /// Runs ffmpeg (with `-progress pipe:1` among `args`) without a console window, reporting 0..=1
 /// of `duration_ms` through `progress` as it goes.
 fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &mut dyn FnMut(f64)) -> Result<()> {
-    use std::io::{BufRead, BufReader, Read};
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     in_background(&mut command);
     let fail = |detail: String| AppError::ToolFailed { tool: "ffmpeg", detail };
     let mut child = command.spawn().map_err(|e| fail(format!("can't start {}: {e}", program.display())))?;
     // stderr on its own thread, so a chatty ffmpeg can't block on a full pipe.
-    let mut stderr = child.stderr.take().expect("piped");
-    let stderr_reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
-    for line in BufReader::new(child.stdout.take().expect("piped")).lines().map_while(std::result::Result::ok) {
+    let stderr = child.stderr.take().expect("piped");
+    let stderr_reader = std::thread::spawn(move || crate::text_pipe::read_all(stderr));
+    for line in crate::text_pipe::lines(child.stdout.take().expect("piped")) {
         // out_time_us (and the misnamed out_time_ms) are both microseconds.
         let us = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms="));
         if let (Some(us), true) = (us.and_then(|v| v.trim().parse::<f64>().ok()), duration_ms > 0) {

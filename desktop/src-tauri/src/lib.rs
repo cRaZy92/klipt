@@ -42,6 +42,7 @@ pub mod recorder;
 pub mod resources;
 pub mod screenshot;
 pub mod subtitles;
+mod text_pipe;
 pub mod server_clips;
 pub mod settings;
 pub mod site;

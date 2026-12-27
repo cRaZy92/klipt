@@ -5,7 +5,6 @@
 //! - SIGINT stops it; after 5 s the child is killed through its handle.
 //! - KMS capture (`-w <monitor>`) that exits non-zero within 3 s is retried once with the portal.
 
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -21,6 +20,7 @@ use nix::unistd::Pid;
 
 use super::{send, AudioDevice, Display, EventSink, RecordConfig, RecorderBackend, RecorderEvent};
 use crate::errors::{AppError, Result};
+use crate::text_pipe;
 
 pub const PROGRAM: &str = "gpu-screen-recorder";
 /// Name of the portal session token file in the app data dir.
@@ -171,12 +171,9 @@ pub(crate) fn kscreen_primary() -> Option<String> {
 /// `timeout` (then it's killed). A wedged helper must not block the recorder thread forever.
 pub(crate) fn stdout_within(cmd: &mut Command, timeout: Duration) -> std::io::Result<String> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let mut stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
+    let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
     // Read on a thread so a large answer can't fill the pipe while this waits.
-    let reader = thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stdout, &mut text).map(|_| text)
-    });
+    let reader = thread::spawn(move || text_pipe::read_all(stdout));
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait()? {
@@ -190,7 +187,7 @@ pub(crate) fn stdout_within(cmd: &mut Command, timeout: Duration) -> std::io::Re
             }
         }
     }
-    reader.join().map_err(|_| std::io::Error::other("stdout reader panicked"))?
+    reader.join().map_err(|_| std::io::Error::other("stdout reader panicked"))
 }
 
 /// A stdout line from gsr that names an existing `.mp4` file is a finished save.
@@ -323,7 +320,7 @@ fn spawn_child(
     if let Some(stdout) = child.stdout.take() {
         let (tx, recordings_dir) = (tx.clone(), recordings_dir.to_path_buf());
         thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+            for line in text_pipe::lines(stdout) {
                 match classify_stdout_line(&line, &recordings_dir) {
                     Some(event) => send(&tx, event),
                     None => crate::elog!("gsr: {line}"),
@@ -334,7 +331,7 @@ fn spawn_child(
     if let Some(stderr) = child.stderr.take() {
         let (encoder_failed, tx) = (encoder_failed.clone(), tx.clone());
         thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(|l| l.ok()) {
+            for line in text_pipe::lines(stderr) {
                 if is_encoder_failure(&line) {
                     encoder_failed.store(true, Ordering::SeqCst);
                 }
@@ -810,6 +807,38 @@ while :; do sleep 0.05; done
         backend.stop().unwrap();
         assert_eq!(next(&rx), RecorderEvent::Exited { code: Some(0) });
         assert!(matches!(backend.save(), Err(AppError::NotRecording)));
+    }
+
+    /// Window titles, device names and driver messages aren't always valid UTF-8. One such line
+    /// used to end the reading: gsr was then killed by its next line, and saves went unnoticed.
+    #[test]
+    fn output_that_is_not_utf8_does_not_end_the_recording() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("fake-gsr.sh");
+        std::fs::write(
+            &script,
+            r#"#!/bin/sh
+prev=; for a; do [ "$prev" = -o ] && out=$a; prev=$a; done
+printf 'bad \377\376 name\n'; printf 'bad \377\376 name\n' >&2
+trap 'echo saving >&2; f="$out/clip.mp4"; : > "$f"; echo "$f"' USR1
+trap 'exit 0' INT
+while :; do sleep 0.05; echo working; echo working >&2; done
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut backend = GsrBackend::with_program(script, dir.path());
+        let rx = backend.events();
+        let c = RecordConfig { output_dir: dir.path().join("out"), ..cfg() };
+        backend.start(&c).unwrap();
+        assert_eq!(next(&rx), RecorderEvent::Started { encoder: "h264".into() });
+        thread::sleep(Duration::from_millis(500)); // the script prints a few more lines
+        backend.save().unwrap();
+        let clip = c.output_dir.join("clip.mp4");
+        assert_eq!(next(&rx), RecorderEvent::Saved { path: clip, duration_ms: None });
+        backend.stop().unwrap();
+        assert_eq!(next(&rx), RecorderEvent::Exited { code: Some(0) });
     }
 
     #[test]

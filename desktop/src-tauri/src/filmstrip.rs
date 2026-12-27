@@ -2,7 +2,6 @@
 //! so the timeline can show frames and scrub without decoding the video.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -195,18 +194,14 @@ pub fn extract(
         .spawn()
         .map_err(|e| AppError::ToolFailed { tool: "ffmpeg", detail: format!("can't start {}: {e}", tools.ffmpeg.display()) })?;
     // stderr on its own thread, so a chatty ffmpeg can't block on a full pipe.
-    let mut stderr = child.stderr.take().expect("piped");
-    let stderr_reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
+    let stderr = child.stderr.take().expect("piped");
+    let stderr_reader = std::thread::spawn(move || crate::text_pipe::read_all(stderr));
     // Progress lines are read on their own thread, so a stop is noticed within a few
     // milliseconds even while ffmpeg is quiet (it is niced, and may be slow to print).
     let stdout = child.stdout.take().expect("piped");
     let (lines_tx, lines_rx) = std::sync::mpsc::channel::<String>();
     let stdout_reader = std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
+        for line in crate::text_pipe::lines(stdout) {
             if lines_tx.send(line).is_err() {
                 break;
             }

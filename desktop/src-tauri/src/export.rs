@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -803,14 +802,10 @@ pub(crate) fn run(tools: &Tools, args: &[String], cwd: &Path, expected_us: f64, 
     let fail = |detail: String| AppError::ToolFailed { tool: "ffmpeg", detail };
     let mut child = command.spawn().map_err(|e| fail(format!("can't start {}: {e}", tools.ffmpeg.display())))?;
     // Drain stderr on its own thread so a full pipe can't stall ffmpeg.
-    let mut stderr = child.stderr.take().expect("piped");
-    let stderr_reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text);
-        text
-    });
+    let stderr = child.stderr.take().expect("piped");
+    let stderr_reader = std::thread::spawn(move || crate::text_pipe::read_all(stderr));
     let stdout = child.stdout.take().expect("piped");
-    for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+    for line in crate::text_pipe::lines(stdout) {
         // out_time_us (and the misnamed out_time_ms) are both microseconds.
         let us = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms="));
         if let Some(us) = us.and_then(|v| v.trim().parse::<f64>().ok()) {

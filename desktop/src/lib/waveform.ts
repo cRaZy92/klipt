@@ -1,19 +1,47 @@
 // Waveform peaks: per bucket, the loudest absolute sample over all channels.
 
+/** Raises buckets `from`–`to` of `out` to the loudest sample of `channel` under each. */
+function fill(out: Float32Array, channel: Float32Array, length: number, from: number, to: number) {
+  const buckets = out.length;
+  for (let b = from; b < to; b++) {
+    const end = Math.min(channel.length, Math.floor(((b + 1) * length) / buckets));
+    let max = out[b];
+    for (let i = Math.floor((b * length) / buckets); i < end; i++) {
+      const v = Math.abs(channel[i]);
+      if (v > max) max = v;
+    }
+    out[b] = max;
+  }
+}
+
+const longest = (channels: Float32Array[]) => channels.reduce((max, c) => Math.max(max, c.length), 0);
+
 /** `buckets` values in 0–1; empty when there are no buckets or no samples. */
 export function peaks(channels: Float32Array[], buckets: number): Float32Array {
-  const length = channels.reduce((max, c) => Math.max(max, c.length), 0);
+  const length = longest(channels);
   if (buckets <= 0 || length === 0) return new Float32Array(0);
   const out = new Float32Array(buckets);
+  for (const channel of channels) fill(out, channel, length, 0, buckets);
+  return out;
+}
+
+/** The samples `peaksInSteps` reads at a time: a few milliseconds' work. */
+export const STEP_SAMPLES = 2 ** 20;
+
+/**
+ * What `peaks` gives, read a step at a time with `pause` awaited between the steps, so the window
+ * keeps drawing and answering meanwhile: an hour of sound is hundreds of millions of samples.
+ * `pause` may throw to give up.
+ */
+export async function peaksInSteps(channels: Float32Array[], buckets: number, pause: () => Promise<void>): Promise<Float32Array> {
+  const length = longest(channels);
+  if (buckets <= 0 || length === 0) return new Float32Array(0);
+  const out = new Float32Array(buckets);
+  const step = Math.max(1, Math.floor((buckets * STEP_SAMPLES) / length));
   for (const channel of channels) {
-    for (let b = 0; b < buckets; b++) {
-      const end = Math.min(channel.length, Math.floor(((b + 1) * length) / buckets));
-      let max = out[b];
-      for (let i = Math.floor((b * length) / buckets); i < end; i++) {
-        const v = Math.abs(channel[i]);
-        if (v > max) max = v;
-      }
-      out[b] = max;
+    for (let b = 0; b < buckets; b += step) {
+      if (b > 0 || channel !== channels[0]) await pause();
+      fill(out, channel, length, b, Math.min(buckets, b + step));
     }
   }
   return out;

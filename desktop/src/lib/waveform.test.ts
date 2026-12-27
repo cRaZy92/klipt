@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { peaks, poolPeaks, windowPeaks } from "./waveform";
+import { peaks, peaksInSteps, poolPeaks, STEP_SAMPLES, windowPeaks } from "./waveform";
 
 describe("peaks", () => {
   it("takes the max absolute sample per bucket", () => {
@@ -25,6 +25,35 @@ describe("peaks", () => {
     expect(out).toHaveLength(4);
     expect(Array.from(out).filter((v) => v === 0).length).toBeGreaterThan(0);
     expect(Math.max(...out)).toBe(1);
+  });
+});
+
+describe("peaksInSteps", () => {
+  const wave = (n: number, f: number) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * f));
+
+  it("gives what peaks does, pausing between the steps", async () => {
+    // Two and a half steps a channel, the second channel a little shorter.
+    const channels = [wave(STEP_SAMPLES * 2.5, 0.37), wave(STEP_SAMPLES * 2.5 - 777, 0.011)];
+    let pauses = 0;
+    const out = await peaksInSteps(channels, 4096, async () => void pauses++);
+    expect(out).toEqual(peaks(channels, 4096));
+    expect(pauses).toBe(5);
+  });
+
+  it("does a short sound in one step per channel, and nothing for no sound", async () => {
+    const pause = async () => {
+      throw new Error("paused");
+    };
+    expect(Array.from(await peaksInSteps([new Float32Array([0, 0.5, -1, 0.25])], 2, pause))).toEqual([0.5, 1]);
+    expect(await peaksInSteps([], 4, pause)).toHaveLength(0);
+    expect(await peaksInSteps([new Float32Array(0)], 4, pause)).toHaveLength(0);
+  });
+
+  it("gives up when the pause says so", async () => {
+    const stop = async () => {
+      throw new Error("closed");
+    };
+    await expect(peaksInSteps([wave(STEP_SAMPLES * 2, 0.1)], 64, stop)).rejects.toThrow("closed");
   });
 });
 

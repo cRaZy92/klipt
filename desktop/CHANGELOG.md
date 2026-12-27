@@ -39,6 +39,7 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - The editor no longer stutters while it saves an edit, and a long recording's timeline pictures
   take less work to make.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.
+- The editor freezes far less when a long recording's sound has loaded.
 
 ## 1.16.0 — 2026-12-13
 

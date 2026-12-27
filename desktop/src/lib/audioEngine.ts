@@ -3,7 +3,7 @@
 
 import { clipMsAt, schedule, segmentAt, type Segment, AUDIO_LEAD_MS } from "./playSchedule";
 import type { TrimRange } from "./trim";
-import { peaks, poolPeaks } from "./waveform";
+import { peaks, peaksInSteps, poolPeaks } from "./waveform";
 import type { AudioRange } from "./api";
 import { gainPoints } from "./audioParts";
 
@@ -100,6 +100,12 @@ export class AudioEngine {
           const buffer = await ctx.decodeAudioData(data);
           // Closed meanwhile: a decoded track is far too big to keep around.
           signal.throwIfAborted();
+          // The waveform now, in steps: read all at once when it's first drawn, a long recording
+          // froze the window.
+          const wave = await peaksInSteps(channelsOf(buffer), FINE_PEAK_BUCKETS, async () => {
+            await nextTask();
+            signal.throwIfAborted();
+          });
           const gain = ctx.createGain();
           gain.connect(this.master!);
           const parts = ctx.createGain();
@@ -109,6 +115,7 @@ export class AudioEngine {
             if (id.startsWith(`${key}:`)) this.peakCache.delete(id);
           }
           this.windowCache.delete(key);
+          this.peakCache.set(`${key}:${FINE_PEAK_BUCKETS}`, wave);
           return null;
         } catch {
           return key;
@@ -119,8 +126,8 @@ export class AudioEngine {
   }
 
   /**
-   * Waveform peaks of a loaded track, cached per key and bucket count; null if not loaded. The
-   * samples are read once, into FINE_PEAK_BUCKETS; a count that divides it is pooled from that.
+   * Waveform peaks of a loaded track, cached per key and bucket count; null if not loaded. `load`
+   * read the samples into FINE_PEAK_BUCKETS; a count that divides it is pooled from that.
    */
   peaks(key: string, buckets: number): Float32Array | null {
     const track = this.tracks.get(key);
@@ -128,16 +135,8 @@ export class AudioEngine {
     const id = `${key}:${buckets}`;
     let cached = this.peakCache.get(id);
     if (!cached) {
-      const channels = Array.from({ length: track.buffer.numberOfChannels }, (_, i) =>
-        track.buffer.getChannelData(i),
-      );
-      const fineId = `${key}:${FINE_PEAK_BUCKETS}`;
-      let fine = this.peakCache.get(fineId);
-      if (!fine && FINE_PEAK_BUCKETS % buckets === 0) {
-        fine = peaks(channels, FINE_PEAK_BUCKETS);
-        this.peakCache.set(fineId, fine);
-      }
-      cached = (fine && poolPeaks(fine, buckets)) ?? peaks(channels, buckets);
+      const fine = this.peakCache.get(`${key}:${FINE_PEAK_BUCKETS}`);
+      cached = (fine && poolPeaks(fine, buckets)) ?? peaks(channelsOf(track.buffer), buckets);
       this.peakCache.set(id, cached);
     }
     return cached;
@@ -154,7 +153,7 @@ export class AudioEngine {
     const id = `${from}:${to}:${buckets}`;
     const hit = this.windowCache.get(key);
     if (hit?.id === id) return hit.peaks;
-    const channels = Array.from({ length: track.buffer.numberOfChannels }, (_, i) => track.buffer.getChannelData(i));
+    const channels = channelsOf(track.buffer);
     const length = channels.reduce((max, c) => Math.max(max, c.length), 0);
     const start = Math.min(length, Math.max(0, Math.floor(from * length)));
     const end = Math.min(length, Math.max(start, Math.floor(to * length)));
@@ -267,6 +266,25 @@ export class AudioEngine {
     this.peakCache.clear();
     this.windowCache.clear();
   }
+}
+
+/**
+ * Lets the window draw and answer, then carries on. A message, not a timer: those are slowed to
+ * one a second while the window is hidden.
+ */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
+function channelsOf(buffer: AudioBuffer): Float32Array[] {
+  return Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
 }
 
 /** A response's body, reporting the bytes read so far and its size (null when not given). */

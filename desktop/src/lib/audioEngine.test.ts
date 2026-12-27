@@ -235,6 +235,31 @@ describe("peaks", () => {
     expect(engine.peaks("game", 4)).not.toBe(engine.peaks("game", 2));
   });
 
+  it("reads the samples while loading, not when the waveform is first drawn", async () => {
+    const { engine } = await loaded();
+    const { buffer } = (engine as unknown as { tracks: Map<string, { buffer: AudioBuffer }> }).tracks.get("game")!;
+    const read = vi.spyOn(buffer, "getChannelData");
+    expect(Array.from(engine.peaks("game", 2)!)).toEqual([0.5, 1]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("closed while reading the samples: keeps no track", async () => {
+    stubFetch();
+    const f = fakeContext();
+    let engine: AudioEngine;
+    const decodeAudioData = async () => ({
+      numberOfChannels: 2,
+      getChannelData: (channel: number) => {
+        // Closed by the time the second channel's turn comes.
+        if (channel === 1) queueMicrotask(() => engine.close());
+        return new Float32Array(8);
+      },
+    });
+    engine = new AudioEngine(() => ({ ...f.ctx, decodeAudioData }) as unknown as AudioContext);
+    expect(await engine.load([{ key: "game", url: "game" }])).toEqual(["game"]);
+    expect(engine.peaks("game", 2)).toBeNull();
+  });
+
   it("recomputes when the key is reloaded with a different buffer", async () => {
     const { engine } = await loaded();
     const old = engine.peaks("game", 2)!;

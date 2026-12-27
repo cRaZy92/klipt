@@ -3,6 +3,7 @@
 
 const ADVANCED_KEY = "klipt.editorAdvanced";
 const SHARE_KEY = "klipt.editorTimelineShare";
+const HINTS_KEY = "klipt.editorHints";
 
 /** How much of the editor's height the timeline takes at most, until the divider is dragged. */
 export const DEFAULT_TIMELINE_SHARE = 0.42;
@@ -85,5 +86,22 @@ export function saveTimelineShare(share: number): void {
     localStorage.setItem(SHARE_KEY, String(clampShare(share)));
   } catch {
     // Storage blocked: the divider is back at its default next time.
+  }
+}
+
+/** Whether the keyboard shortcuts show under the timeline: hidden at first. */
+export function loadHints(): boolean {
+  try {
+    return localStorage.getItem(HINTS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveHints(on: boolean): void {
+  try {
+    localStorage.setItem(HINTS_KEY, on ? "1" : "0");
+  } catch {
+    // Storage blocked: the shortcuts are hidden again next time.
   }
 }

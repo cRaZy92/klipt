@@ -56,6 +56,7 @@ Measured in Active Matter, at a fixed spot, with FPS uncapped and the GPU at 99%
   ```
   - Each `-a` becomes a separate audio track. Track 1 is system audio and track 2 is the mic.
   - If the mic is off, leave out the second `-a`.
+  - `-s <WxH>` is only passed when the monitor is larger than the chosen resolution: gsr scales up to it as well as down.
   - Portal fallback: `-w portal -restore-portal-session yes -portal-session-token-filepath <app data>/portal-token`.
 - **Control:**
   - **SIGUSR1** saves the replay. gsr prints the saved file path on stdout, which is the "saved" event.

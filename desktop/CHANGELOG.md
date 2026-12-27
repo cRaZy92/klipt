@@ -33,6 +33,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - When a game leaves no video memory for the recorder, Klipt tries the graphics card again for a few
   seconds before it records with the processor (Windows), and no longer opens the screen sharing
   dialog in the middle of a game (Linux).
+- A screen smaller than the chosen resolution, like a Steam Deck's, is recorded at its own size;
+  Klipt used to blow the picture up, which made the graphics card work harder for nothing (Linux).
 - The Feed and your friends' profiles load much faster on a server with many clips.
 - The Feed, profiles and Recently deleted stay smooth however far you scroll, and coming back to a
   long Feed no longer freezes for a moment.

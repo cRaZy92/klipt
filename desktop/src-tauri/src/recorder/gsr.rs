@@ -45,6 +45,16 @@ fn app_sources(kind: &str, apps: &[String]) -> String {
     apps.iter().map(|a| format!("{kind}:{a}")).collect::<Vec<_>>().join("|")
 }
 
+/// The size limit to give gsr (`-s`) when it captures one of `displays`: none if they all fit
+/// already. gsr scales up to the limit as well as down to it, so "1080p" on a 1280x800 screen would
+/// encode 1728x1080: almost twice the pixels, with no more detail in them.
+pub fn size_limit(size: Option<(u32, u32)>, displays: &[Display]) -> Option<(u32, u32)> {
+    let (w, h) = size?;
+    let fits = |d: &Display| (1..=w).contains(&d.width) && (1..=h).contains(&d.height);
+    let all_fit = !displays.is_empty() && displays.iter().all(fits);
+    (!all_fit).then_some((w, h))
+}
+
 /// The gsr command line (without the program name), in the decision record's order.
 pub fn build_args(cfg: &RecordConfig, target: &Target, portal_token: &Path) -> Vec<String> {
     let mut args: Vec<String> = vec!["-w".into()];
@@ -288,6 +298,13 @@ impl GsrBackend {
         Ok(())
     }
 
+    /// The monitors gsr can capture, with the sizes it captures them at (turned ones included).
+    fn monitors(&self) -> Result<Vec<Display>> {
+        let output = stdout_within(Command::new(&self.program).arg("--list-monitors"), LIST_TIMEOUT)
+            .map_err(|e| spawn_error(&self.program, e))?;
+        Ok(parse_monitors(&output))
+    }
+
     fn is_running(&self) -> bool {
         self.run.as_ref().is_some_and(|r| lock(&r.shared.child).is_some())
     }
@@ -444,19 +461,36 @@ impl RecorderBackend for GsrBackend {
         }
         std::fs::create_dir_all(&cfg.output_dir)?;
         std::fs::create_dir_all(cfg.recordings_dir())?;
-        let target = match &cfg.display_id {
-            Some(id) => Target::Monitor(id.clone()),
+        let (target, displays) = match &cfg.display_id {
+            Some(id) => {
+                // Only the size limit needs them, and it works (less well) without.
+                let displays = if cfg.size.is_some() { self.monitors() } else { Ok(vec![]) };
+                let displays = displays.unwrap_or_else(|e| {
+                    crate::elog!("klipt: can't list monitors ({e})");
+                    vec![]
+                });
+                (Target::Monitor(id.clone()), displays)
+            }
             None => match self.list_displays() {
-                Ok(displays) => automatic_monitor(&displays).map_or(Target::Portal, |id| Target::Monitor(id.into())),
+                Ok(displays) => {
+                    let id = automatic_monitor(&displays).map(String::from);
+                    (id.map_or(Target::Portal, Target::Monitor), displays)
+                }
                 Err(e) => {
                     crate::elog!("klipt: can't list monitors ({e}); using the desktop portal");
-                    Target::Portal
+                    (Target::Portal, vec![])
                 }
             },
         };
+        let limited = |to: &[Display]| RecordConfig { size: size_limit(cfg.size, to), ..cfg.clone() };
+        let captured: Vec<Display> = match &target {
+            Target::Monitor(id) => displays.iter().filter(|d| &d.id == id).cloned().collect(),
+            // The user picks one in the portal's dialog.
+            Target::Portal => displays.clone(),
+        };
         let tx = self.sink.current();
         let encoder_failed = Arc::new(AtomicBool::new(false));
-        let first_args = build_args(cfg, &target, &self.portal_token);
+        let first_args = build_args(&limited(&captured), &target, &self.portal_token);
         let recordings_dir = cfg.recordings_dir();
         let child = spawn_child(&self.program, &first_args, &recordings_dir, &tx, &encoder_failed)
             .map_err(|e| spawn_error(&self.program, e))?;
@@ -466,7 +500,7 @@ impl RecorderBackend for GsrBackend {
             restarting: AtomicBool::new(false),
             encoder_failed,
         });
-        let retry_args = build_args(cfg, &Target::Portal, &self.portal_token);
+        let retry_args = build_args(&limited(&displays), &Target::Portal, &self.portal_token);
         let waiter = {
             let (shared, program, tx) = (shared.clone(), self.program.clone(), tx.clone());
             thread::spawn(move || wait_loop(shared, target, first_args, retry_args, program, recordings_dir, tx))
@@ -516,9 +550,7 @@ impl RecorderBackend for GsrBackend {
     }
 
     fn list_displays(&mut self) -> Result<Vec<Display>> {
-        let output = stdout_within(Command::new(&self.program).arg("--list-monitors"), LIST_TIMEOUT)
-            .map_err(|e| spawn_error(&self.program, e))?;
-        let mut displays = parse_monitors(&output);
+        let mut displays = self.monitors()?;
         if displays.len() > 1 {
             mark_primary(&mut displays, kscreen_primary().as_deref());
         }
@@ -610,6 +642,25 @@ mod tests {
                  -a default_input -a app:discord|app:vesktop -c mp4 -r 30 -replay-storage ram -v no -o /home/u/Videos/Klipt -ro /home/u/Videos/Klipt/Recordings"
             )
         );
+    }
+
+    #[test]
+    fn a_screen_that_fits_is_never_scaled_up() {
+        let deck = parse_monitors("eDP-1|1280x800");
+        let both = parse_monitors("eDP-1|1280x800\nDP-1|2560x1440");
+        let box_1080 = Some((1920, 1080));
+        assert_eq!(size_limit(box_1080, &deck), None);
+        assert_eq!(size_limit(box_1080, &both[1..]), box_1080, "larger screens are scaled down");
+        assert_eq!(size_limit(box_1080, &both), box_1080, "the portal may capture either");
+        assert_eq!(size_limit(Some((2560, 1440)), &both), None);
+        // 16:10 is only too tall, a turned screen likewise.
+        assert_eq!(size_limit(box_1080, &parse_monitors("DP-1|1920x1200")), box_1080);
+        assert_eq!(size_limit(box_1080, &parse_monitors("DP-1|1080x1920")), box_1080);
+        assert_eq!(size_limit(box_1080, &parse_monitors("DP-1|1920x1080")), None);
+        // Not knowing keeps the limit; "native" never has one.
+        assert_eq!(size_limit(box_1080, &[]), box_1080);
+        assert_eq!(size_limit(box_1080, &parse_monitors("DP-1|0x0")), box_1080);
+        assert_eq!(size_limit(None, &both), None);
     }
 
     #[test]
@@ -903,6 +954,51 @@ while :; do sleep 0.05; done
         assert!(runs.lines().all(|l| l.starts_with("-w DP-1")), "{runs}");
         backend.stop().unwrap();
         assert_eq!(next(&rx), RecorderEvent::Exited { code: Some(0) });
+    }
+
+    /// Runs `start` against a gsr with a 1280x800 and a 2560x1440 screen whose KMS capture always
+    /// fails, and returns the arguments of the KMS try and of the portal try after it.
+    fn args_of_both_tries(c: RecordConfig) -> (String, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("fake-gsr.sh");
+        std::fs::write(
+            &script,
+            r#"#!/bin/sh
+if [ "$1" = --list-monitors ]; then echo "eDP-1|1280x800"; echo "DP-1|2560x1440"; exit 0; fi
+prev=; for a; do [ "$prev" = -o ] && out=$a; prev=$a; done
+echo "$@" >> "$out/args"
+[ "$2" = portal ] || exit 1
+trap 'exit 0' INT
+while :; do sleep 0.05; done
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut backend = GsrBackend::with_program(script, dir.path());
+        let c = RecordConfig { output_dir: dir.path().join("out"), ..c };
+        backend.start(&c).unwrap();
+        let args_file = c.output_dir.join("args");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let runs = std::fs::read_to_string(&args_file).unwrap_or_default();
+            if let [kms, portal] = runs.lines().collect::<Vec<_>>()[..] {
+                backend.stop().unwrap();
+                return (kms.to_string(), portal.to_string());
+            }
+            assert!(Instant::now() < deadline, "no portal retry: {runs}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn the_size_limit_depends_on_the_screen_that_is_captured() {
+        let on = |id: &str| RecordConfig { display_id: Some(id.into()), size: Some((1920, 1080)), ..cfg() };
+        let (kms, portal) = args_of_both_tries(on("eDP-1"));
+        assert!(kms.starts_with("-w eDP-1 -f 60 -k"), "{kms}");
+        assert!(portal.contains("-s 1920x1080"), "the portal may capture the larger screen: {portal}");
+        let (kms, _) = args_of_both_tries(on("DP-1"));
+        assert!(kms.starts_with("-w DP-1 -f 60 -s 1920x1080 -k"), "{kms}");
     }
 
     #[test]

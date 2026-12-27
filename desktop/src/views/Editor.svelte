@@ -92,8 +92,10 @@
     clampShare,
     DEFAULT_TIMELINE_SHARE,
     loadAdvanced,
+    loadHints,
     loadTimelineShare,
     saveAdvanced,
+    saveHints,
     saveTimelineShare,
     timelineMaxPx,
     usesAdvanced,
@@ -117,6 +119,9 @@
    * when the opened clip already uses one of them (that doesn't change the saved switch).
    */
   let advanced = $state(loadAdvanced());
+
+  /** The keyboard shortcuts under the timeline: hidden until asked for, so the preview has the room. */
+  let showHints = $state(loadHints());
 
   function toggleAdvanced() {
     advanced = !advanced;
@@ -845,8 +850,10 @@
 
     // The audio clock moves the playhead; the video follows it.
     let frame = requestAnimationFrame(function tick() {
-      if (playing) follow();
-      else holdStill();
+      if (playing) {
+        follow();
+        glowWithVideo();
+      } else holdStill();
       // Not while dragging: only where the playhead comes to rest will it play.
       if (!scrubbing) soundPieces?.want(position, playRanges);
       frame = requestAnimationFrame(tick);
@@ -948,6 +955,30 @@
     } catch {
       // No snapshot available: just seek.
     }
+  }
+
+  // The ambient glow around the preview: the current picture shrunk to a few pixels, blurred
+  // and faded behind the frame, so the room around the video takes its colours instead of
+  // sitting empty. While playing it is redrawn up to 30 times a second: smooth to the eye, and
+  // cheaper than every frame of a 144 Hz screen. Paused, each seek and scrubbed frame redraws it.
+  const GLOW_INTERVAL_MS = 1000 / 30;
+  let glow = $state<HTMLCanvasElement>();
+  let glowAt = 0;
+  function paintGlow(source: HTMLVideoElement | HTMLImageElement | undefined = video) {
+    if (!source || !glow || (source instanceof HTMLVideoElement && source.videoWidth === 0)) return;
+    try {
+      glow.getContext("2d")?.drawImage(source, 0, 0, glow.width, glow.height);
+    } catch {
+      // No frame to read yet: the glow keeps its last picture.
+    }
+  }
+
+  function glowWithVideo() {
+    const now = performance.now();
+    // A little early counts, so a 60 Hz screen draws every second frame, not every third.
+    if (now - glowAt < GLOW_INTERVAL_MS - 4) return;
+    glowAt = now;
+    paintGlow();
   }
 
   let unfreezeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2347,116 +2378,258 @@
       </div>
     </div>
   {:else}
-    <div class="stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
-      <!-- The picture's own area (no letterbox), so a zoom scales around a point of the picture
-           and never spills into the black bars, as in the export. -->
-      <div
-        class="frame"
-        style:left="{videoRect.left}px"
-        style:top="{videoRect.top}px"
-        style:width="{videoRect.width}px"
-        style:height="{videoRect.height}px"
-        style:--zoom={view.scale}
-        style:--zoom-origin="{view.x * 100}% {view.y * 100}%"
-      >
-        <!-- svelte-ignore a11y_media_has_caption -->
-        <video
-          bind:this={video}
-          src={data.videoUrl}
-          crossorigin="anonymous"
-          muted
-          playsinline
-          preload="auto"
-          onseeked={onseeked}
-          onerror={onmediaerror}
-          onclick={togglePlay}
-          {onloadedmetadata}
-          style:filter={pinShown?.def.tint === "sepia" ? [previewBlur, "sepia(1)"].filter(Boolean).join(" ") : previewBlur}
-        ></video>
-        <canvas bind:this={freeze} class="freeze" class:show={frozen} aria-hidden="true" style:filter={previewBlur}></canvas>
-        {#if scrubFrame}
-          <img class="scrub" src={scrubFrame} alt="" aria-hidden="true" style:filter={previewBlur} onerror={onscruberror} />
-        {/if}
-        <!-- Meme effects, drawn as the export draws them: a held frame (tinted) or the effect's own
-             video, and the transparent overlays on top (never zoomed). -->
-        <canvas
-          bind:this={holdCanvas}
-          class="fx-hold"
-          class:show={hold?.def.clip === "freeze"}
-          aria-hidden="true"
-          style:filter={hold?.def.tint === "sepia" ? "sepia(1)" : undefined}
-        ></canvas>
-        {#if hold?.def.clip === "replace" && hold.def.videoUrl}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="fx-replace" src={hold.def.videoUrl} autoplay muted playsinline></video>
-        {:else if pinShown?.def.clip === "replace" && pinShown.def.videoUrl}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="fx-replace" src={pinShown.def.videoUrl} muted playsinline preload="auto"></video>
-        {/if}
-        <div class="fx-layer" aria-hidden="true">
-          {#if hold?.def.overlayUrl}
-            {#key hold.index}
-              <video class="fx-overlay" src={hold.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
-            {/key}
-          {:else if pinShown?.def.overlayUrl}
-            <video class="fx-overlay" src={pinShown.def.overlayUrl} muted playsinline preload="auto"></video>
-          {/if}
-          {#each running as r (r.key)}
-            <video class="fx-overlay" src={r.fx.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
-          {/each}
-        </div>
-        <!-- Drawn like the export (src-tauri/src/subtitles.rs): sized from the picture's height,
-             never zoomed or blurred. -->
-        {#if shownSubtitle}
-          <p
-            class="subtitle"
-            style:--h="{videoRect.height}px"
-            style:--w="{videoRect.width}px"
-            style:--size="{subtitleFontPx(videoRect.height)}px"
+    <div class="preview">
+      <div class="rail rail-tools" role="toolbar" aria-orientation="vertical" aria-label={t("editor.tools")}>
+        <button
+          class="btn tool"
+          onclick={splitHere}
+          disabled={mediaError || editLocked}
+          title={t("editor.splitTitle")}
+        >
+          <Icon name="scissors" size={19} /><span class="tool-label">{t("editor.split")}</span>
+        </button>
+        {#if advanced}
+        <button
+          class="btn tool"
+          onclick={zoomHere}
+          disabled={mediaError || editLocked}
+          title={t("editor.zoomTitle")}
+        >
+          <Icon name="zoom" size={19} /><span class="tool-label">{t("editor.zoom")}</span>
+        </button>
+        <button
+          class="btn tool"
+          onclick={subtitleHere}
+          disabled={mediaError || editLocked}
+          title={t("editor.subtitleTitle")}
+        >
+          <Icon name="subtitles" size={19} /><span class="tool-label">{t("editor.subtitle")}</span>
+        </button>
+        <button
+          class="btn tool"
+          onclick={blurHere}
+          disabled={mediaError || editLocked}
+          title={t("editor.blurTitle")}
+        >
+          <Icon name="eye" size={19} /><span class="tool-label">{t("editor.blur")}</span>
+        </button>
+        {#if fx?.server || fx?.localHash}
+          <button
+            class="btn tool"
+            onclick={effectHere}
+            disabled={mediaError || editLocked || fxProgress !== null}
+            title={t("effects.buttonTitle")}
           >
-            {shownSubtitle.text}
-          </p>
+            <Icon name="film" size={19} /><span class="tool-label">{t("effects.button")}</span>
+          </button>
         {/if}
-        {#if editingSubtitle !== null && subtitles[editingSubtitle]}
-          <input
-            class="subtitle subtitle-input"
-            bind:this={subtitleInput}
-            style:--h="{videoRect.height}px"
-            style:--w="{videoRect.width}px"
-            style:--size="{subtitleFontPx(videoRect.height)}px"
-            value={subtitles[editingSubtitle].text}
-            maxlength={MAX_SUBTITLE_CHARS * 2}
-            placeholder={t("editor.subtitlePlaceholder")}
-            aria-label={t("editor.subtitleAria")}
-            spellcheck="false"
-            use:focusText
-            onkeydown={ontextkey}
-            onblur={(e) => closeSubtitleText(e.currentTarget.value)}
+        {#if clipInputs}
+          <button
+            class="btn tool"
+            class:on={inputDisplay?.on}
+            onclick={toggleInputs}
+            disabled={mediaError || editLocked}
+            aria-pressed={!!inputDisplay?.on}
+            title={t("editor.inputsTitle")}
+          >
+            <Icon name="keyboard" size={19} /><span class="tool-label">{t("editor.inputs")}</span>
+          </button>
+        {/if}
+        {/if}
+        <button
+          class="btn btn-ghost tool shortcuts"
+          class:on={showHints}
+          aria-pressed={showHints}
+          title={t("editor.shortcutsTitle")}
+          onclick={() => {
+            showHints = !showHints;
+            saveHints(showHints);
+          }}
+        >
+          <Icon name="info" size={19} /><span class="tool-label">{t("editor.shortcuts")}</span>
+        </button>
+      </div>
+      <div class="stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
+        {#if videoSize && !mediaError}
+          <canvas
+            bind:this={glow}
+            class="glow"
+            width="32"
+            height="18"
+            aria-hidden="true"
+          ></canvas>
+        {/if}
+        <!-- The picture's own area (no letterbox), so a zoom scales around a point of the picture
+             and never spills into the black bars, as in the export. -->
+        <div
+          class="frame"
+          style:left="{videoRect.left}px"
+          style:top="{videoRect.top}px"
+          style:width="{videoRect.width}px"
+          style:height="{videoRect.height}px"
+          style:--zoom={view.scale}
+          style:--zoom-origin="{view.x * 100}% {view.y * 100}%"
+        >
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video
+            bind:this={video}
+            src={data.videoUrl}
+            crossorigin="anonymous"
+            muted
+            playsinline
+            preload="auto"
+            onseeked={onseeked}
+            ontimeupdate={() => paintGlow()}
+            onloadeddata={() => paintGlow()}
+            onerror={onmediaerror}
+            onclick={togglePlay}
+            {onloadedmetadata}
+            style:filter={pinShown?.def.tint === "sepia" ? [previewBlur, "sepia(1)"].filter(Boolean).join(" ") : previewBlur}
+          ></video>
+          <canvas bind:this={freeze} class="freeze" class:show={frozen} aria-hidden="true" style:filter={previewBlur}></canvas>
+          {#if scrubFrame}
+            <img class="scrub" src={scrubFrame} alt="" aria-hidden="true" style:filter={previewBlur} onload={(e) => paintGlow(e.currentTarget as HTMLImageElement)} onerror={onscruberror} />
+          {/if}
+          <!-- Meme effects, drawn as the export draws them: a held frame (tinted) or the effect's own
+               video, and the transparent overlays on top (never zoomed). -->
+          <canvas
+            bind:this={holdCanvas}
+            class="fx-hold"
+            class:show={hold?.def.clip === "freeze"}
+            aria-hidden="true"
+            style:filter={hold?.def.tint === "sepia" ? "sepia(1)" : undefined}
+          ></canvas>
+          {#if hold?.def.clip === "replace" && hold.def.videoUrl}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video class="fx-replace" src={hold.def.videoUrl} autoplay muted playsinline></video>
+          {:else if pinShown?.def.clip === "replace" && pinShown.def.videoUrl}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video class="fx-replace" src={pinShown.def.videoUrl} muted playsinline preload="auto"></video>
+          {/if}
+          <div class="fx-layer" aria-hidden="true">
+            {#if hold?.def.overlayUrl}
+              {#key hold.index}
+                <video class="fx-overlay" src={hold.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
+              {/key}
+            {:else if pinShown?.def.overlayUrl}
+              <video class="fx-overlay" src={pinShown.def.overlayUrl} muted playsinline preload="auto"></video>
+            {/if}
+            {#each running as r (r.key)}
+              <video class="fx-overlay" src={r.fx.def.overlayUrl} crossorigin="anonymous" autoplay muted playsinline></video>
+            {/each}
+          </div>
+          <!-- Drawn like the export (src-tauri/src/subtitles.rs): sized from the picture's height,
+               never zoomed or blurred. -->
+          {#if shownSubtitle}
+            <p
+              class="subtitle"
+              style:--h="{videoRect.height}px"
+              style:--w="{videoRect.width}px"
+              style:--size="{subtitleFontPx(videoRect.height)}px"
+            >
+              {shownSubtitle.text}
+            </p>
+          {/if}
+          {#if editingSubtitle !== null && subtitles[editingSubtitle]}
+            <input
+              class="subtitle subtitle-input"
+              bind:this={subtitleInput}
+              style:--h="{videoRect.height}px"
+              style:--w="{videoRect.width}px"
+              style:--size="{subtitleFontPx(videoRect.height)}px"
+              value={subtitles[editingSubtitle].text}
+              maxlength={MAX_SUBTITLE_CHARS * 2}
+              placeholder={t("editor.subtitlePlaceholder")}
+              aria-label={t("editor.subtitleAria")}
+              spellcheck="false"
+              use:focusText
+              onkeydown={ontextkey}
+              onblur={(e) => closeSubtitleText(e.currentTarget.value)}
+            />
+          {/if}
+        </div>
+        {#if clipInputs && inputDisplay?.on && !mediaError}
+          <InputDisplayView
+            layout={clipInputs.layout}
+            presses={clipInputs.presses}
+            display={inputDisplay}
+            rect={videoRect}
+            positionMs={position}
+            editable={!editLocked}
+            onmove={moveInputs}
+            ongesture={(active) => (active ? gestures.start("inputs") : gestures.end("inputs"))}
           />
         {/if}
+        {#if placingZoom && selectedZoom !== null && zooms[selectedZoom] && !editLocked && !mediaError}
+          <ZoomBox zoom={zooms[selectedZoom]} rect={videoRect} onchange={onzoombox} ongesture={onzoomgesture} />
+        {/if}
+        {#if mediaError}
+          <div class="media-error">
+            <Icon name="alert" size={28} />
+            <p>{t("editor.cantPlay")}</p>
+            <button class="btn btn-sm" onclick={retryMedia}><Icon name="retry" size={15} /> {t("common.retry")}</button>
+          </div>
+        {/if}
       </div>
-      {#if clipInputs && inputDisplay?.on && !mediaError}
-        <InputDisplayView
-          layout={clipInputs.layout}
-          presses={clipInputs.presses}
-          display={inputDisplay}
-          rect={videoRect}
-          positionMs={position}
-          editable={!editLocked}
-          onmove={moveInputs}
-          ongesture={(active) => (active ? gestures.start("inputs") : gestures.end("inputs"))}
-        />
-      {/if}
-      {#if placingZoom && selectedZoom !== null && zooms[selectedZoom] && !editLocked && !mediaError}
-        <ZoomBox zoom={zooms[selectedZoom]} rect={videoRect} onchange={onzoombox} ongesture={onzoomgesture} />
-      {/if}
-      {#if mediaError}
-        <div class="media-error">
-          <Icon name="alert" size={28} />
-          <p>{t("editor.cantPlay")}</p>
-          <button class="btn btn-sm" onclick={retryMedia}><Icon name="retry" size={15} /> {t("common.retry")}</button>
+      <div class="rail rail-side">
+        <label class="advanced" title={t("editor.advancedTitle")}>
+          <input type="checkbox" role="switch" checked={advanced} onchange={toggleAdvanced} />
+          <span class="switch" aria-hidden="true"></span>
+          {t("editor.advanced")}
+        </label>
+        <div class="playback">
+          <span class="clock">
+            <strong>{formatTenths(readoutMs(fxPlaying, position, holdMs))}</strong>
+            <span>/ {formatClock(duration + fxAdded)}</span>
+          </span>
+          <div class="steps">
+            <button class="btn btn-ghost btn-icon" onclick={() => stepBy(-frameMs)} aria-label={t("editor.prevFrame")} title={t("editor.prevFrameKey")}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M6 5h2v14H6zM18.2 5.6v12.8a.7.7 0 0 1-1.1.6L9.4 12.6a.7.7 0 0 1 0-1.2l7.7-6.4a.7.7 0 0 1 1.1.6z" />
+              </svg>
+            </button>
+            <button
+              class="btn btn-primary btn-icon play"
+              onclick={togglePlay}
+              disabled={(mediaError || !canPlay) && !playing}
+              aria-label={playing || hold ? t("player.pause") : t("player.play")}
+              title={!canPlay ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                {#if playing || hold}
+                  <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+                {:else}
+                  <path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z" />
+                {/if}
+              </svg>
+            </button>
+            <button class="btn btn-ghost btn-icon" onclick={() => stepBy(frameMs)} aria-label={t("editor.nextFrame")} title={t("editor.nextFrameKey")}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M16 5h2v14h-2zM5.8 5.6v12.8a.7.7 0 0 0 1.1.6l7.7-6.4a.7.7 0 0 0 0-1.2L6.9 5a.7.7 0 0 0-1.1.6z" />
+              </svg>
+            </button>
+          </div>
+          <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added">{t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
         </div>
-      {/if}
+        <label class="master" title={t("editor.masterTitle")}>
+          <Icon name="volume" size={17} />
+          <input
+            class="range"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={masterVolume}
+            disabled={editLocked}
+            style:--fill="{masterVolume}%"
+            aria-label={t("editor.masterVolume")}
+            oninput={(e) => {
+              if (!editLocked) masterVolume = Number(e.currentTarget.value);
+            }}
+          />
+          <output>{masterVolume === 0 ? t("common.off") : `${masterVolume}%`}</output>
+        </label>
+      </div>
     </div>
 
     <!-- The divider: drag it to give the preview or the timeline more room (a focusable window
@@ -2488,118 +2661,6 @@
     </div>
 
     <div class="timeline" style:max-height="{timelineMax}px">
-      <div class="transport">
-        <span class="transport-side">
-          <label class="advanced" title={t("editor.advancedTitle")}>
-            <input type="checkbox" role="switch" checked={advanced} onchange={toggleAdvanced} />
-            <span class="switch" aria-hidden="true"></span>
-            {t("editor.advanced")}
-          </label>
-        </span>
-        <div class="transport-main">
-        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(-frameMs)} aria-label={t("editor.prevFrame")} title={t("editor.prevFrameKey")}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M6 5h2v14H6zM18.2 5.6v12.8a.7.7 0 0 1-1.1.6L9.4 12.6a.7.7 0 0 1 0-1.2l7.7-6.4a.7.7 0 0 1 1.1.6z" />
-          </svg>
-        </button>
-        <button
-          class="btn btn-primary btn-icon play"
-          onclick={togglePlay}
-          disabled={(mediaError || !canPlay) && !playing}
-          aria-label={playing || hold ? t("player.pause") : t("player.play")}
-          title={!canPlay ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            {#if playing || hold}
-              <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
-            {:else}
-              <path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z" />
-            {/if}
-          </svg>
-        </button>
-        <button class="btn btn-ghost btn-icon" onclick={() => stepBy(frameMs)} aria-label={t("editor.nextFrame")} title={t("editor.nextFrameKey")}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M16 5h2v14h-2zM5.8 5.6v12.8a.7.7 0 0 0 1.1.6l7.7-6.4a.7.7 0 0 0 0-1.2L6.9 5a.7.7 0 0 0-1.1.6z" />
-          </svg>
-        </button>
-        <span class="clock"><strong>{formatTenths(readoutMs(fxPlaying, position, holdMs))}</strong> / {formatClock(duration + fxAdded)}</span>
-        <span class="kept">{t("editor.kept")} <strong>{formatClock(keptLength(pieces, trim) + fxAdded)}</strong>{#if fxAdded > 0}<span class="fx-added">{t("effects.added", { s: (fxAdded / 1000).toFixed(1) })}</span>{/if}</span>
-        <button
-          class="btn btn-sm split-btn"
-          onclick={splitHere}
-          disabled={mediaError || editLocked}
-          title={t("editor.splitTitle")}
-        >
-          <Icon name="scissors" size={15} /> <span class="tool-label">{t("editor.split")}</span>
-        </button>
-        {#if advanced}
-        <button
-          class="btn btn-sm"
-          onclick={zoomHere}
-          disabled={mediaError || editLocked}
-          title={t("editor.zoomTitle")}
-        >
-          <Icon name="zoom" size={15} /> <span class="tool-label">{t("editor.zoom")}</span>
-        </button>
-        <button
-          class="btn btn-sm"
-          onclick={subtitleHere}
-          disabled={mediaError || editLocked}
-          title={t("editor.subtitleTitle")}
-        >
-          <Icon name="subtitles" size={15} /> <span class="tool-label">{t("editor.subtitle")}</span>
-        </button>
-        <button
-          class="btn btn-sm"
-          onclick={blurHere}
-          disabled={mediaError || editLocked}
-          title={t("editor.blurTitle")}
-        >
-          <Icon name="eye" size={15} /> <span class="tool-label">{t("editor.blur")}</span>
-        </button>
-        {#if fx?.server || fx?.localHash}
-          <button
-            class="btn btn-sm"
-            onclick={effectHere}
-            disabled={mediaError || editLocked || fxProgress !== null}
-            title={t("effects.buttonTitle")}
-          >
-            <Icon name="film" size={15} /> <span class="tool-label">{t("effects.button")}</span>
-          </button>
-        {/if}
-        {#if clipInputs}
-          <button
-            class="btn btn-sm"
-            class:on={inputDisplay?.on}
-            onclick={toggleInputs}
-            disabled={mediaError || editLocked}
-            aria-pressed={!!inputDisplay?.on}
-            title={t("editor.inputsTitle")}
-          >
-            <Icon name="keyboard" size={15} /> <span class="tool-label">{t("editor.inputs")}</span>
-          </button>
-        {/if}
-        {/if}
-        </div>
-        <label class="master" title={t("editor.masterTitle")}>
-          <Icon name="volume" size={17} />
-          <input
-            class="range"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            value={masterVolume}
-            disabled={editLocked}
-            style:--fill="{masterVolume}%"
-            aria-label={t("editor.masterVolume")}
-            oninput={(e) => {
-              if (!editLocked) masterVolume = Number(e.currentTarget.value);
-            }}
-          />
-          <output>{masterVolume === 0 ? t("common.off") : `${masterVolume}%`}</output>
-        </label>
-      </div>
       {#if advanced && clipInputs && inputDisplay?.on}
         <div class="inputs-bar">
           <span class="muted">{t("editor.inputsSize")}</span>
@@ -2764,6 +2825,7 @@
           />
         {/snippet}
       </TrackLanes>
+      {#if showHints}
       <p class="hints">
         <span><kbd>Space</kbd> {t("editor.hint.play")}</span>
         <span><kbd>I</kbd><kbd>O</kbd> {t("editor.hint.trim")}</span>
@@ -2780,6 +2842,7 @@
         <span><kbd>+</kbd><kbd>−</kbd> {t("editor.hint.or")} <kbd>Ctrl</kbd>+{t("editor.hint.timelineZoom")}</span>
         <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> {t("editor.hint.undo")}</span>
       </p>
+      {/if}
     </div>
   {/if}
 </section>
@@ -3275,22 +3338,87 @@
     gap: 0.5rem;
   }
 
+  /* The preview row: the tools on the left, the picture, the switch and volume on the right. The
+     picture is limited by its height, so the rails sit in room it couldn't use anyway. */
+  .preview {
+    display: flex;
+    flex: 1;
+    gap: 1rem;
+    min-height: 12rem;
+    container: preview / size;
+  }
+
   .stage {
     position: relative;
     display: grid;
     flex: 1;
     place-items: center;
-    min-height: 12rem;
+    min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: #000;
-    box-shadow: 0 24px 60px -30px color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
+  /* A short preview: the rails scroll rather than push the timeline down. */
+  .rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: safe center;
+    gap: 0.5rem;
+    width: 4.75rem;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  /* A tool: its icon over a short label. */
+  .tool {
+    flex-direction: column;
+    gap: 0.3rem;
+    height: auto;
+    padding: 0.6rem 0.1rem 0.5rem;
+    font-size: 0.72rem;
+    line-height: 1.15;
+  }
+
+  .tool-label {
+    max-width: 100%;
+    /* Room for the tails of letters like "p", which the hidden overflow would cut. */
+    margin-bottom: -0.15rem;
+    padding-bottom: 0.15rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rail-side {
+    align-items: center;
+    gap: 1.5rem;
+    width: 7.5rem;
+  }
+
+  /* The picture itself carries the card look (rounded, outlined, lifted), so the room the
+     letterbox would take stays the page's own background. */
   .frame {
     position: absolute;
     overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: #000;
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 24px 60px -30px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+
+  /* Spread over the whole stage and faded out before its edges, so it never ends in a line. */
+  .glow {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    filter: blur(40px) saturate(1.3);
+    opacity: 0.4;
+    mask-image: radial-gradient(closest-side, #000 45%, transparent);
+    -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent);
+    pointer-events: none;
   }
   .frame > :is(video, .freeze, .scrub, .fx-hold) {
     transform: scale(var(--zoom, 1));
@@ -3417,19 +3545,15 @@
     outline: none;
   }
 
-  /* The Advanced switch, at the left of the controls. */
-  .transport-side {
-    display: flex;
-    align-items: center;
-  }
-
+  /* The Advanced switch, at the top of the right rail. */
   .advanced {
     position: relative;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.4rem;
     color: var(--text-muted);
-    font-size: 0.85rem;
+    font-size: 0.72rem;
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
@@ -3487,65 +3611,141 @@
     outline-offset: 2px;
   }
 
-  /* Controls centred under the video; the master volume at the right. */
-  .transport {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 0.9rem;
-    container-type: inline-size;
-  }
-
-  /* Narrow editor: the tool buttons keep only their icons (and tooltips), so the row doesn't wrap. */
-  @container (max-width: 1500px) {
-    .tool-label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
-
-  .transport-main {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem 0.9rem;
-    flex-wrap: wrap;
-  }
-
-  .master {
-    justify-self: end;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+  /* Under the tools, apart from them: the switch for the shortcuts list under the timeline. */
+  .shortcuts {
+    margin-top: 0.75rem;
     color: var(--text-muted);
   }
 
-  .master .range {
-    width: 8rem;
+  /* Playback, in the middle of the right rail: the clock, the buttons, the kept length. */
+  .playback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    text-align: center;
+  }
+
+  .steps {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+  }
+
+  .steps .btn-icon:not(.play) {
+    width: 2rem;
+  }
+
+  /* The master volume, standing upright in the right rail: louder is up. */
+  .master {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    color: var(--text-muted);
+  }
+
+  @container preview (min-height: 22rem) {
+    .master .range {
+      width: 1.25rem;
+      height: 7.5rem;
+      writing-mode: vertical-lr;
+      direction: rtl;
+    }
+
+    .master .range::-webkit-slider-runnable-track {
+      width: 6px;
+      height: 100%;
+      background: linear-gradient(0deg, var(--accent) var(--fill, 0%), var(--surface-3) var(--fill, 0%));
+    }
+
+    .master .range::-webkit-slider-thumb {
+      margin-top: 0;
+      margin-left: -5px;
+    }
   }
 
   .master output {
-    min-width: 2.6rem;
-    font-size: 0.85rem;
+    font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
   }
 
   .play {
-    width: 3.5rem;
-    height: 3.5rem;
+    width: 2.75rem;
+    height: 2.75rem;
     border-radius: 50%;
+  }
+
+  /* A lower preview (the default window): tighter rails, so every tool still shows. */
+  @container preview (max-height: 32rem) {
+    .rail-tools {
+      gap: 0.3rem;
+    }
+
+    .rail-side {
+      gap: 1rem;
+    }
+
+    .tool {
+      gap: 0.2rem;
+      padding-block: 0.35rem 0.3rem;
+    }
+
+    .shortcuts {
+      margin-top: 0;
+    }
+  }
+
+  /* A very low one (the smallest window): the tools are icons in two columns (their names stay in
+     the tooltips), and the volume lies flat. */
+  @container preview (max-height: 21.99rem) {
+    .rail-tools {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-content: safe center;
+    }
+
+    .tool {
+      padding-block: 0.5rem;
+    }
+
+    .tool-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .rail-side {
+      gap: 0.6rem;
+    }
+
+    .playback,
+    .master {
+      gap: 0.25rem;
+    }
+
+    .master .range {
+      width: 6rem;
+    }
   }
 
   .clock,
   .kept {
     color: var(--text-muted);
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+  }
+
+  .clock {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+
+  .clock strong {
+    font-size: 1.05rem;
   }
 
   .clock strong,
@@ -3577,7 +3777,7 @@
     text-align: center;
   }
 
-  .transport .btn.on {
+  :is(.tool, .shortcuts).on {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent-text);
@@ -3677,7 +3877,7 @@
     object-fit: fill;
   }
   .fx-added {
-    margin-left: 0.3em;
+    display: block;
     color: var(--text-muted);
     font-weight: normal;
   }

@@ -15,6 +15,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   instead, some sit on top or are just a sound. They show in the preview and stay in exports,
   uploads, GIFs, parts and combined clips. The effects download once, when you ask; Settings →
   Clips folder can remove them. Admins upload the pack in Admin → Effects.
+- A new editor layout with more room for the video: the tools are on its left, and play, the clock,
+  Advanced and the volume on its right. The keyboard shortcuts are hidden until you click Shortcuts.
 
 ### Fixed
 

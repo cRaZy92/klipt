@@ -40,6 +40,8 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   take less work to make.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.
 - The editor freezes far less when a long recording's sound has loaded.
+- Klipt starts a bit faster, and scrolling no longer catches when the heading of My clips, the Feed or
+  another page shrinks or grows.
 
 ## 1.16.0 — 2026-12-13
 

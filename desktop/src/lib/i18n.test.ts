@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../locales/en.json";
 import sk from "../locales/sk.json";
-import { setLang, t, type Key } from "./i18n.svelte";
+import { formatNumber, setLang, t, type Key } from "./i18n.svelte";
 
 type Entry = string | Record<string, string>;
 const texts = (e: Entry) => (typeof e === "string" ? [e] : Object.values(e));
@@ -24,6 +24,19 @@ describe("catalogs", () => {
       }
     }
     for (const key of Object.keys(slovak)) expect(english[key], `sk has ${key}, en doesn't`).toBeDefined();
+  });
+});
+
+describe("formatNumber", () => {
+  it("groups digits as the language on screen does, also after a switch", () => {
+    setLang("en");
+    expect(formatNumber(12345)).toBe("12,345");
+    setLang("sk");
+    expect(formatNumber(12345)).toBe((12345).toLocaleString("sk-SK"));
+    expect(formatNumber(12345)).not.toBe("12,345");
+    setLang("en");
+    expect(formatNumber(12345)).toBe("12,345");
+    expect(formatNumber(12345, { notation: "compact" })).toBe((12345).toLocaleString("en-GB", { notation: "compact" }));
   });
 });
 

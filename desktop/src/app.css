@@ -741,6 +741,21 @@ select {
   gap: 1.75rem;
 }
 
+/* Set on the page by stickyTop.ts and read by the day headings only, so it's passed down to them by
+   hand. Inherited, as variables are, each change restyled every card on the page: a dropped frame
+   whenever the header shrank or grew while scrolling. */
+@property --page-top-h {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.clip-groups,
+.clip-groups > *,
+.group-label {
+  --page-top-h: inherit;
+}
+
 /* The day heading stays pinned under the page's pinned block while its own clips scroll (sticky
    within its section, so the next day's heading takes over). --page-top-h comes from stickyTop.ts. */
 .group-label {

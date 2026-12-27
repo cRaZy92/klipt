@@ -93,7 +93,13 @@ export function tOr(key: string, fallback: string, params?: Params): string {
   return key in CATALOGS.en ? t(key as Key, params) : fallback;
 }
 
+const plainNumbers = new Map<Lang, Intl.NumberFormat>();
+
 /** 12345 → "12,345" / "12 345". */
 export function formatNumber(n: number, options?: Intl.NumberFormatOptions): string {
-  return n.toLocaleString(locale(), options);
+  if (options) return n.toLocaleString(locale(), options);
+  // Kept per language: every card shows counts, and making a formatter costs far more than using it.
+  let f = plainNumbers.get(current);
+  if (!f) plainNumbers.set(current, (f = new Intl.NumberFormat(locale())));
+  return f.format(n);
 }

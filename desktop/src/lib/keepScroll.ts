@@ -4,7 +4,8 @@
 
 /** Svelte action: `use:keepScroll={shown}`. */
 export function keepScroll(node: HTMLElement, shown: boolean) {
-  let saved = node.scrollTop;
+  // A new screen is at the top. Asking it would lay out the whole page in the middle of building it.
+  let saved = 0;
   return {
     update(next: boolean) {
       if (next === shown) return;

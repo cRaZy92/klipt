@@ -314,9 +314,10 @@ export async function clipRoutes(app: FastifyInstance): Promise<void> {
   // so it's rate limited per address.
   app.post('/api/clips/:id/view', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const p = idParam.safeParse(req.params);
-    const owner = p.success ? await recordView(db, p.data.id, req.user?.id ?? null) : null;
-    if (!owner) return reply.code(404).send({ error: 'not_found' });
-    await touch(app, [owner]);
+    const view = p.success ? await recordView(db, p.data.id, req.user?.id ?? null) : null;
+    if (!view) return reply.code(404).send({ error: 'not_found' });
+    // Your own clip, or one you've seen: nothing changed, so there's nothing to go through again.
+    if (view.counted) await touch(app, [view.owner]);
     return reply.code(204).send();
   });
 

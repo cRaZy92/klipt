@@ -344,17 +344,18 @@ export async function getUserStorage(db: Db, userId: string): Promise<MyStorage>
 
 /**
  * Counts a play of `clipId`: a logged-in viewer once (never the owner), a logged-out one every
- * time. Returns the clip's owner; null when the clip doesn't exist.
+ * time. Returns the clip's owner and whether the play counted; null when the clip doesn't exist.
  */
-export async function recordView(db: Db, clipId: string, viewerId: string | null): Promise<string | null> {
+export async function recordView(db: Db, clipId: string, viewerId: string | null): Promise<{ owner: string; counted: boolean } | null> {
   const [clip] = await db.select({ userId: clips.userId }).from(clips).where(and(eq(clips.id, clipId), isNull(clips.deletedAt)));
   if (!clip) return null;
   if (viewerId === null) {
     await db.update(clips).set({ anonViews: sql`${clips.anonViews} + 1` }).where(eq(clips.id, clipId));
-  } else if (viewerId !== clip.userId) {
-    await db.insert(clipViews).values({ clipId, userId: viewerId }).onConflictDoNothing();
+    return { owner: clip.userId, counted: true };
   }
-  return clip.userId;
+  if (viewerId === clip.userId) return { owner: clip.userId, counted: false };
+  const added = await db.insert(clipViews).values({ clipId, userId: viewerId }).onConflictDoNothing().returning({ clipId: clipViews.clipId });
+  return { owner: clip.userId, counted: added.length > 0 };
 }
 
 /** The friends who watched `clipId`, first viewer first. */

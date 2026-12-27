@@ -121,6 +121,20 @@ describe('achievements', () => {
     expect(find(await mine(a.h), 'views-10')).toBeDefined();
   });
 
+  it("only goes through the owner's stats for a play that counts", async () => {
+    const id = await addClip(a.id);
+    const view = (h: Record<string, string>) => t.app.inject({ method: 'POST', url: `/api/clips/${id}/view`, headers: h });
+    await view(b.h);
+    // Enough views for the badge, put there without anything being re-checked.
+    await t.db.update(clips).set({ anonViews: 20 }).where(eq(clips.id, id));
+    // The owner's own play and a second one by the same friend change nothing.
+    expect((await view(a.h)).statusCode).toBe(204);
+    expect((await view(b.h)).statusCode).toBe(204);
+    expect(find(await mine(a.h), 'views-10')).toBeUndefined();
+    await view({});
+    expect(find(await mine(a.h), 'views-10')).toBeDefined();
+  });
+
   it('seen by all friends needs 3 friends', async () => {
     const id = await addClip(a.id);
     const carol = await mk('carol');

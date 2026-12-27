@@ -51,6 +51,7 @@ pub mod sound;
 pub mod state;
 pub mod thumb_image;
 pub mod tray;
+mod turns;
 pub mod upload;
 pub mod upload_notice;
 pub mod upload_resume;
@@ -209,9 +210,9 @@ pub fn run() {
             commands::list_clips,
             commands::list_games,
             commands::rename_clip,
-            commands::set_clip_game,
-            commands::set_clip_favorite,
-            commands::set_clip_labels,
+            commands::set_clips_game,
+            commands::set_clips_favorite,
+            commands::set_clips_labels,
             labels::list_labels,
             labels::save_label,
             labels::delete_label,

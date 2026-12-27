@@ -396,7 +396,7 @@
     const wanted = labels.list.map((l) => l.id).filter((l) => (l === id ? on : before.includes(l)));
     data.clip = { ...data.clip, labels: wanted };
     try {
-      await api.setClipLabels(clip.id, wanted);
+      await api.setClipsLabels({ [clip.id]: wanted });
     } catch (e) {
       if (data) data.clip = { ...data.clip, labels: before };
       toast(errorMessage(e), "error");
@@ -409,7 +409,7 @@
     const favorite = !data.clip.favorite;
     data.clip = { ...data.clip, favorite };
     try {
-      await api.setClipFavorite(clip.id, favorite);
+      await api.setClipsFavorite([clip.id], favorite);
     } catch (e) {
       if (data) data.clip = { ...data.clip, favorite: !favorite };
       toast(errorMessage(e), "error");
@@ -2021,7 +2021,7 @@
     if (!tagging) return;
     const name = tagging.value.trim() || null;
     try {
-      await api.setClipGame(clip.id, name);
+      await api.setClipsGame([clip.id], name);
       // The Steam app the backend now gives the clip (steam_app_id_for): the named game's, else
       // the clip's own when it was Unknown, so the icon matches without reloading the clip.
       steamAppId = name === null ? null : (tagging.games.find((g) => g.name === name)?.steamAppId ?? (gameName === null ? steamAppId : null));

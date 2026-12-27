@@ -53,7 +53,10 @@ pub async fn set_upload_labels(app: AppHandle, id: String, labels: Vec<String>) 
     let id = checked_id(&id)?;
     let (saved, client, data_dir) = login(&app, TIMEOUT)?;
     // A label made a moment ago must be on the server before a clip can carry it.
-    sync_with(&app, &client, &saved).await;
+    let waiting = lock(&app.state::<AppState>().library).pending_label_syncs().map_or(true, |p| !p.is_empty());
+    if waiting {
+        sync_with(&app, &client, &saved).await;
+    }
     client.put_json_empty(&saved.token, &format!("/api/clips/{id}/labels"), &clip_labels_body(&labels)).await.map_err(|e| failed(&data_dir, &saved, e))?;
     let server = ServerFields { labels: Some(labels), ..Default::default() };
     if let Err(e) = lock(&app.state::<AppState>().library).apply_server(id, &server) {

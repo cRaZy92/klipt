@@ -28,7 +28,11 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
   every few seconds to see whether a game runs.
 - Exporting, uploading or importing a clip while you play leaves the processor to the game.
 - The Feed and your friends' profiles load much faster on a server with many clips.
+- Labelling, starring or setting the game of many clips at once is instant; with thousands selected
+  Klipt used to freeze for seconds and flood your server with requests.
+- A star or label changed twice in a row can no longer end up as the older one on the server.
 - A recording no longer stops when the recorder prints a name with unusual characters in it (Linux).
+- My clips no longer waits minutes for an unreachable server when edits are still to be sent.
 - The editor no longer stutters while it saves an edit, and a long recording's timeline pictures
   take less work to make.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.

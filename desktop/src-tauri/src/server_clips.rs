@@ -12,6 +12,7 @@ use crate::commands::{clean_title, clear_auth_if_current, keep_own_media};
 use crate::errors::{AppError, Result};
 use crate::library::{ClipView, NewClip, ServerFields};
 use crate::state::AppState;
+use crate::turns::Turns;
 use crate::upload::api::ApiClient;
 use crate::upload::auth::{self, Auth};
 use crate::upload::Visibility;
@@ -61,7 +62,7 @@ pub async fn my_uploads(app: AppHandle) -> Result<Option<Vec<Value>>> {
         Err(e) => return Err(e),
     };
     let changes_before = library_changes(&app);
-    push_pending_with(&app, &client, &saved).await;
+    PUSHES.now(push_pending_with(&app, &client, &saved)).await;
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
     let mut complete = false;
@@ -260,20 +261,34 @@ fn server_fields(clip: &Value) -> ServerFields {
 fn apply_uploads(app: &AppHandle, uploads: &[Value]) {
     let state = app.state::<AppState>();
     let library = crate::commands::lock(&state.library);
-    for upload in uploads {
-        let Some(id) = upload.get("id").and_then(Value::as_str) else { continue };
-        if let Err(e) = library.apply_server(id, &server_fields(upload)) {
-            crate::elog!("klipt: can't copy the server's changes of {id}: {e}");
+    let applied = library.together(|| {
+        for upload in uploads {
+            let Some(id) = upload.get("id").and_then(Value::as_str) else { continue };
+            if let Err(e) = library.apply_server(id, &server_fields(upload)) {
+                crate::elog!("klipt: can't copy the server's changes of {id}: {e}");
+            }
         }
+        Ok(())
+    });
+    if let Err(e) = applied {
+        crate::elog!("klipt: can't save the server's changes: {e}");
     }
 }
+
+/// One push at a time. Each sends every edit there is, so a push for each of many edits sent the
+/// same ones over and over (starring 400 clips could make tens of thousands of requests), and an
+/// older value could reach the server after a newer one.
+static PUSHES: Turns = Turns::new();
 
 /// Sends local edits of uploaded clips (see `mark_sync_pending`) in the background.
 pub fn spawn_push(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Ok((saved, client, _)) = login(&app, LIST_TIMEOUT) {
-            push_pending_with(&app, &client, &saved).await;
-        }
+        let push = async {
+            if let Ok((saved, client, _)) = login(&app, LIST_TIMEOUT) {
+                push_pending_with(&app, &client, &saved).await;
+            }
+        };
+        PUSHES.soon(push).await;
     });
 }
 
@@ -335,6 +350,11 @@ async fn push_pending_with(app: &AppHandle, client: &ApiClient, saved: &Auth) {
             Err(crate::upload::ApiError::Server { status: 404, .. }) => library.unlink_server_clip(id),
             Err(e) => {
                 crate::elog!("klipt: can't sync the edits of {id} yet: {e}");
+                // Offline or logged out: the rest would fail too, each after its own long wait
+                // (and the list of your uploads waits for this).
+                if matches!(e, crate::upload::ApiError::Network(_) | crate::upload::ApiError::Unauthorized) {
+                    return;
+                }
                 continue;
             }
         };

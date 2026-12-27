@@ -661,67 +661,85 @@ pub async fn list_games(app: AppHandle) -> Result<Vec<GameCount>> {
 #[tauri::command]
 pub async fn rename_clip(app: AppHandle, id: String, title: String) -> Result<()> {
     let title = clean_title(&title)?;
-    off_main(move || edit_synced(&app, &app.state::<AppState>(), &id, "title", |library| library.rename(&id, &title)))
+    off_main(move || edit_synced(&app, &app.state::<AppState>(), &[id], "title", |library, id| library.rename(id, &title)))
         .await?
 }
 
-/// Saves a local edit; for an uploaded clip, also marks `field` to sync and sends it.
+/// Saves a local edit of the clips `ids`, in one go; for the uploaded ones, also marks `field` to
+/// sync and sends it.
 fn edit_synced(
     app: &AppHandle,
     state: &AppState,
-    id: &str,
+    ids: &[String],
     field: &str,
-    edit: impl FnOnce(&crate::library::Library) -> Result<()>,
+    mut edit: impl FnMut(&crate::library::Library, &str) -> Result<()>,
 ) -> Result<()> {
     let library = lock(&state.library);
-    edit(&library)?;
-    library.mark_sync_pending(id, field)?;
-    let uploaded = library.get(id)?.server_clip_id.is_some();
+    let mut uploaded = false;
+    let edited = library.edit_each(ids, |id| {
+        edit(&library, id)?;
+        library.mark_sync_pending(id, field)?;
+        uploaded |= library.get(id)?.server_clip_id.is_some();
+        Ok(())
+    });
     drop(library);
     if uploaded {
         crate::server_clips::spawn_push(app.clone());
     }
-    Ok(())
+    edited
 }
 
-/// Stars or unstars a clip.
+/// Stars or unstars clips.
 #[tauri::command]
-pub async fn set_clip_favorite(app: AppHandle, id: String, favorite: bool) -> Result<()> {
+pub async fn set_clips_favorite(app: AppHandle, ids: Vec<String>, favorite: bool) -> Result<()> {
     off_main(move || {
-        edit_synced(&app, &app.state::<AppState>(), &id, "favorite", |library| library.set_favorite(&id, favorite))
+        edit_synced(&app, &app.state::<AppState>(), &ids, "favorite", |library, id| library.set_favorite(id, favorite))
     })
     .await?
 }
 
-/// Puts exactly `labels` (label ids) on a clip; an uploaded clip sends them to its server copy.
+/// Puts exactly the given labels (label ids) on each clip (by its id); uploaded clips send them to
+/// their server copies.
 #[tauri::command]
-pub async fn set_clip_labels(app: AppHandle, id: String, labels: Vec<String>) -> Result<()> {
+pub async fn set_clips_labels(app: AppHandle, labels: BTreeMap<String, Vec<String>>) -> Result<()> {
     off_main(move || {
-        edit_synced(&app, &app.state::<AppState>(), &id, "labels", |library| library.set_labels(&id, &labels))
+        let ids: Vec<String> = labels.keys().cloned().collect();
+        edit_synced(&app, &app.state::<AppState>(), &ids, "labels", |library, id| library.set_labels(id, &labels[id]))
     })
     .await?
 }
 
-/// Tags a clip with a game (`None` or blank = Unknown). Tagging an Unknown clip also remembers
+/// Tags clips with a game (`None` or blank = Unknown). Tagging an Unknown clip also remembers
 /// its exe, so the next clip of that game is named automatically.
 #[tauri::command]
-pub async fn set_clip_game(app: AppHandle, id: String, name: Option<String>) -> Result<()> {
-    off_main(move || set_clip_game_now(&app, &app.state::<AppState>(), &id, name)).await?
+pub async fn set_clips_game(app: AppHandle, ids: Vec<String>, name: Option<String>) -> Result<()> {
+    off_main(move || set_clips_game_now(&app, &app.state::<AppState>(), &ids, name)).await?
 }
 
-fn set_clip_game_now(app: &AppHandle, state: &AppState, id: &str, name: Option<String>) -> Result<()> {
+fn set_clips_game_now(app: &AppHandle, state: &AppState, ids: &[String], name: Option<String>) -> Result<()> {
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-    let library = lock(&state.library);
-    let clip = library.get(id)?;
-    let steam_app_id = steam_app_id_for(&library.games()?, &clip, name.as_deref());
-    drop(library);
-    edit_synced(app, state, id, "game", |library| library.set_game(id, name.as_deref(), steam_app_id))?;
-    if let (true, Some(exe), Some(name)) = (should_save_mapping(&clip, name.as_deref()), &clip.exe, &name) {
-        if let Err(e) = mappings::set(&state.data_dir, exe, name) {
-            crate::elog!("klipt: can't remember {exe} as {name}: {e}");
+    let name = name.as_deref();
+    let games = lock(&state.library).games()?;
+    // Once one clip has a Steam app id for this game, the next ones get it too.
+    let mut steam_app_id = None;
+    let mut exes = std::collections::BTreeSet::new();
+    let tagged = edit_synced(app, state, ids, "game", |library, id| {
+        let clip = library.get(id)?;
+        steam_app_id = steam_app_id.or_else(|| steam_app_id_for(&games, &clip, name));
+        library.set_game(id, name, steam_app_id)?;
+        if should_save_mapping(&clip, name) {
+            exes.extend(clip.exe);
+        }
+        Ok(())
+    });
+    if let (Some(name), Ok(()) | Err(AppError::ClipNotFound(_))) = (name, &tagged) {
+        for exe in &exes {
+            if let Err(e) = mappings::set(&state.data_dir, exe, name) {
+                crate::elog!("klipt: can't remember {exe} as {name}: {e}");
+            }
         }
     }
-    Ok(())
+    tagged
 }
 
 /// Removes a clip from My clips. With `delete_file` it goes to Recently deleted (its video into

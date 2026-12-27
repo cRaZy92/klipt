@@ -17,6 +17,7 @@
   import { WHERE, bulkLabelState, gameCounts, labelsOf, libraryView, matchesPlace, mergeClips, NO_LABELS, type LabelFilter, type MediaKind, type Place } from "../lib/myClips";
   import { labels, loadLabels } from "../lib/labels.svelte";
   import { stickyTop } from "../lib/stickyTop";
+  import { eachOf } from "../lib/eachOf";
   import { keepUnchanged } from "../lib/keepUnchanged";
   import { nearEnd, REVEAL_PAGE, takeGroups } from "../lib/reveal";
   import { toast } from "../lib/toasts.svelte";
@@ -101,7 +102,7 @@
   /** The Labels row's filter. */
   let labelFilter = $state<LabelFilter>(NO_LABELS);
   /** The clips (keys) the label picker is open for. */
-  let labeling = $state<string[] | null>(null);
+  let labeling = $state.raw<ReadonlySet<string> | null>(null);
   /** Cards picked for a bulk action, by `MyClip.key`; `anchor` is the last one clicked (for Shift). */
   let selected = $state<Set<string>>(new Set());
   let anchor: string | null = null;
@@ -438,51 +439,64 @@
     setTimeout(() => (saving = false), 1500);
   }
 
-  /** Shows a server clip as starred or not in the uploads list. */
-  function markUpload(id: string, favorite: boolean) {
-    if (uploads) uploads = uploads.map((u) => (u.id === id ? { ...u, favorite } : u));
+  /** Shows server clips as starred or not in the uploads list. */
+  function markUploads(ids: Set<string>, favorite: boolean) {
+    if (uploads && ids.size > 0) uploads = uploads.map((u) => (ids.has(u.id) ? { ...u, favorite } : u));
   }
 
-  /** A clip on this PC: starred locally (the cleanup keeps it) and, once uploaded, on the server too. */
-  async function toggleFavorite(clip: ClipView, favorite = !clip.favorite) {
-    const serverId = clip.serverClipId && uploads?.some((u) => u.id === clip.serverClipId) ? clip.serverClipId : null;
-    // Shown at once; put back if the library or the server refuses.
-    local = local.map((c) => (c.id === clip.id ? { ...c, favorite } : c));
-    if (serverId) markUpload(serverId, favorite);
-    // The library sends the star to the server copy itself (and again later if it's offline).
-    const ok = await act(() => api.setClipFavorite(clip.id, favorite));
+  /** Clips on this PC: starred locally (the cleanup keeps them) and, once uploaded, on the server too. */
+  async function setFavorite(clips: ClipView[], favorite: boolean) {
+    if (clips.length === 0) return;
+    const ids = new Set(clips.map((c) => c.id));
+    // Shown at once; put back if the library refuses.
+    local = local.map((c) => (ids.has(c.id) ? { ...c, favorite } : c));
+    markUploads(new Set(clips.flatMap((c) => c.serverClipId ?? [])), favorite);
+    // The library sends the stars to the server copies itself (and again later if it's offline).
+    const ok = await act(() => api.setClipsFavorite([...ids], favorite));
     if (!ok) load();
   }
+  const toggleFavorite = (clip: ClipView) => setFavorite([clip], !clip.favorite);
 
-  /** An upload with no copy on this PC: starred on the server. */
-  async function toggleOnlineFavorite(upload: MyUpload, favorite = !upload.favorite) {
-    markUpload(upload.id, favorite);
-    if (!(await act(() => api.setServerFavorite(upload.id, favorite)))) markUpload(upload.id, !favorite);
+  /** Uploads with no copy on this PC: starred on the server. */
+  async function setOnlineFavorite(clips: MyUpload[], favorite: boolean) {
+    if (clips.length === 0) return;
+    markUploads(new Set(clips.map((u) => u.id)), favorite);
+    const { failed, error } = await eachOf(clips, (u) => api.setServerFavorite(u.id, favorite));
+    if (failed.length === 0) return;
+    markUploads(new Set(failed.map((u) => u.id)), !favorite);
+    toast(errorMessage(error), "error");
   }
+  const toggleOnlineFavorite = (upload: MyUpload) => setOnlineFavorite([upload], !upload.favorite);
 
   /** The clips the label picker is for, as they are now. */
-  const labelingItems = $derived(labeling ? items.filter((i) => labeling!.includes(i.key)) : []);
+  const labelingItems = $derived.by(() => {
+    const keys = labeling;
+    return keys ? items.filter((i) => keys.has(i.key)) : [];
+  });
 
   /** Puts label `id` on every clip in the picker, or takes it off (shown at once; reloaded if refused). */
   async function setLabel(id: string, on: boolean) {
     const order = labels.list.map((l) => l.id);
-    const next = (now: string[]) => order.filter((l) => (l === id ? on : now.includes(l)));
-    const work: Promise<boolean>[] = [];
+    // What each clip that changes gets, by its id: clips on this PC, and uploads without one.
+    const here = new Map<string, string[]>();
+    const online = new Map<string, string[]>();
     for (const item of labelingItems) {
       const now = labelsOf(item);
       if (now.includes(id) === on) continue;
-      const wanted = next(now);
-      if (item.kind === "local") {
-        const clipId = item.clip.id;
-        local = local.map((c) => (c.id === clipId ? { ...c, labels: wanted } : c));
-        work.push(act(() => api.setClipLabels(clipId, wanted)));
-      } else {
-        const uploadId = item.upload.id;
-        if (uploads) uploads = uploads.map((u) => (u.id === uploadId ? { ...u, labels: wanted } : u));
-        work.push(act(() => api.setUploadLabels(uploadId, wanted)));
-      }
+      const wanted = order.filter((l) => (l === id ? on : now.includes(l)));
+      if (item.kind === "local") here.set(item.clip.id, wanted);
+      else online.set(item.upload.id, wanted);
     }
-    if ((await Promise.all(work)).some((ok) => !ok)) load();
+    const relabel = <T extends { id: string }>(list: T[], changed: Map<string, string[]>) =>
+      changed.size === 0 ? list : list.map((c) => (changed.has(c.id) ? { ...c, labels: changed.get(c.id)! } : c));
+    local = relabel(local, here);
+    if (uploads) uploads = relabel(uploads, online);
+    const [saved, sent] = await Promise.all([
+      here.size === 0 || act(() => api.setClipsLabels(Object.fromEntries(here))),
+      eachOf([...online], ([uploadId, wanted]) => api.setUploadLabels(uploadId, wanted)),
+    ]);
+    if (sent.failed.length > 0) toast(errorMessage(sent.error), "error");
+    if (!saved || sent.failed.length > 0) load();
   }
 
   /** A label was deleted: it's off every clip (the core did it for clips on this PC and the server will for uploads). */
@@ -495,10 +509,8 @@
   async function starSelected() {
     const favorite = !allStarred;
     await Promise.all([
-      ...picked.local.filter((p) => p.clip.favorite !== favorite).map((p) => toggleFavorite(p.clip, favorite)),
-      ...picked.online
-        .filter((u) => u.favorite !== undefined && u.favorite !== favorite)
-        .map((u) => toggleOnlineFavorite(u, favorite)),
+      setFavorite(picked.local.map((p) => p.clip).filter((c) => c.favorite !== favorite), favorite),
+      setOnlineFavorite(picked.online.filter((u) => u.favorite !== undefined && u.favorite !== favorite), favorite),
     ]);
   }
 
@@ -559,12 +571,8 @@
     if (!tagging) return;
     const name = tagging.value.trim() || null;
     const ids = tagging.clips.map((c) => c.id);
-    if (await act(async () => { for (const id of ids) await api.setClipGame(id, name); })) {
-      tagging = null;
-      void loadLocal();
-    } else {
-      void loadLocal();
-    }
+    if (await act(() => api.setClipsGame(ids, name))) tagging = null;
+    void loadLocal();
   }
 
   async function confirmRemove(where: RemoveWhere) {
@@ -861,7 +869,7 @@
                     oncopy={() => copyLink(clip)}
                     onvisibility={clip.serverClipId ? (v) => setLocalVisibility(clip, v) : undefined}
                     onalbum={clip.serverClipId ? () => (albuming = { ids: [clip.serverClipId!], skipped: 0 }) : undefined}
-                    onlabels={() => (labeling = [item.key])}
+                    onlabels={() => (labeling = new Set([item.key]))}
                   />
                 {:else}
                   {@const upload = item.upload}
@@ -879,7 +887,7 @@
                     ondelete={() => (deletingOnline = upload)}
                     onfavorite={upload.favorite === undefined ? undefined : () => toggleOnlineFavorite(upload)}
                     onalbum={() => (albuming = { ids: [upload.id], skipped: 0 })}
-                    onlabels={upload.labels === undefined ? undefined : () => (labeling = [item.key])}
+                    onlabels={upload.labels === undefined ? undefined : () => (labeling = new Set([item.key]))}
                     onthumbnail={upload.kind === "screenshot" ? undefined : () => changeThumbnail(upload)}
                     selected={selected.has(item.key)}
                     selecting={selected.size > 0}
@@ -906,7 +914,7 @@
         </button>
       {/if}
       <span class="bulk-sep" aria-hidden="true"></span>
-      <button class="btn btn-sm btn-ghost" onclick={() => (labeling = [...selected])}>
+      <button class="btn btn-sm btn-ghost" onclick={() => (labeling = new Set(selected))}>
         <Icon name="label" size={15} /> {t("labels.bulk")}
       </button>
       <button class="btn btn-sm btn-ghost" onclick={starSelected}>

@@ -366,6 +366,32 @@ impl Library {
             .ok_or_else(|| AppError::ClipNotFound(id.into()))
     }
 
+    /// Runs `work`'s writes as one: all are saved, or none when it fails. Each write on its own
+    /// waits for the disk, so changing a thousand clips one by one kept the library busy for
+    /// seconds. (`work` must not start another transaction.)
+    pub fn together<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        let all = self.conn.unchecked_transaction()?;
+        let done = work()?;
+        all.commit()?;
+        Ok(done)
+    }
+
+    /// Runs `edit` for each of the clips `ids`, saved in one go. A clip that's gone meanwhile
+    /// doesn't stop the others; it's the error returned once they're saved.
+    pub fn edit_each(&self, ids: &[String], mut edit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        let gone = self.together(|| {
+            let mut gone = None;
+            for id in ids {
+                match edit(id) {
+                    Err(e @ AppError::ClipNotFound(_)) => gone = Some(e),
+                    done => done?,
+                }
+            }
+            Ok(gone)
+        })?;
+        gone.map_or(Ok(()), Err)
+    }
+
     /// Rows changed in the library since it was opened: when it moved, something was written.
     pub fn total_changes(&self) -> u64 {
         self.conn.total_changes()
@@ -1184,6 +1210,32 @@ mod tests {
         fs::write(&inputs, b"gz").unwrap();
         f.lib.remove(&c.id, false).unwrap();
         assert!(!inputs.exists());
+    }
+
+    #[test]
+    fn edit_each_saves_the_clips_there_are_and_reports_a_missing_one() {
+        let f = Fixture::new();
+        let (a, b) = (f.add("a.mp4", 1, None), f.add("b.mp4", 2, None));
+        let ids = [a.id.clone(), "gone".to_string(), b.id.clone()];
+        let done = f.lib.edit_each(&ids, |id| f.lib.set_favorite(id, true));
+        assert!(matches!(done, Err(AppError::ClipNotFound(id)) if id == "gone"));
+        assert!(f.lib.get(&a.id).unwrap().favorite && f.lib.get(&b.id).unwrap().favorite);
+    }
+
+    #[test]
+    fn edit_each_saves_nothing_when_an_edit_fails() {
+        let f = Fixture::new();
+        let (a, b) = (f.add("a.mp4", 1, None), f.add("b.mp4", 2, None));
+        let ids = [a.id.clone(), b.id.clone()];
+        let done = f.lib.edit_each(&ids, |id| {
+            f.lib.set_favorite(id, true)?;
+            if id == b.id { Err(AppError::InvalidInput("no".into())) } else { Ok(()) }
+        });
+        assert!(done.is_err());
+        assert!(!f.lib.get(&a.id).unwrap().favorite, "the first clip's edit is undone too");
+        // And the library still takes edits afterwards.
+        f.lib.edit_each(&ids, |id| f.lib.set_favorite(id, true)).unwrap();
+        assert!(f.lib.get(&b.id).unwrap().favorite);
     }
 
     #[test]

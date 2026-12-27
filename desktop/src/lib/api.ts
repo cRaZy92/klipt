@@ -893,10 +893,11 @@ export const api = {
   listClips: (filter: ListFilter) => editSaves.after(() => invoke<ClipView[]>("list_clips", { filter })),
   listGames: () => invoke<GameCount[]>("list_games"),
   renameClip: (id: string, title: string) => invoke<void>("rename_clip", { id, title }),
-  setClipGame: (id: string, name: string | null) => invoke<void>("set_clip_game", { id, name }),
-  setClipFavorite: (id: string, favorite: boolean) => invoke<void>("set_clip_favorite", { id, favorite }),
-  /** Puts exactly these labels on a clip on this PC (it syncs them to its upload itself). */
-  setClipLabels: (id: string, labels: string[]) => invoke<void>("set_clip_labels", { id, labels }),
+  // Clips on this PC, any number in one call: saved in one go, and synced to their uploads by the core.
+  setClipsGame: (ids: string[], name: string | null) => invoke<void>("set_clips_game", { ids, name }),
+  setClipsFavorite: (ids: string[], favorite: boolean) => invoke<void>("set_clips_favorite", { ids, favorite }),
+  /** Puts exactly these labels on each clip, by its id. */
+  setClipsLabels: (labels: Record<string, string[]>) => invoke<void>("set_clips_labels", { labels }),
   /** Puts exactly these labels on an upload with no copy on this PC. */
   setUploadLabels: (id: string, labels: string[]) => invoke<void>("set_upload_labels", { id, labels }),
   listLabels: () => invoke<Label[]>("list_labels"),

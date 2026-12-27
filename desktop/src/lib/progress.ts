@@ -45,19 +45,3 @@ export function transferDetail(sent: number, total: number, rate: number | null)
   if (!rate || rate <= 0) return size;
   return `${size} · ${formatRate(rate)} · ${timeLeft((total - sent) / rate)}`;
 }
-
-/** An `editor-progress` event, without its clip id. */
-export interface EditorProgress {
-  step: "reading" | "audio";
-  track: number;
-  tracks: number;
-  fraction: number;
-}
-
-/** What the editor shows while it prepares a clip; `fraction` is null when it can't be measured. */
-export function editorStep(p: EditorProgress | null): { label: string; fraction: number | null } {
-  if (!p) return { label: t("progress.opening"), fraction: null };
-  if (p.step === "reading" || p.tracks <= 0) return { label: t("progress.reading"), fraction: null };
-  const label = p.tracks > 1 ? t("progress.extractingTrack", { n: p.track + 1, of: p.tracks }) : t("progress.extracting");
-  return { label, fraction: Math.min(1, (p.track + p.fraction) / p.tracks) };
-}

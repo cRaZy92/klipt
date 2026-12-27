@@ -22,7 +22,7 @@
   } from "../lib/playSchedule";
   import { exportFileName, formatSize, hueOf } from "../lib/format";
   import { EXPORT_QUALITIES, loadExportQuality, saveExportQuality, type ExportQuality } from "../lib/exportQuality";
-  import { editorStep, type EditorProgress } from "../lib/progress";
+  import { LONG_MS, SoundPieces } from "../lib/soundPieces";
   import { frameUrl, previewIndex } from "../lib/filmstrip";
   import { clampTrim, formatClock, markIn, markOut, savedTrim, type TrimRange } from "../lib/trim";
   import {
@@ -160,17 +160,24 @@
 
   /** Plays every audio track on one clock; the muted video follows it. */
   const engine = new AudioEngine();
-  /** The tracks are decoded (or failed): playback can start and the sliders apply. */
+  /** The tracks are decoded (or failed): the waveforms are there. */
   let audioReady = $state(false);
+  /** The engine takes the sliders and muted parts (its tracks may still be loading). */
+  let engineOpen = $state(false);
+  /** A long recording's sound around the playhead, until the whole tracks are loaded. */
+  let soundPieces = $state.raw<SoundPieces | null>(null);
+  /** Playback can start. A short clip waits for its sound: that takes a moment. */
+  const canPlay = $derived(audioReady || soundPieces !== null);
   /** The audio engine can't play at all: the video plays without sound, on its own clock. */
   let silent = false;
   /** The editor was closed: a load finishing late must not toast. */
   let closed = false;
 
   let data = $state<EditorData | null>(null);
-  /** How far the core got preparing the clip, while `data` isn't here yet. */
-  let preparing = $state<EditorProgress | null>(null);
-  const prepStep = $derived(editorStep(preparing));
+  /** How far the core got copying the audio tracks out of the clip (0–1). */
+  let audioCopied = $state(0);
+  /** The tracks that turned out to be unreadable, by index: they get no lane. */
+  let unreadable = $state<number[]>([]);
   /** Audio bytes loaded so far, until the audio is ready; `total` null while unknown. */
   let audioLoad = $state<{ loaded: number; total: number | null } | null>(null);
   let loadError = $state<string | null>(null);
@@ -617,7 +624,6 @@
 
   async function load() {
     loadError = null;
-    preparing = null;
     try {
       const d = await api.openEditor(clip.id);
       duration = d.durationMs;
@@ -628,7 +634,7 @@
       micVolume = percent(d.clip.micVolume);
       voiceVolume = percent(d.clip.voiceVolume ?? 1);
       masterVolume = percent(d.clip.masterVolume ?? 1, 100);
-      extraVolumes = Object.fromEntries(d.extraTracks.map((t) => [t.index, percent(d.clip.extraVolumes?.[t.index] ?? 1)]));
+      extraVolumes = Object.fromEntries(d.extraTracks.map((track) => [track, percent(d.clip.extraVolumes?.[track] ?? 1)]));
       blurVideo = d.clip.blurVideo ?? false;
       zooms = d.clip.zoomRanges ?? [];
       blurs = d.clip.blurRanges ?? [];
@@ -656,23 +662,15 @@
     }
   }
 
-  /**
-   * The engine's key for each track, with the name the "couldn't load" toast uses and its lane's
-   * label.
-   */
-  function audioTracks(d: EditorData): { key: string; url: string; name: string; label: string }[] {
+  /** The engine's key for each track, its index in the file and its lane's label. */
+  function audioTracks(d: EditorData): { key: string; track: number; label: string }[] {
     return [
       // An imported clip with more tracks: Klipt can't know which one is the game.
-      { key: "game", url: d.gameAudioUrl, name: "game", label: d.extraTracks.length > 0 ? t("editor.track", { n: 1 }) : t("editor.game") },
-      ...(d.micAudioUrl ? [{ key: "mic", url: d.micAudioUrl, name: "microphone", label: t("editor.mic") }] : []),
-      ...(d.voiceAudioUrl ? [{ key: "voice", url: d.voiceAudioUrl, name: "voice chat", label: t("editor.voiceChat") }] : []),
-      ...d.extraTracks.map((tr) => ({
-        key: `track-${tr.index}`,
-        url: tr.audioUrl,
-        name: `track ${tr.index + 1}`,
-        label: t("editor.track", { n: tr.index + 1 }),
-      })),
-    ];
+      { key: "game", track: 0, label: d.extraTracks.length > 0 ? t("editor.track", { n: 1 }) : t("editor.game") },
+      ...(d.micTrack !== null ? [{ key: "mic", track: d.micTrack, label: t("editor.mic") }] : []),
+      ...(d.voiceTrack !== null ? [{ key: "voice", track: d.voiceTrack, label: t("editor.voiceChat") }] : []),
+      ...d.extraTracks.map((track) => ({ key: `track-${track}`, track, label: t("editor.track", { n: track + 1 }) })),
+    ].filter((tr) => !unreadable.includes(tr.track));
   }
 
   /** How many waveform buckets the lanes get (each lane fits them to its width in pixels). */
@@ -685,14 +683,6 @@
   const lanePeaks = $derived<Record<string, Float32Array | null>>(
     audioReady && data ? Object.fromEntries(audioTracks(data).map((t) => [t.key, engine.peaks(t.key, peakBuckets)])) : {},
   );
-
-  /** A track's index in the file by its engine key: the game first, then mic and voice chat. */
-  function trackIndex(key: string): number {
-    if (key === "game") return 0;
-    if (key === "mic") return 1;
-    if (key === "voice") return data?.clip.hasMic ? 2 : 1;
-    return Number(key.slice("track-".length));
-  }
 
   /** A track's slider (0–200) by its engine key. */
   function volumeOf(key: string): number {
@@ -736,7 +726,7 @@
           const wave = part
             ? { peaks: part, peaksFrom: peakFrom / duration, peaksTo: peakTo / duration }
             : { peaks: lanePeaks[t.key] ?? null, peaksFrom: 0, peaksTo: 1 };
-          return { key: t.key, track: trackIndex(t.key), name: t.label, ...wave, volume, muted: volume === 0 };
+          return { key: t.key, track: t.track, name: t.label, ...wave, volume, muted: volume === 0 };
         })
       : [],
   );
@@ -756,37 +746,64 @@
     setVolume(key, next.volume);
   }
 
+  /**
+   * Gets the clip's sound: every track as a file of its own, decoded whole. For a long recording
+   * that takes a while, so its sound plays from pieces around the playhead meanwhile.
+   */
   async function loadAudio(d: EditorData) {
-    const tracks = audioTracks(d);
-    let failed: string[];
     try {
-      failed = await engine.load(
-        tracks,
+      const all = audioTracks(d);
+      // A long recording is decoded at a lower rate, so all its tracks fit in memory.
+      engine.open(all.map((tr) => tr.key), previewSampleRate(d.durationMs, all.length));
+      engineOpen = true;
+      if (d.durationMs > LONG_MS) soundPieces = new SoundPieces((i) => loadPiece(all, i), (i) => engine.dropPiece(i));
+      const files = await api.loadEditorAudio(clip.id).finally(() => {
+        // Not before: both read the whole recording, and the sound is the one waited for.
+        if (!closed) api.startFilmstrip(clip.id).catch(() => {});
+      });
+      if (closed) return;
+      const urls = new Map(files.map((f) => [f.track, f.url]));
+      unreadable = all.filter((tr) => !urls.has(tr.track)).map((tr) => tr.track);
+      const tracks = audioTracks(d);
+      const failed = await engine.load(
+        tracks.map((tr) => ({ key: tr.key, url: urls.get(tr.track)! })),
         (loaded, total) => {
           if (!closed) audioLoad = { loaded, total };
         },
-        // A long recording is decoded at a lower rate, so all its tracks fit in memory.
-        previewSampleRate(d.durationMs, tracks.length),
       );
+      if (closed) return;
+      for (const tr of tracks) {
+        if (failed.includes(tr.key)) toast(t("editor.trackFailed", { track: tr.label }), "error");
+      }
     } catch {
       // No sound at all (e.g. Web Audio isn't available): the video still plays, silently.
       if (closed) return;
+      if (playing) pause();
       silent = true;
       toast(t("editor.noSound"), "error");
-      audioReady = true;
-      return;
     }
-    if (closed) return;
-    for (const tr of tracks) {
-      if (failed.includes(tr.key)) toast(t("editor.trackFailed", { track: tr.label }), "error");
-    }
+    soundPieces?.stop();
+    soundPieces = null;
     audioReady = true;
   }
 
+  /** Loads piece `index` of the sound of `tracks` into the engine. */
+  async function loadPiece(tracks: { key: string; track: number }[], index: number) {
+    const files = await api.editorSoundPiece(clip.id, tracks.map((tr) => tr.track), index);
+    await Promise.all(
+      files.map(async ({ track, url }) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const samples = await response.arrayBuffer();
+        const key = tracks.find((tr) => tr.track === track)?.key;
+        if (key && !closed) engine.addPiece(key, index, new Int16Array(samples, 0, samples.byteLength >> 1));
+      }),
+    );
+  }
+
   onMount(() => {
-    // Listening before `load` starts, so its first steps aren't missed.
-    const stopPreparing = on("editor-progress", ({ id, ...progress }) => {
-      if (id === clip.id && !data) preparing = progress;
+    const stopCopying = on("editor-progress", ({ id, fraction }) => {
+      if (id === clip.id) audioCopied = fraction;
     });
     void load();
     void loadEffects();
@@ -798,6 +815,8 @@
     let frame = requestAnimationFrame(function tick() {
       if (playing) follow();
       else holdStill();
+      // Not while dragging: only where the playhead comes to rest will it play.
+      if (!scrubbing) soundPieces?.want(position, playRanges);
       frame = requestAnimationFrame(tick);
     });
 
@@ -826,7 +845,8 @@
       stopProgress();
       stopFilmstrip();
       stopHidden();
-      stopPreparing();
+      stopCopying();
+      soundPieces?.stop();
       stopFxProgress();
       stopEffects();
       void fxAudio?.ctx.close().catch(() => {});
@@ -838,32 +858,28 @@
     };
   });
 
-  // Playback gain: a track slider's 0–200% is a gain of 0.0–2.0 (Master's 0–100%, 0.0–1.0); Master scales every track. A track
-  // still loading drops its gain, so these run again once the audio is ready.
+  // Playback gain: a track slider's 0–200% is a gain of 0.0–2.0 (Master's 0–100%, 0.0–1.0); Master scales every track.
   $effect(() => {
-    if (audioReady && !silent) engine.setMaster(masterVolume / 100);
+    if (engineOpen) engine.setMaster(masterVolume / 100);
   });
   $effect(() => {
-    if (audioReady && !silent) engine.setGain("game", gameVolume / 100);
+    if (engineOpen) engine.setGain("game", gameVolume / 100);
   });
   $effect(() => {
-    if (audioReady && !silent) engine.setGain("mic", micVolume / 100);
+    if (engineOpen) engine.setGain("mic", micVolume / 100);
   });
   $effect(() => {
-    if (audioReady && !silent) engine.setGain("voice", voiceVolume / 100);
+    if (engineOpen) engine.setGain("voice", voiceVolume / 100);
   });
   $effect(() => {
-    if (!audioReady || silent) return;
-    for (const t of data?.extraTracks ?? []) engine.setGain(`track-${t.index}`, (extraVolumes[t.index] ?? 100) / 100);
+    if (!engineOpen) return;
+    for (const track of data?.extraTracks ?? []) engine.setGain(`track-${track}`, (extraVolumes[track] ?? 100) / 100);
   });
   // The muted parts play as they will be exported; changing one while playing applies at once.
   $effect(() => {
-    if (!audioReady || silent || !data) return;
+    if (!engineOpen || !data) return;
     const parts = audioParts;
-    for (const t of audioTracks(data)) {
-      const track = trackIndex(t.key);
-      engine.setParts(t.key, parts.filter((p) => p.track === track));
-    }
+    for (const { key, track } of audioTracks(data)) engine.setParts(key, parts.filter((p) => p.track === track));
   });
 
   // Trimming or splitting while playing: play the new parts from where the playhead is.
@@ -998,7 +1014,7 @@
     gestures.end("scrub");
     scrubbing = false;
     settleScrub();
-    if (wasPlaying && !playing && !mediaError && audioReady) startPlayback(position);
+    if (wasPlaying && !playing && !mediaError && canPlay) startPlayback(position);
     wasPlaying = false;
   }
 
@@ -1239,7 +1255,7 @@
       stopEffects();
       return;
     }
-    if (mediaError || !audioReady) return;
+    if (mediaError || !canPlay) return;
     wakeEffectsAudio();
     // At the end of the last part (or within a frame or so of it): start over from the first.
     const last = playRanges[playRanges.length - 1];
@@ -2170,14 +2186,14 @@
     <div class="actions">
       {#if data}
         {#if !audioReady}
-          <span class="save-status" role="status" title={t("editor.audio.playAfter")}>
+          <span class="save-status" role="status" title={canPlay ? t("editor.audio.meanwhile") : t("editor.audio.playAfter")}>
             <span class="spinner"></span>
             {#if audioLoad?.total && audioLoad.loaded < audioLoad.total}
               {t("editor.audio.loading")} {Math.round((audioLoad.loaded / audioLoad.total) * 100)}% · {formatSize(audioLoad.total)}
             {:else if audioLoad?.total}
               {t("editor.audio.decoding")}
             {:else}
-              {t("editor.audio.loading")}
+              {t("editor.audio.loading")}{audioCopied > 0 ? ` ${Math.round(audioCopied * 100)}%` : ""}
             {/if}
           </span>
         {/if}
@@ -2294,13 +2310,8 @@
     <div class="center" role="status">
       <p class="prep-title">{t("editor.preparing")}</p>
       <div class="prep">
-        <div class="progress" class:indeterminate={prepStep.fraction === null} style:--value={prepStep.fraction ?? undefined}>
-          <div></div>
-        </div>
-        <p class="prep-step">
-          <span>{prepStep.label}</span>
-          {#if prepStep.fraction !== null}<span class="prep-pct">{Math.round(prepStep.fraction * 100)}%</span>{/if}
-        </p>
+        <div class="progress indeterminate"><div></div></div>
+        <p class="prep-step">{t("progress.opening")}</p>
       </div>
     </div>
   {:else}
@@ -2462,9 +2473,9 @@
         <button
           class="btn btn-primary btn-icon play"
           onclick={togglePlay}
-          disabled={(mediaError || !audioReady) && !playing}
+          disabled={(mediaError || !canPlay) && !playing}
           aria-label={playing || hold ? t("player.pause") : t("player.play")}
-          title={!audioReady ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
+          title={!canPlay ? t("editor.audio.loading") : playing ? t("editor.pauseKey") : t("editor.playKey")}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             {#if playing || hold}
@@ -3214,10 +3225,6 @@
     gap: 1rem;
     margin-top: 0.55rem;
     font-size: 0.85rem;
-  }
-
-  .prep-pct {
-    font-variant-numeric: tabular-nums;
   }
 
   .center {

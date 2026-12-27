@@ -57,6 +57,11 @@ This is step 2 of 3 (1: instant navigation, done; 3: visual design).
 - Editor audio tracks already exist as AAC files in the cache (`<cache>/edit/<id>-game.m4a`,
   `-mic.m4a`, `-voice.m4a`, `-track<n>.m4a`), served to the webview by the loopback media server
   (`media_server.rs`), because WebKitGTK can't stream media from `asset://`.
+  - Since 2026-12-27 the editor doesn't wait for them: `open_editor` only looks at the file, and
+    `load_editor_audio` copies the tracks (all in one read) while the user edits. Clips over 3
+    minutes play from 30 s pieces of raw samples meanwhile (`editor_sound_piece`,
+    `<cache>/edit/<id>-pieces/`, deleted on closing), and go over to the whole tracks once those
+    are decoded. The filmstrip starts after the copying, so the two don't fight over the disk.
 - CSP: `img-src` allows `http:` (loopback), `media-src` allows `http://127.0.0.1:*`;
   `connect-src` falls back to `default-src 'self'`, so `fetch` of loopback URLs needs a CSP change
   (or the data arrives another way).

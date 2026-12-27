@@ -7,6 +7,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::commands::Uploads;
 use crate::errors::{AppError, Result};
@@ -55,91 +57,115 @@ pub fn is_fresh(cached: &Path, source: &Path) -> bool {
     }
 }
 
-/// Demuxes audio track `track` of `input` into `out` unless a fresh copy is already there.
-/// Returns whether it demuxed.
-pub fn demux_cached(tools: &Tools, input: &Path, track: u32, out: &Path) -> Result<bool> {
-    demux_cached_progress(tools, input, track, out, 0, &mut |_| {})
+/// The audio tracks the editor plays, by index in the file, each with the cached file for it: the
+/// game, then (when the clip has them) mic, voice chat and any others. `audio_tracks` is how many
+/// the file has.
+pub fn audio_files(tracks: Tracks, audio_tracks: u32, cache_dir: &Path, id: &str) -> Vec<(u32, PathBuf)> {
+    let tracks = tracks.present_in(audio_tracks);
+    let (game, mic) = edit_audio_paths(cache_dir, id);
+    let mut files = vec![(0, game)];
+    files.extend(tracks.mic.map(|t| (t, mic)));
+    files.extend(tracks.voice.map(|t| (t, voice_audio_path(cache_dir, id))));
+    files.extend(tracks.extra.iter().map(|t| (*t, extra_audio_path(cache_dir, id, *t))));
+    files
 }
 
-/// Like `demux_cached`, reporting 0..=1 of `duration_ms` through `progress` while it demuxes.
-fn demux_cached_progress(
-    tools: &Tools,
-    input: &Path,
-    track: u32,
-    out: &Path,
-    duration_ms: u64,
-    progress: &mut dyn FnMut(f64),
-) -> Result<bool> {
-    if is_fresh(out, input) {
-        return Ok(false);
-    }
-    ffmpeg::demux_audio_progress(tools, input, track, out, duration_ms, progress)?;
-    Ok(true)
-}
-
-/// The audio files the editor plays: one per track of the clip.
-#[derive(Debug)]
-pub struct EditorAudio {
-    pub game: PathBuf,
-    pub mic: Option<PathBuf>,
-    pub voice: Option<PathBuf>,
-    /// The other tracks (an imported clip's), by track index.
-    pub extra: Vec<(u32, PathBuf)>,
-}
-
-/// The game audio and (when the clip has them) mic, voice chat and any other audio tracks of a
-/// clip, as separate cached files the editor plays. `audio_tracks` is how many the file has. A
-/// track besides the game that can't be read is left out rather than failing.
+/// Copies the audio tracks of a clip into `files` (see `audio_files`), except those a fresh copy
+/// is there of, and returns the ones there are now: a track besides the game that can't be read is
+/// left out rather than failing. Reports 0..=1 (of `duration_ms`) through `progress`; `stop` ends
+/// it with an error.
 pub fn prepare_audio(
     tools: &Tools,
     input: &Path,
-    tracks: Tracks,
-    audio_tracks: u32,
-    cache_dir: &Path,
-    id: &str,
-) -> Result<EditorAudio> {
-    prepare_audio_progress(tools, input, tracks, audio_tracks, cache_dir, id, 0, &mut |_, _, _| {})
-}
-
-/// Like `prepare_audio`, reporting `(track, of, fraction)` through `progress` as it works: the
-/// 0-based track it's on, how many there are, and 0..=1 of that one (of `duration_ms`).
-#[allow(clippy::too_many_arguments)]
-pub fn prepare_audio_progress(
-    tools: &Tools,
-    input: &Path,
-    tracks: Tracks,
-    audio_tracks: u32,
-    cache_dir: &Path,
-    id: &str,
+    files: Vec<(u32, PathBuf)>,
     duration_ms: u64,
-    progress: &mut dyn FnMut(usize, usize, f64),
-) -> Result<EditorAudio> {
-    let tracks = tracks.present_in(audio_tracks);
-    let (game, mic) = edit_audio_paths(cache_dir, id);
-    let of = 1 + usize::from(tracks.mic.is_some()) + usize::from(tracks.voice.is_some()) + tracks.extra.len();
-    let mut at = 0;
-    progress(at, of, 0.0);
-    demux_cached_progress(tools, input, 0, &game, duration_ms, &mut |f| progress(at, of, f))?;
-    let mut optional = |track: Option<u32>, out: PathBuf, what: &str| {
-        let track = track?;
-        at += 1;
-        progress(at, of, 0.0);
-        match demux_cached_progress(tools, input, track, &out, duration_ms, &mut |f| progress(at, of, f)) {
-            Ok(_) => Some(out),
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+) -> Result<Vec<(u32, PathBuf)>> {
+    let missing: Vec<(u32, PathBuf)> = files.iter().filter(|(_, out)| !is_fresh(out, input)).cloned().collect();
+    if missing.is_empty() {
+        return Ok(files);
+    }
+    let all = ffmpeg::demux_audio(tools, input, &missing, duration_ms, stop, progress);
+    let Err(e) = all else { return Ok(files) };
+    if stop.load(Ordering::SeqCst) || missing.len() == 1 && missing[0].0 == 0 {
+        return Err(e);
+    }
+    // One of them can't be read: each on its own, to keep the others.
+    let mut ready = files;
+    for (i, file) in missing.iter().enumerate() {
+        let mut part = |f: f64| progress((i as f64 + f) / missing.len() as f64);
+        match ffmpeg::demux_audio(tools, input, std::slice::from_ref(file), duration_ms, stop, &mut part) {
+            Ok(()) => {}
+            Err(e) if file.0 == 0 || stop.load(Ordering::SeqCst) => return Err(e),
             Err(e) => {
-                crate::elog!("klipt: clip {id} has no readable {what} track, editing without it: {e}");
-                None
+                crate::elog!("klipt: {} has no readable audio track {}, editing without it: {e}", input.display(), file.0);
+                ready.retain(|f| f != file);
             }
         }
-    };
-    let mic = optional(tracks.mic, mic, "mic");
-    let voice = optional(tracks.voice, voice_audio_path(cache_dir, id), "voice chat");
-    let extra = tracks
-        .extra
-        .iter()
-        .filter_map(|t| optional(Some(*t), extra_audio_path(cache_dir, id, *t), "audio").map(|p| (*t, p)))
-        .collect();
-    Ok(EditorAudio { game, mic, voice, extra })
+    }
+    Ok(ready)
+}
+
+/// How long the pieces of sound are that the editor plays while a long recording's tracks are
+/// still being prepared.
+pub const PIECE_MS: u64 = 30_000;
+
+/// Where the pieces of clip `id` are kept while it's open: `<cache>/edit/<id>-pieces/`.
+fn pieces_dir(cache_dir: &Path, id: &str) -> PathBuf {
+    cache_dir.join("edit").join(format!("{id}-pieces"))
+}
+
+/// Decodes piece `index` (of `PIECE_MS` each) of the audio tracks `tracks` of a clip: a file of raw
+/// samples per track (see `ffmpeg::decode_audio`).
+pub fn sound_piece(tools: &Tools, input: &Path, tracks: &[u32], cache_dir: &Path, id: &str, index: u32) -> Result<Vec<(u32, PathBuf)>> {
+    let dir = pieces_dir(cache_dir, id);
+    let files: Vec<(u32, PathBuf)> = tracks.iter().map(|t| (*t, dir.join(format!("{t}-{index}.pcm")))).collect();
+    if files.iter().any(|(_, f)| !is_fresh(f, input)) {
+        ffmpeg::decode_audio(tools, input, &files, index as u64 * PIECE_MS, PIECE_MS)?;
+    }
+    Ok(files)
+}
+
+/// Deletes the pieces of every clip: one editor is open at a time, so another's are left over.
+pub fn remove_pieces(cache_dir: &Path) {
+    let Ok(entries) = fs::read_dir(cache_dir.join("edit")) else { return };
+    for dir in entries.flatten().map(|e| e.path()) {
+        if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("-pieces")) {
+            if let Err(e) = fs::remove_dir_all(&dir) {
+                crate::elog!("klipt: can't delete {}: {e}", dir.display());
+            }
+        }
+    }
+}
+
+/// The one copying of a clip's audio tracks (`prepare_audio`) that may run: starting another stops
+/// it, and so does closing its editor. It reads most of the recording, which nobody waits for then.
+#[derive(Default)]
+pub struct AudioJob(Mutex<Option<(String, Arc<AtomicBool>)>>);
+
+impl AudioJob {
+    /// Stops the running one and gives the flag that stops this one, of clip `id`.
+    pub fn start(&self, id: &str) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let previous = self.slot().replace((id.to_string(), stop.clone()));
+        if let Some((_, previous)) = previous {
+            previous.store(true, Ordering::SeqCst);
+        }
+        stop
+    }
+
+    /// Stops the one of clip `id`, or whichever runs when that is None.
+    pub fn stop(&self, id: Option<&str>) {
+        let mut slot = self.slot();
+        if let Some((_, stop)) = slot.take_if(|(running, _)| id.is_none_or(|id| id == running)) {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn slot(&self) -> MutexGuard<'_, Option<(String, Arc<AtomicBool>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The edit stored for a clip.
@@ -321,74 +347,95 @@ mod tests {
         let input = dir.path().join("clip.mp4");
         fs::copy(fixture(), &input).unwrap();
         set_mtime(&input, SystemTime::now() - Duration::from_secs(60));
-        let (game, _) = edit_audio_paths(dir.path(), "c");
-        assert!(demux_cached(&tools(), &input, 0, &game).unwrap(), "first open demuxes");
-        assert!(!demux_cached(&tools(), &input, 0, &game).unwrap(), "second open reuses the file");
+        let files = || audio_files(Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "c");
+        let copied = || {
+            let mut runs = 0;
+            assert_eq!(prepare_audio(&tools(), &input, files(), 6000, &GO, &mut |_| runs += 1).unwrap(), files());
+            runs > 0
+        };
+        assert!(copied(), "first open copies them");
+        assert!(!copied(), "second open reuses the files");
+        fs::remove_file(edit_audio_paths(dir.path(), "c").1).unwrap();
+        assert!(copied(), "only one is there");
         set_mtime(&input, SystemTime::now() + Duration::from_secs(60));
-        assert!(demux_cached(&tools(), &input, 0, &game).unwrap(), "a changed clip is demuxed again");
+        assert!(copied(), "a changed clip is copied again");
     }
 
-    #[test]
-    fn preparing_audio_reports_each_track_as_it_goes() {
-        let dir = tempfile::tempdir().unwrap();
-        let duration_ms = ffmpeg::probe(&tools(), fixture()).unwrap().duration_ms;
-        let mut seen = vec![];
-        prepare_audio_progress(
-            &tools(),
-            fixture(),
-            Tracks { mic: Some(1), voice: None, extra: vec![] },
-            2,
-            dir.path(),
-            "p",
-            duration_ms,
-            &mut |track, of, f| seen.push((track, of, f)),
-        )
-        .unwrap();
-        assert!(seen.iter().all(|&(_, of, f)| of == 2 && (0.0..=1.0).contains(&f)), "{seen:?}");
-        assert_eq!(seen.first().map(|s| s.0), Some(0));
-        assert_eq!(seen.last().map(|s| s.0), Some(1), "the mic track is reported too: {seen:?}");
-        assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "tracks go in order: {seen:?}");
-    }
+    static GO: AtomicBool = AtomicBool::new(false);
 
     #[test]
     fn audio_for_clips_with_and_without_a_mic() {
         let dir = tempfile::tempdir().unwrap();
-        let EditorAudio { game, mic, extra, .. } =
-            prepare_audio(&tools(), fixture(), Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "two").unwrap();
-        assert!(extra.is_empty());
-        assert_eq!(ffmpeg::probe(&tools(), &game).unwrap().audio_tracks, 1);
-        assert_eq!(ffmpeg::probe(&tools(), mic.as_ref().unwrap()).unwrap().audio_tracks, 1);
+        let mic = || Tracks { mic: Some(1), voice: None, extra: vec![] };
+        let prepare = |input: &Path, files| prepare_audio(&tools(), input, files, 0, &GO, &mut |_| {});
+        let (game_file, mic_file) = edit_audio_paths(dir.path(), "two");
+        let two = prepare(fixture(), audio_files(mic(), 2, dir.path(), "two")).unwrap();
+        assert_eq!(two, [(0, game_file), (1, mic_file)]);
+        for (_, file) in &two {
+            assert_eq!(ffmpeg::probe(&tools(), file).unwrap().audio_tracks, 1);
+        }
 
         // Review Focus 5: mic off means no mic file, so the editor hides the Mic slider. A second
         // track it doesn't know (an imported clip's) gets its own file and slider instead.
-        let EditorAudio { mic, extra, .. } = prepare_audio(&tools(), fixture(), Tracks::default(), 2, dir.path(), "off").unwrap();
-        assert_eq!(mic, None);
-        assert!(!edit_audio_paths(dir.path(), "off").1.exists());
-        assert_eq!(extra, vec![(1, extra_audio_path(dir.path(), "off", 1))]);
-        assert_eq!(ffmpeg::probe(&tools(), &extra[0].1).unwrap().audio_tracks, 1);
+        let off = audio_files(Tracks::default(), 2, dir.path(), "off");
+        assert_eq!(off, [(0, edit_audio_paths(dir.path(), "off").0), (1, extra_audio_path(dir.path(), "off", 1))]);
 
         // A clip that claims a mic it doesn't have still opens, without one.
-        let one = dir.path().join("one.mp4");
-        let status = std::process::Command::new(&tools().ffmpeg)
-            .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
-            .arg(fixture())
-            .args(["-map", "0:v:0", "-map", "0:a:0", "-c", "copy"])
-            .arg(&one)
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let EditorAudio { game, mic, .. } =
-            prepare_audio(&tools(), &one, Tracks { mic: Some(1), voice: None, extra: vec![] }, 1, dir.path(), "one").unwrap();
-        assert!(game.is_file());
-        assert_eq!(mic, None);
+        assert_eq!(audio_files(mic(), 1, dir.path(), "one").len(), 1);
+        let gone = vec![(0, dir.path().join("g.m4a")), (4, dir.path().join("x.m4a"))];
+        assert_eq!(prepare(fixture(), gone.clone()).unwrap(), gone[..1], "the track that can be read stays");
+        assert!(prepare(fixture(), vec![(4, dir.path().join("x.m4a"))]).unwrap().is_empty());
     }
 
     // Review Focus 4: a missing clip file is an error, not a panic.
     #[test]
     fn a_missing_clip_has_no_audio() {
         let dir = tempfile::tempdir().unwrap();
-        let r = prepare_audio(&tools(), &dir.path().join("gone.mp4"), Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "x");
+        let files = audio_files(Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "x");
+        let r = prepare_audio(&tools(), &dir.path().join("gone.mp4"), files, 0, &GO, &mut |_| {});
         assert!(matches!(r, Err(AppError::ToolFailed { .. })));
+    }
+
+    #[test]
+    fn copying_audio_stops_with_its_editor_or_for_another_clip() {
+        let job = AudioJob::default();
+        let stopped = |stop: &AtomicBool| stop.load(Ordering::SeqCst);
+        let a = job.start("a");
+        job.stop(Some("b"));
+        assert!(!stopped(&a), "another clip's editor closed");
+        let b = job.start("b");
+        assert!(stopped(&a) && !stopped(&b));
+        job.stop(Some("b"));
+        assert!(stopped(&b));
+        let c = job.start("c");
+        job.stop(None);
+        assert!(stopped(&c), "Klipt quits");
+
+        let dir = tempfile::tempdir().unwrap();
+        let files = audio_files(Tracks { mic: Some(1), voice: None, extra: vec![] }, 2, dir.path(), "s");
+        assert!(prepare_audio(&tools(), fixture(), files, 0, &c, &mut |_| {}).is_err(), "no track is tried on its own then");
+    }
+
+    #[test]
+    fn pieces_of_sound_are_made_once_and_go_with_the_editor() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("clip.mp4");
+        fs::copy(fixture(), &input).unwrap();
+        set_mtime(&input, SystemTime::now() - Duration::from_secs(60));
+        let piece = |index| sound_piece(&tools(), &input, &[0, 1], dir.path(), "c", index).unwrap();
+        let first = piece(0);
+        assert_eq!(first.iter().map(|(t, _)| *t).collect::<Vec<_>>(), [0, 1]);
+        // About 6 s of 16-bit stereo each.
+        assert!(first.iter().all(|(_, f)| (1_100_000..1_200_000).contains(&fs::metadata(f).unwrap().len())));
+        let made = |f: &Path| fs::metadata(f).unwrap().modified().unwrap();
+        let before = made(&first[0].1);
+        assert_eq!(made(&piece(0)[0].1), before);
+        assert!(piece(1).iter().all(|(_, f)| fs::metadata(f).unwrap().len() == 0), "past the end there is none");
+
+        let (game, _) = edit_audio_paths(dir.path(), "c");
+        fs::write(&game, b"x").unwrap();
+        remove_pieces(dir.path());
+        assert!(!first[0].1.exists() && game.exists());
     }
 
     struct Fixture {

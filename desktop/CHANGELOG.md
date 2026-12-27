@@ -46,6 +46,9 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - `/` jumps to the search in Recently deleted, as the field says.
 - The editor no longer stutters while it saves an edit, and a long recording's timeline pictures
   take less work to make.
+- A long recording opens in the editor right away, ready to cut and play with sound. Klipt used to
+  prepare all of its sound first, which took half a minute or more for an hour; now that happens
+  while you edit, and the waveforms appear when it's done.
 - Opening the editor for a long recording needs less memory, and closing it early stops the loading.
 - Combining many clips needs far less memory; with dozens of them it could use up all your PC has.
 - The editor freezes far less when a long recording's sound has loaded.

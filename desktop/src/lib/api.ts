@@ -5,7 +5,6 @@ import { t } from "./i18n.svelte";
 import type { ClipReactions, ClipReactor, Label, Looks, MyAchievements, ReactionEmoji } from "@klipt/shared";
 import type { AdminVisitorClip, DropKind, DropLink } from "@klipt/shared";
 import type { AdminGif, AdminStats, AdminTranscodes, AdminUser, FeedbackItem, QueueAction, QueueItem, ReportReason, SessionInfo, TranscodeJob, UserNotice } from "@klipt/shared";
-import type { EditorProgress } from "./progress";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ExportQuality } from "./exportQuality";
@@ -515,21 +514,17 @@ export interface UploadFailed {
   stale?: boolean;
 }
 
-/** What `open_editor` returns: the clip plus the files the editor plays. */
+/** What `open_editor` returns: all the editor needs but the sound (`loadEditorAudio`). */
 export interface EditorData {
   clip: ClipView;
   videoPath: string;
-  gameAudioPath: string;
-  /** Null when the clip has no mic track. */
-  micAudioPath: string | null;
-  /** Null when the clip has no voice chat track. */
-  voiceAudioPath: string | null;
   videoUrl: string;
-  gameAudioUrl: string;
-  micAudioUrl: string | null;
-  voiceAudioUrl: string | null;
+  /** The mic's audio track in the file (the game is track 0); null when the clip has none. */
+  micTrack: number | null;
+  /** The voice chat's audio track; null when the clip has none. */
+  voiceTrack: number | null;
   /** The clip's other audio tracks (an imported clip's), each with its own slider. */
-  extraTracks: { index: number; audioPath: string; audioUrl: string }[];
+  extraTracks: number[];
   durationMs: number;
   /** The clip's frame rate; 0 when unknown. */
   fps: number;
@@ -537,6 +532,12 @@ export interface EditorData {
   filmstrip: { dir: string; frames: number; total: number };
   /** A picture is the thumbnail, not a frame. */
   thumbImage: boolean;
+}
+
+/** An audio track (by its index in the clip's file) as a file to load. */
+export interface TrackUrl {
+  track: number;
+  url: string;
 }
 
 /** A clip's edit. A null trim end means "to the end"; a null start, "from the start". */
@@ -1120,6 +1121,12 @@ export const api = {
   /** The website's home page, or `url` (a link on the server, e.g. a clip's share link). */
   openWebsite: (url?: string) => invoke<void>("open_website", { url: url ?? null }),
   openEditor: (id: string) => editSaves.after(() => invoke<EditorData>("open_editor", { id })),
+  /** The open clip's audio tracks, without the ones that can't be read. Takes a while for a long recording. */
+  loadEditorAudio: (id: string) => invoke<TrackUrl[]>("load_editor_audio", { id }),
+  /** 30 s of the open clip's sound (`PIECE_MS`), as raw samples per track, to play until then. */
+  editorSoundPiece: (id: string, tracks: number[], index: number) =>
+    invoke<TrackUrl[]>("editor_sound_piece", { id, tracks, index }),
+  startFilmstrip: (id: string) => invoke<void>("start_filmstrip", { id }),
   closeEditor: (id: string) => invoke<void>("close_editor", { id }),
   /** Saves the trim and volumes, and the thumbnail frame (null = automatic). */
   saveEdit: (id: string, edit: EditInput, thumbnailMs: number | null) =>
@@ -1212,8 +1219,8 @@ export interface Events {
   "filmstrip-progress": { id: string; frames: number };
   /** The effects pack downloading: bytes so far and in all. */
   "effects-progress": { done: number; total: number };
-  /** How far `openEditor` got preparing a clip. */
-  "editor-progress": { id: string } & EditorProgress;
+  /** How far `loadEditorAudio` got (0–1). */
+  "editor-progress": { id: string; fraction: number };
   /** The automatic cleanup deleted old clips. */
   "clips-cleaned": { deleted: number; freedBytes: number };
   /**

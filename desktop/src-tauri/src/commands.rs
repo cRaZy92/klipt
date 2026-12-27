@@ -52,9 +52,7 @@ pub mod events {
     pub const THUMBNAIL_CHANGED: &str = "thumbnail-changed";
     /// Payload: `{ id, frames }`: how many filmstrip frames of the open clip are readable now.
     pub const FILMSTRIP_PROGRESS: &str = "filmstrip-progress";
-    /// Payload: `{ id, step, track, tracks, fraction }` while `open_editor` prepares a clip: step
-    /// `reading` (looking at the file) or `audio` (extracting audio track `track` of `tracks`,
-    /// 0-based, `fraction` 0..=1 of that track).
+    /// Payload: `{ id, fraction }` while `load_editor_audio` copies a clip's audio tracks.
     pub const EDITOR_PROGRESS: &str = "editor-progress";
 }
 
@@ -1560,25 +1558,21 @@ fn set_upload_progress(app: &AppHandle, id: &str, progress: Option<(&str, u64)>)
 // ---------------------------------------------------------------------------------------------
 // Editor
 
-/// What the editor needs to play a clip: the muted video plus its game and mic audio as separate
-/// files, so each has its own volume.
+/// What the editor needs to show a clip and edit it. Its sound follows (`load_editor_audio`): a
+/// file per audio track, so each has its own volume.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorData {
     pub clip: ClipView,
     pub video_path: PathBuf,
-    pub game_audio_path: PathBuf,
-    /// None when the clip has no mic track: the editor hides the Mic slider.
-    pub mic_audio_path: Option<PathBuf>,
-    /// None when the clip has no voice chat track: the editor hides the Voice chat slider.
-    pub voice_audio_path: Option<PathBuf>,
-    /// Loopback HTTP URLs for the media elements (WebKitGTK can't stream media from `asset://`).
+    /// Loopback HTTP URL for the media element (WebKitGTK can't stream media from `asset://`).
     pub video_url: String,
-    pub game_audio_url: String,
-    pub mic_audio_url: Option<String>,
-    pub voice_audio_url: Option<String>,
+    /// The mic's audio track in the file (the game is track 0); None hides the Mic slider.
+    pub mic_track: Option<u32>,
+    /// The voice chat's track; None hides the Voice chat slider.
+    pub voice_track: Option<u32>,
     /// The clip's other audio tracks (an imported clip's): the editor shows a slider for each.
-    pub extra_tracks: Vec<ExtraTrack>,
+    pub extra_tracks: Vec<u32>,
     pub duration_ms: u64,
     /// The clip's frame rate (0 when unknown), for stepping one frame at a time.
     pub fps: f64,
@@ -1597,147 +1591,177 @@ pub struct FilmstripInfo {
     pub total: u32,
 }
 
-/// An audio track besides the game, mic and voice chat ones, as the editor plays it.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExtraTrack {
-    /// The track's index in the file (0 is the first track).
-    pub index: u32,
-    pub audio_path: PathBuf,
-    pub audio_url: String,
-}
-
-/// Opens a clip in the editor: demuxes its audio tracks (reusing earlier copies) and lets the
-/// webview load the clip and those files. A clip whose file is missing doesn't open.
-#[tauri::command]
-pub async fn open_editor(app: AppHandle, id: String) -> Result<EditorData> {
-    let (clip, thumb, thumb_image, tools) = {
-        let state = app.state::<AppState>();
-        let library = lock(&state.library);
-        (library.get(&id)?, library.thumb_path(&id), library.thumb_image_path(&id).is_file(), state.tools.clone())
-    };
+/// What the editor's commands need to know of a clip, and ffmpeg.
+fn editor_clip(app: &AppHandle, id: &str) -> Result<(Clip, Tools)> {
+    let state = app.state::<AppState>();
+    let clip = lock(&state.library).get(id)?;
     if !clip.path.is_file() {
         return Err(AppError::FileMissing);
     }
-    let tools = tools.ok_or(AppError::ToolsMissing)?;
+    Ok((clip, state.tools.clone().ok_or(AppError::ToolsMissing)?))
+}
+
+/// Opens a clip in the editor. It only looks at the file here, so a long recording opens as fast as
+/// a short clip; its sound comes with `load_editor_audio`. A clip whose file is missing doesn't open.
+#[tauri::command]
+pub async fn open_editor(app: AppHandle, id: String) -> Result<EditorData> {
+    let (clip, tools) = editor_clip(&app, &id)?;
+    let (thumb, thumb_image) = {
+        let state = app.state::<AppState>();
+        let library = lock(&state.library);
+        (library.thumb_path(&id), library.thumb_image_path(&id).is_file())
+    };
     let cache_dir = cache_dir(&app)?;
-    let (input, tracks, stored_ms) = (clip.path.clone(), export::Tracks::of(&clip), clip.duration_ms);
-    let (strip_tools, strip_cache) = (tools.clone(), cache_dir.clone());
-    let progress_app = app.clone();
-    let (audio, duration_ms, fps) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
-        let step = |step: &str, track: usize, tracks: usize, fraction: f64| {
-            let payload = serde_json::json!({ "id": id, "step": step, "track": track, "tracks": tracks, "fraction": fraction });
-            emit(&progress_app, events::EDITOR_PROGRESS, payload);
-        };
-        step("reading", 0, 0, 0.0);
-        // How many audio tracks the file has: an imported clip may have more than Klipt records.
-        let info = crate::ffmpeg::probe(&tools, &input)?;
-        let duration_ms = if stored_ms > 0 { stored_ms } else { info.duration_ms };
-        let audio = editor::prepare_audio_progress(
-            &tools,
-            &input,
-            tracks,
-            info.audio_tracks.max(1),
-            &cache_dir,
-            &id,
-            duration_ms,
-            &mut |track, tracks, fraction| step("audio", track, tracks, fraction),
-        )?;
-        Ok((audio, duration_ms, info.fps))
+    let (input, strip) = (clip.path.clone(), filmstrip::strip_dir(&cache_dir, &clip.id));
+    let strip_dir = strip.clone();
+    // How many audio tracks the file has: an imported clip may have more than Klipt records.
+    let (info, frames) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        editor::remove_pieces(&cache_dir);
+        filmstrip::mark_opened(&strip_dir);
+        Ok((crate::ffmpeg::probe(&tools, &input)?, filmstrip::ready_frames(&strip_dir)))
     })
     .await
     .map_err(|e| AppError::Internal(format!("editor setup failed: {e}")))??;
+    let duration_ms = if clip.duration_ms > 0 { clip.duration_ms } else { info.duration_ms };
+    let tracks = export::Tracks::of(&clip).present_in(info.audio_tracks);
 
-    // Only these files, not their folders: the clip may be outside the current clips folder (it
-    // was saved before the folder changed), and the cache folder holds other clips' files.
+    // Only this file, not its folder: the clip may be outside the current clips folder (it was
+    // saved before the folder changed).
     let scope = app.asset_protocol_scope();
-    let editor::EditorAudio { game, mic, voice, extra } = audio;
-    for file in [&clip.path, &game].into_iter().chain(mic.as_ref()).chain(voice.as_ref()).chain(extra.iter().map(|(_, p)| p)) {
-        if let Err(e) = scope.allow_file(file) {
-            crate::elog!("klipt: can't allow {} in the asset scope: {e}", file.display());
-        }
+    if let Err(e) = scope.allow_file(&clip.path) {
+        crate::elog!("klipt: can't allow {} in the asset scope: {e}", clip.path.display());
     }
-    let strip = filmstrip::strip_dir(&strip_cache, &clip.id);
-    filmstrip::mark_opened(&strip);
     if let Err(e) = scope.allow_directory(&strip, false) {
         crate::elog!("klipt: can't allow {} in the asset scope: {e}", strip.display());
     }
     let total = filmstrip::expected_frames(duration_ms);
-    let frames = filmstrip::ready_frames(&strip);
-    if !filmstrip::is_complete(&strip) {
-        let (worker_app, id, dir, video) = (app.clone(), clip.id.clone(), strip.clone(), clip.path.clone());
-        app.state::<filmstrip::Jobs>().start(clip.id.clone(), move |stop| {
-            // Room for this strip first; it walks every cached strip, so not before the editor opens.
-            let cap = lock(&worker_app.state::<AppState>().settings).editor_cache_bytes();
-            filmstrip::evict(&strip_cache, cap, &id);
-            let mut last = Instant::now();
-            let mut latest = None;
-            let result = filmstrip::extract(&strip_tools, &video, &dir, duration_ms, stop, |frames| {
-                latest = Some(frames);
-                if last.elapsed() >= Duration::from_millis(250) {
-                    last = Instant::now();
-                    latest = None;
-                    emit(&worker_app, events::FILMSTRIP_PROGRESS, serde_json::json!({ "id": id, "frames": frames }));
-                }
-            });
-            match result {
-                Ok(()) => {
-                    let frames = filmstrip::ready_frames(&dir);
-                    emit(&worker_app, events::FILMSTRIP_PROGRESS, serde_json::json!({ "id": id, "frames": frames }));
-                    let cap = lock(&worker_app.state::<AppState>().settings).editor_cache_bytes();
-                    filmstrip::evict(&strip_cache, cap, &id);
-                }
-                Err(e) => {
-                    crate::elog!("klipt: filmstrip of clip {id} failed: {e}");
-                    // A stopped or failed run still tells the UI how far it got.
-                    if let Some(frames) = latest {
-                        emit(&worker_app, events::FILMSTRIP_PROGRESS, serde_json::json!({ "id": id, "frames": frames }));
-                    }
-                }
-            }
-        });
-    } else {
-        // The strip is complete; the cache may still be over its cap (e.g. it was just lowered).
-        let (evict_app, id) = (app.clone(), clip.id.clone());
-        tauri::async_runtime::spawn_blocking(move || {
-            let cap = lock(&evict_app.state::<AppState>().settings).editor_cache_bytes();
-            filmstrip::evict(&strip_cache, cap, &id);
-        });
-    }
     let media = app.state::<crate::media_server::MediaServer>();
     // Picture only: the editor plays the sound itself, and a video with audio would open its own
     // (muted) system stream, which made PipeWire start Klipt muted.
     let video_url = media.url_for_video_only(&clip.path);
-    let game_audio_url = media.url_for(&game);
-    let mic_audio_url = mic.as_deref().map(|m| media.url_for(m));
-    let voice_audio_url = voice.as_deref().map(|v| media.url_for(v));
-    let extra_tracks = extra
-        .into_iter()
-        .map(|(index, audio_path)| ExtraTrack { index, audio_url: media.url_for(&audio_path), audio_path })
-        .collect();
     Ok(EditorData {
-        extra_tracks,
         video_url,
-        game_audio_url,
-        mic_audio_url,
-        voice_audio_url,
+        mic_track: tracks.mic,
+        voice_track: tracks.voice,
+        extra_tracks: tracks.extra,
         video_path: clip.path.clone(),
         clip: ClipView { clip, file_missing: false, thumb_path: thumb.is_file().then_some(thumb) },
-        game_audio_path: game,
-        mic_audio_path: mic,
-        voice_audio_path: voice,
         duration_ms,
-        fps,
+        fps: info.fps,
         filmstrip: FilmstripInfo { dir: strip, frames, total },
         thumb_image,
     })
 }
 
-/// The editor closed: stops that clip's filmstrip extraction (the frames made so far stay cached).
+/// An audio track's file, for the editor to load.
+#[derive(Debug, Clone, Serialize)]
+pub struct TrackUrl {
+    /// The track's index in the clip's file.
+    pub track: u32,
+    pub url: String,
+}
+
+fn track_urls(app: &AppHandle, files: Vec<(u32, PathBuf)>) -> Vec<TrackUrl> {
+    let media = app.state::<crate::media_server::MediaServer>();
+    files.into_iter().map(|(track, file)| TrackUrl { track, url: media.url_for(&file) }).collect()
+}
+
+/// Copies the audio tracks of the clip open in the editor out of its file (reusing earlier copies)
+/// and returns them, without the ones that can't be read. A long recording takes a while: closing
+/// the editor stops it.
+#[tauri::command]
+pub async fn load_editor_audio(app: AppHandle, id: String) -> Result<Vec<TrackUrl>> {
+    let (clip, tools) = editor_clip(&app, &id)?;
+    let cache_dir = cache_dir(&app)?;
+    let stop = app.state::<editor::AudioJob>().start(&id);
+    let progress_app = app.clone();
+    let files = tauri::async_runtime::spawn_blocking(move || {
+        let info = crate::ffmpeg::probe(&tools, &clip.path)?;
+        let files = editor::audio_files(export::Tracks::of(&clip), info.audio_tracks, &cache_dir, &id);
+        let duration_ms = if clip.duration_ms > 0 { clip.duration_ms } else { info.duration_ms };
+        editor::prepare_audio(&tools, &clip.path, files, duration_ms, &stop, &mut |fraction| {
+            emit(&progress_app, events::EDITOR_PROGRESS, serde_json::json!({ "id": id, "fraction": fraction }));
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("editor audio failed: {e}")))??;
+    Ok(track_urls(&app, files))
+}
+
+/// Piece `index` of the sound of the clip open in the editor (audio tracks `tracks`), as raw
+/// samples: what plays around the playhead until `load_editor_audio` is done.
+#[tauri::command]
+pub async fn editor_sound_piece(app: AppHandle, id: String, tracks: Vec<u32>, index: u32) -> Result<Vec<TrackUrl>> {
+    let (clip, tools) = editor_clip(&app, &id)?;
+    let cache_dir = cache_dir(&app)?;
+    let files = tauri::async_runtime::spawn_blocking(move || editor::sound_piece(&tools, &clip.path, &tracks, &cache_dir, &id, index))
+        .await
+        .map_err(|e| AppError::Internal(format!("editor sound failed: {e}")))??;
+    Ok(track_urls(&app, files))
+}
+
+/// Makes the rest of the filmstrip of the clip open in the editor, in the background. Asked for
+/// once its sound is copied: both read the whole file, and the sound is the one waited for.
+#[tauri::command]
+pub async fn start_filmstrip(app: AppHandle, id: String) -> Result<()> {
+    let (clip, tools) = editor_clip(&app, &id)?;
+    let cache_dir = cache_dir(&app)?;
+    let strip = filmstrip::strip_dir(&cache_dir, &id);
+    let worker_app = app.clone();
+    app.state::<filmstrip::Jobs>().start(id.clone(), move |stop| {
+        let cap = || lock(&worker_app.state::<AppState>().settings).editor_cache_bytes();
+        let send = |frames: u32| {
+            emit(&worker_app, events::FILMSTRIP_PROGRESS, serde_json::json!({ "id": id, "frames": frames }));
+        };
+        // Room for this strip first. A complete one may still be over the cap (it was just lowered).
+        filmstrip::evict(&cache_dir, cap(), &id);
+        if filmstrip::is_complete(&strip) {
+            return;
+        }
+        let duration_ms = match clip.duration_ms {
+            0 => crate::ffmpeg::probe(&tools, &clip.path).map(|info| info.duration_ms).unwrap_or_default(),
+            known => known,
+        };
+        let mut last = Instant::now();
+        let mut latest = None;
+        let result = filmstrip::extract(&tools, &clip.path, &strip, duration_ms, stop, |frames| {
+            latest = Some(frames);
+            if last.elapsed() >= Duration::from_millis(250) {
+                last = Instant::now();
+                latest = None;
+                send(frames);
+            }
+        });
+        match result {
+            Ok(()) => {
+                send(filmstrip::ready_frames(&strip));
+                filmstrip::evict(&cache_dir, cap(), &id);
+            }
+            Err(e) => {
+                crate::elog!("klipt: filmstrip of clip {id} failed: {e}");
+                // A stopped or failed run still tells the UI how far it got.
+                if let Some(frames) = latest {
+                    send(frames);
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+/// The editor closed: stops copying that clip's sound and making its filmstrip (the frames made so
+/// far stay cached), and deletes its pieces of sound.
 #[tauri::command]
 pub async fn close_editor(app: AppHandle, id: String) {
+    app.state::<editor::AudioJob>().stop(Some(&id));
     // `stop` waits for ffmpeg to exit, so it runs off the command thread.
-    let result = tauri::async_runtime::spawn_blocking(move || app.state::<filmstrip::Jobs>().stop(&id)).await;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<filmstrip::Jobs>().stop(&id);
+        if let Ok(cache_dir) = cache_dir(&app) {
+            editor::remove_pieces(&cache_dir);
+        }
+    })
+    .await;
     if let Err(e) = result {
         crate::elog!("klipt: can't stop the filmstrip job: {e}");
     }

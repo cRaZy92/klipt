@@ -6,6 +6,7 @@ import type { TrimRange } from "./trim";
 import { peaks, peaksInSteps, poolPeaks } from "./waveform";
 import type { AudioRange } from "./api";
 import { gainPoints } from "./audioParts";
+import { PIECE_MS } from "./soundPieces";
 
 /** The finest waveform kept per track; coarser ones are pooled from it (a multiple of 4096). */
 export const FINE_PEAK_BUCKETS = 2 ** 18;
@@ -45,17 +46,30 @@ function defaultContext(sampleRate?: number): AudioContext {
   return new AudioContext();
 }
 
+/** The rate of the raw samples of a piece (`PIECE_RATE` in the core's `ffmpeg.rs`). */
+const PIECE_RATE = 48_000;
+
+interface Track {
+  /** All its samples; null while it loads. */
+  buffer: AudioBuffer | null;
+  /** Until then: pieces of `PIECE_MS`, by index. */
+  pieces: Map<number, AudioBuffer>;
+  /** The fader for its muted parts, and its volume. */
+  parts: GainNode;
+  gain: GainNode;
+  /** What plays now. */
+  sources: AudioBufferSourceNode[];
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  /** Per track: its samples, its fader for muted parts (`parts`) and its volume. */
-  private tracks = new Map<string, { buffer: AudioBuffer; parts: GainNode; gain: GainNode }>();
+  private tracks = new Map<string, Track>();
   /** The muted and turned-down parts per track key (that track's own). */
   private partLists = new Map<string, AudioRange[]>();
   private peakCache = new Map<string, Float32Array>();
   /** Per track, the last part's peaks `peaksRange` made (one, so panning doesn't pile them up). */
   private windowCache = new Map<string, { id: string; peaks: Float32Array }>();
-  private sources: AudioBufferSourceNode[] = [];
   private segments: Segment[] = [];
   private startedAt = 0;
   playing = false;
@@ -74,7 +88,93 @@ export class AudioEngine {
     return this.ctx;
   }
 
-  /** Loads the tracks; returns the keys that failed (they are skipped when playing). */
+  /**
+   * Gets ready to play the tracks `keys`: from here on `play` works, and each track is heard as
+   * soon as its sound is there (`load`, `addPiece`). Throws when there's no Web Audio.
+   */
+  open(keys: string[], sampleRate?: number) {
+    this.context(sampleRate);
+    for (const key of keys) this.track(key);
+  }
+
+  private track(key: string): Track {
+    let track = this.tracks.get(key);
+    if (!track) {
+      const ctx = this.context();
+      const gain = ctx.createGain();
+      gain.connect(this.master!);
+      const parts = ctx.createGain();
+      parts.connect(gain);
+      track = { buffer: null, pieces: new Map(), parts, gain, sources: [] };
+      this.tracks.set(key, track);
+    }
+    return track;
+  }
+
+  /**
+   * Piece `index` of track `key`, as interleaved 16-bit stereo samples: it plays until the track is
+   * loaded whole, at once if the playhead is there. Nothing for a track that is, or isn't open.
+   */
+  addPiece(key: string, index: number, samples: Int16Array) {
+    const track = this.tracks.get(key);
+    const length = Math.floor(samples.length / 2);
+    if (!track || track.buffer || length === 0) return;
+    const buffer = this.context().createBuffer(2, length, PIECE_RATE);
+    for (const channel of [0, 1]) {
+      const out = buffer.getChannelData(channel);
+      for (let i = 0; i < length; i++) out[i] = samples[2 * i + channel] / 32768;
+    }
+    track.pieces.set(index, buffer);
+    if (this.playing) this.start(track, buffer, this.joinAt(), index * PIECE_MS, PIECE_MS);
+  }
+
+  /** Forgets piece `index` of every track (one that plays now plays on). */
+  dropPiece(index: number) {
+    for (const track of this.tracks.values()) track.pieces.delete(index);
+  }
+
+  /** When (on the context's clock) sound added while playing starts. */
+  private joinAt(): number {
+    return this.ctx!.currentTime + LEAD_S;
+  }
+
+  /**
+   * Schedules `buffer`, the clip's sound from `fromMs` on (`lengthMs` of it), in every part of the
+   * clip playing now, leaving out what plays before `notBefore` on the context's clock.
+   */
+  private start(track: Track, buffer: AudioBuffer, notBefore = 0, fromMs = 0, lengthMs = Infinity) {
+    for (const seg of this.segments) {
+      let from = Math.max(seg.from, fromMs);
+      const to = Math.min(seg.to, fromMs + lengthMs);
+      let when = this.startedAt + seg.at + (from - seg.from) / 1000;
+      if (when < notBefore) {
+        from += (notBefore - when) * 1000;
+        when = notBefore;
+      }
+      if (to <= from) continue;
+      const source = this.ctx!.createBufferSource();
+      source.buffer = buffer;
+      source.connect(track.parts);
+      source.start(when, (from - fromMs) / 1000, (to - from) / 1000);
+      track.sources.push(source);
+    }
+  }
+
+  /** A track's whole sound is there: it takes over from the pieces, also while playing. */
+  private takeOver(track: Track, buffer: AudioBuffer) {
+    track.buffer = buffer;
+    track.pieces.clear();
+    if (!this.playing) return;
+    const at = this.joinAt();
+    stopAll(track.sources, at);
+    track.sources = [];
+    this.start(track, buffer, at);
+  }
+
+  /**
+   * Loads the tracks whole, each playing (`takeOver`) as soon as it's decoded; returns the keys
+   * that failed (they are skipped when playing).
+   */
   async load(
     tracks: { key: string; url: string }[],
     onProgress?: (loaded: number, total: number | null) => void,
@@ -100,21 +200,17 @@ export class AudioEngine {
           const buffer = await ctx.decodeAudioData(data);
           // Closed meanwhile: a decoded track is far too big to keep around.
           signal.throwIfAborted();
+          for (const id of [...this.peakCache.keys()]) {
+            if (id.startsWith(`${key}:`)) this.peakCache.delete(id);
+          }
+          this.windowCache.delete(key);
+          this.takeOver(this.track(key), buffer);
           // The waveform now, in steps: read all at once when it's first drawn, a long recording
           // froze the window.
           const wave = await peaksInSteps(channelsOf(buffer), FINE_PEAK_BUCKETS, async () => {
             await nextTask();
             signal.throwIfAborted();
           });
-          const gain = ctx.createGain();
-          gain.connect(this.master!);
-          const parts = ctx.createGain();
-          parts.connect(gain);
-          this.tracks.set(key, { buffer, parts, gain });
-          for (const id of [...this.peakCache.keys()]) {
-            if (id.startsWith(`${key}:`)) this.peakCache.delete(id);
-          }
-          this.windowCache.delete(key);
           this.peakCache.set(`${key}:${FINE_PEAK_BUCKETS}`, wave);
           return null;
         } catch {
@@ -130,13 +226,13 @@ export class AudioEngine {
    * read the samples into FINE_PEAK_BUCKETS; a count that divides it is pooled from that.
    */
   peaks(key: string, buckets: number): Float32Array | null {
-    const track = this.tracks.get(key);
-    if (!track) return null;
+    const buffer = this.tracks.get(key)?.buffer;
+    if (!buffer) return null;
     const id = `${key}:${buckets}`;
     let cached = this.peakCache.get(id);
     if (!cached) {
       const fine = this.peakCache.get(`${key}:${FINE_PEAK_BUCKETS}`);
-      cached = (fine && poolPeaks(fine, buckets)) ?? peaks(channelsOf(track.buffer), buckets);
+      cached = (fine && poolPeaks(fine, buckets)) ?? peaks(channelsOf(buffer), buckets);
       this.peakCache.set(id, cached);
     }
     return cached;
@@ -148,12 +244,12 @@ export class AudioEngine {
    * track gives (long recordings). The last part per track is cached; null if not loaded.
    */
   peaksRange(key: string, from: number, to: number, buckets: number): Float32Array | null {
-    const track = this.tracks.get(key);
-    if (!track) return null;
+    const buffer = this.tracks.get(key)?.buffer;
+    if (!buffer) return null;
     const id = `${from}:${to}:${buckets}`;
     const hit = this.windowCache.get(key);
     if (hit?.id === id) return hit.peaks;
-    const channels = channelsOf(track.buffer);
+    const channels = channelsOf(buffer);
     const length = channels.reduce((max, c) => Math.max(max, c.length), 0);
     const start = Math.min(length, Math.max(0, Math.floor(from * length)));
     const end = Math.min(length, Math.max(start, Math.floor(to * length)));
@@ -210,28 +306,19 @@ export class AudioEngine {
     void ctx.resume();
     this.segments = schedule(fromMs, kept);
     this.startedAt = ctx.currentTime + LEAD_S;
-    for (const seg of this.segments) {
-      for (const { buffer, parts } of this.tracks.values()) {
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(parts);
-        source.start(this.startedAt + seg.at, seg.from / 1000, (seg.to - seg.from) / 1000);
-        this.sources.push(source);
-      }
+    for (const track of this.tracks.values()) {
+      if (track.buffer) this.start(track, track.buffer);
+      else for (const [index, piece] of track.pieces) this.start(track, piece, 0, index * PIECE_MS, PIECE_MS);
     }
     this.playing = true;
     for (const [key, track] of this.tracks) this.scheduleParts(track.parts, this.partLists.get(key) ?? []);
   }
 
   stop() {
-    for (const source of this.sources) {
-      try {
-        source.stop();
-      } catch {
-        // already ended
-      }
+    for (const track of this.tracks.values()) {
+      stopAll(track.sources);
+      track.sources = [];
     }
-    this.sources = [];
     this.segments = [];
     this.playing = false;
   }
@@ -281,6 +368,17 @@ function nextTask(): Promise<void> {
     };
     port2.postMessage(null);
   });
+}
+
+/** Stops `sources`, at `when` on the context's clock or now. */
+function stopAll(sources: AudioBufferSourceNode[], when?: number) {
+  for (const source of sources) {
+    try {
+      source.stop(when);
+    } catch {
+      // already ended
+    }
+  }
 }
 
 function channelsOf(buffer: AudioBuffer): Float32Array[] {

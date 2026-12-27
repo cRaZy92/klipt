@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -289,7 +289,7 @@ pub fn can_encode(tools: &Tools, encoder_args: &[&str]) -> bool {
 /// run leaves nothing behind. Used for import conversions.
 pub fn write_mp4(tools: &Tools, args: &[String], out: &Path) -> Result<()> {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-    write_via_temp(tools, args, out, "tmp.mp4", "ffmpeg wrote nothing", None, || Some(())).map(|_| ())
+    write_via_temp(tools, args, out, "tmp.mp4", "ffmpeg wrote nothing", || Some(())).map(|_| ())
 }
 
 /// Writes a JPEG frame from `at_ms` into `out` (480 px wide), replacing it atomically.
@@ -306,7 +306,7 @@ pub fn thumbnail_if<G>(tools: &Tools, input: &Path, out: &Path, at_ms: u64, want
     args.push("-i".into());
     args.push(input.into());
     args.extend(os_args(["-frames:v", "1", "-vf", &format!("scale={THUMB_WIDTH}:-2"), "-q:v", "4", "-update", "1"]));
-    write_via_temp(tools, args, out, "tmp.jpg", &format!("no video frame at {at_ms} ms"), None, wanted)
+    write_via_temp(tools, args, out, "tmp.jpg", &format!("no video frame at {at_ms} ms"), wanted)
 }
 
 /// The widest a thumbnail picked from an image is kept (it goes to the server too).
@@ -322,7 +322,7 @@ pub fn crop_image(tools: &Tools, input: &Path, out: &Path, width: u32, height: u
     let mut args = os_args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"]);
     args.push(input.into());
     args.extend(os_args(["-frames:v", "1", "-vf", &filter, "-q:v", "3", "-update", "1"]));
-    write_via_temp(tools, args, out, "tmp.jpg", "that file isn't a picture", None, || Some(())).map(|_| ())
+    write_via_temp(tools, args, out, "tmp.jpg", "that file isn't a picture", || Some(())).map(|_| ())
 }
 
 /// The last video keyframe at or before `at_ms` (ms into the file), found by reading packet flags
@@ -376,29 +376,73 @@ pub fn copy_range(tools: &Tools, input: &Path, from_ms: u64, to_ms: u64, out: &P
     args.push("-t".into());
     args.push(format!("{:.3}", to_ms.saturating_sub(from_ms) as f64 / 1000.0).into());
     args.extend(os_args(["-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"]));
-    write_via_temp(tools, args, out, "tmp.mp4", "ffmpeg wrote nothing", None, || Some(())).map(|_| ())
+    write_via_temp(tools, args, out, "tmp.mp4", "ffmpeg wrote nothing", || Some(())).map(|_| ())
 }
 
-/// Copies audio track `track_index` (0 = game, 1 = mic) into an `.m4a` without re-encoding.
-pub fn demux_audio(tools: &Tools, input: &Path, track_index: u32, out: &Path) -> Result<()> {
-    demux_audio_progress(tools, input, track_index, out, 0, &mut |_| {})
-}
-
-/// Like `demux_audio`, reporting 0..=1 through `progress` as ffmpeg works through `duration_ms`
-/// of input (nothing when `duration_ms` is 0).
-pub fn demux_audio_progress(
+/// Copies audio tracks (0 = game, 1 = mic) into an `.m4a` each without re-encoding, all in one read
+/// of `input`: a long recording is gigabytes, and nearly all of it is read to get at the sound.
+/// Reports 0..=1 of `duration_ms` through `progress` (nothing when that is 0); `stop` kills ffmpeg
+/// (an error). A track that can't be read fails them all.
+pub fn demux_audio(
     tools: &Tools,
     input: &Path,
-    track_index: u32,
-    out: &Path,
+    tracks: &[(u32, PathBuf)],
     duration_ms: u64,
+    stop: &AtomicBool,
     progress: &mut dyn FnMut(f64),
 ) -> Result<()> {
-    let mut args = os_args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"]);
+    let mut args = os_args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
+    args.extend(os_args(["-progress", "pipe:1", "-nostats", "-stats_period", "0.1", "-i"]));
     args.push(input.into());
-    args.extend(os_args(["-map", &format!("0:a:{track_index}"), "-vn", "-c", "copy", "-f", "ipod"]));
-    let detail = format!("no audio track {track_index}");
-    write_via_temp(tools, args, out, "tmp.m4a", &detail, Some((duration_ms, progress)), || Some(())).map(|_| ())
+    write_tracks(tracks, "tmp.m4a", |temps| {
+        for (track, temp) in temps {
+            args.extend(os_args(["-map", &format!("0:a:{track}"), "-vn", "-c", "copy", "-f", "ipod"]));
+            args.push(temp.into());
+        }
+        run_progress(&tools.ffmpeg, &args, duration_ms, stop, progress)
+    })
+}
+
+/// The format of the pieces `decode_audio` writes: 16-bit little-endian stereo at this rate.
+pub const PIECE_RATE: u32 = 48_000;
+
+/// Decodes `length_ms` of audio tracks from `from_ms` on into a file of raw samples each (see
+/// `PIECE_RATE`), exact to the sample. Past a track's end its file is shorter, or empty.
+pub fn decode_audio(tools: &Tools, input: &Path, tracks: &[(u32, PathBuf)], from_ms: u64, length_ms: u64) -> Result<()> {
+    // Decoding starts a little early: an AAC frame needs the one before it to come out right.
+    let early_ms = from_ms.min(1000);
+    let seconds = |ms: u64| format!("{}.{:03}", ms / 1000, ms % 1000);
+    let mut args = os_args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-ss", &seconds(from_ms - early_ms), "-i"]);
+    args.push(input.into());
+    write_tracks(tracks, "tmp.pcm", |temps| {
+        for (track, temp) in temps {
+            args.extend(os_args(["-map", &format!("0:a:{track}"), "-vn", "-ss", &seconds(early_ms), "-t", &seconds(length_ms)]));
+            args.extend(os_args(["-ac", "2", "-ar", &PIECE_RATE.to_string(), "-f", "s16le"]));
+            args.push(temp.into());
+        }
+        run("ffmpeg", &tools.ffmpeg, &args).map(|_| ())
+    })
+}
+
+/// Has `write` fill a temp file for each of `tracks`, then renames them into place: a failed or
+/// interrupted run leaves nothing half-written behind.
+fn write_tracks(tracks: &[(u32, PathBuf)], temp_ext: &str, write: impl FnOnce(&[(u32, PathBuf)]) -> Result<()>) -> Result<()> {
+    for dir in tracks.iter().filter_map(|(_, out)| out.parent()) {
+        fs::create_dir_all(dir)?;
+    }
+    let temps: Vec<(u32, PathBuf)> = tracks.iter().map(|(track, out)| (*track, temp_path(out, temp_ext))).collect();
+    let result = write(&temps).and_then(|_| {
+        for ((_, temp), (_, out)) in temps.iter().zip(tracks) {
+            fs::rename(temp, out)?;
+        }
+        Ok(())
+    });
+    if result.is_err() {
+        for (_, temp) in &temps {
+            let _ = fs::remove_file(temp);
+        }
+    }
+    result
 }
 
 /// Runs ffmpeg with `args` plus a temp output path next to `out`, then renames the temp file over
@@ -410,25 +454,14 @@ fn write_via_temp<G>(
     out: &Path,
     temp_ext: &str,
     empty_detail: &str,
-    progress: Option<(u64, &mut dyn FnMut(f64))>,
     wanted: impl FnOnce() -> Option<G>,
 ) -> Result<bool> {
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir)?;
     }
     let temp = temp_path(out, temp_ext);
-    let ran = match progress {
-        Some((duration_ms, progress)) => {
-            args.extend(os_args(["-progress", "pipe:1", "-nostats", "-stats_period", "0.1"]));
-            args.push(temp.clone().into());
-            run_progress(&tools.ffmpeg, &args, duration_ms, progress)
-        }
-        None => {
-            args.push(temp.clone().into());
-            run("ffmpeg", &tools.ffmpeg, &args).map(|_| ())
-        }
-    };
-    let result = ran.and_then(|_| {
+    args.push(temp.clone().into());
+    let result = run("ffmpeg", &tools.ffmpeg, &args).and_then(|_| {
         // ffmpeg exits 0 when it had nothing to write (e.g. a seek past the end).
         match fs::metadata(&temp) {
             Ok(meta) if meta.len() > 0 => match wanted() {
@@ -460,8 +493,14 @@ fn os_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Vec<OsString> {
 }
 
 /// Runs ffmpeg (with `-progress pipe:1` among `args`) without a console window, reporting 0..=1
-/// of `duration_ms` through `progress` as it goes.
-fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &mut dyn FnMut(f64)) -> Result<()> {
+/// of `duration_ms` through `progress` as it goes. Once `stop` is true ffmpeg is killed: an error.
+fn run_progress(
+    program: &Path,
+    args: &[OsString],
+    duration_ms: u64,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+) -> Result<()> {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     in_background(&mut command);
@@ -470,7 +509,13 @@ fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &
     // stderr on its own thread, so a chatty ffmpeg can't block on a full pipe.
     let stderr = child.stderr.take().expect("piped");
     let stderr_reader = std::thread::spawn(move || crate::text_pipe::read_all(stderr));
+    let mut stopped = false;
     for line in crate::text_pipe::lines(child.stdout.take().expect("piped")) {
+        if stop.load(Ordering::SeqCst) {
+            stopped = true;
+            let _ = child.kill();
+            break;
+        }
         // out_time_us (and the misnamed out_time_ms) are both microseconds.
         let us = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms="));
         if let (Some(us), true) = (us.and_then(|v| v.trim().parse::<f64>().ok()), duration_ms > 0) {
@@ -479,6 +524,9 @@ fn run_progress(program: &Path, args: &[OsString], duration_ms: u64, progress: &
     }
     let status = child.wait().map_err(|e| fail(e.to_string()))?;
     let stderr = stderr_reader.join().unwrap_or_default();
+    if stopped {
+        return Err(fail("stopped".into()));
+    }
     if status.success() {
         return Ok(());
     }
@@ -674,11 +722,59 @@ pub(crate) mod tests {
     fn demux_audio_writes_a_playable_m4a_of_one_track() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("mic.m4a");
-        demux_audio(&tools(), fixture(), 1, &out).unwrap();
+        demux_audio(&tools(), fixture(), &[(1, out.clone())], 0, &AtomicBool::new(false), &mut |_| {}).unwrap();
         let p = probe(&tools(), &out).unwrap();
         assert_eq!(p.audio_tracks, 1);
         assert_eq!((p.width, p.height), (0, 0), "no video");
         assert!((5_900..=6_100).contains(&p.duration_ms), "{}", p.duration_ms);
+    }
+
+    #[test]
+    fn audio_tracks_are_copied_all_at_once_or_not_at_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let go = AtomicBool::new(false);
+        let at = |name: &str| dir.path().join(name);
+        let mut seen = vec![];
+        let both = [(0, at("game.m4a")), (1, at("mic.m4a"))];
+        demux_audio(&tools(), fixture(), &both, 6000, &go, &mut |f| seen.push(f)).unwrap();
+        assert!(seen.iter().all(|f| (0.0..=1.0).contains(f)) && !seen.is_empty(), "{seen:?}");
+        for (track, out) in &both {
+            let alone = at("alone.m4a");
+            demux_audio(&tools(), fixture(), &[(*track, alone.clone())], 0, &go, &mut |_| {}).unwrap();
+            assert_eq!(fs::read(out).unwrap(), fs::read(alone).unwrap(), "track {track} is what a run of its own gives");
+        }
+
+        let some = [(0, at("a.m4a")), (5, at("b.m4a"))];
+        assert!(demux_audio(&tools(), fixture(), &some, 0, &go, &mut |_| {}).is_err());
+        let stopped = demux_audio(&tools(), fixture(), &[(0, at("c.m4a"))], 0, &AtomicBool::new(true), &mut |_| {});
+        assert!(stopped.is_err_and(|e| e.to_string().contains("stopped")));
+        let mut left: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["alone.m4a", "game.m4a", "mic.m4a"], "nothing is left of the runs that failed");
+    }
+
+    #[test]
+    fn a_decoded_piece_is_exactly_that_part_of_the_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples = |from_ms: u64, length_ms: u64| -> Vec<i16> {
+            let out = dir.path().join(format!("{from_ms}.pcm"));
+            decode_audio(&tools(), fixture(), &[(0, out.clone())], from_ms, length_ms).unwrap();
+            fs::read(out).unwrap().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+        };
+        let whole = samples(0, 60_000);
+        let per_ms = PIECE_RATE as usize / 1000 * 2;
+        // Mid-clip on and off a keyframe, and the last part, which ends with the track.
+        for (from_ms, length_ms) in [(2000, 1500), (3517, 1000), (400, 300), (5000, 30_000)] {
+            let piece = samples(from_ms, length_ms);
+            let at = from_ms as usize * per_ms;
+            let expected = &whole[at..whole.len().min(at + length_ms as usize * per_ms)];
+            assert_eq!(piece.len(), expected.len(), "{from_ms}");
+            let off = piece.iter().zip(expected).map(|(a, b)| (*a as i32 - *b as i32).abs()).max();
+            // The decoder fills some bands with noise of its own; one sample off would be 100s.
+            assert!(off < Some(30), "{from_ms}: off by {off:?}");
+        }
+        assert!(whole.iter().any(|s| s.abs() > 100), "the fixture has sound");
+        assert!(samples(60_000, 1000).is_empty(), "past the end");
     }
 
     // Review Focus 4: a missing file or track is an error, never a panic.
@@ -692,7 +788,7 @@ pub(crate) mod tests {
             Err(AppError::ToolFailed { .. })
         ));
         assert!(matches!(
-            demux_audio(&tools(), fixture(), 5, &dir.path().join("x.m4a")),
+            demux_audio(&tools(), fixture(), &[(5, dir.path().join("x.m4a"))], 0, &AtomicBool::new(false), &mut |_| {}),
             Err(AppError::ToolFailed { .. })
         ));
         // A frame past the end of the clip.

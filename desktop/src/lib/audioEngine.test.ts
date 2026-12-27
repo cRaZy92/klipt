@@ -9,6 +9,8 @@ const skip = [
 function fakeContext() {
   const starts: { url: string; when: number; offset: number; duration: number }[] = [];
   const stops: string[] = [];
+  /** When each was told to stop (undefined: at once). */
+  const stopTimes: (number | undefined)[] = [];
   type Param = { value: number; events: [string, number, number][] };
   const gains: { gain: Param; connected: unknown }[] = [];
   const ctx = {
@@ -38,6 +40,10 @@ function fakeContext() {
       gains.push(g);
       return g;
     },
+    createBuffer(channels: number, length: number, sampleRate: number) {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return { url: `piece@${sampleRate}`, numberOfChannels: channels, getChannelData: (c: number) => data[c] };
+    },
     createBufferSource() {
       const s = {
         buffer: null as { url: string } | null,
@@ -45,14 +51,15 @@ function fakeContext() {
         start(when: number, offset: number, duration: number) {
           starts.push({ url: s.buffer!.url, when, offset, duration });
         },
-        stop() {
+        stop(when?: number) {
           stops.push(s.buffer!.url);
+          stopTimes.push(when);
         },
       };
       return s;
     },
   };
-  return { ctx, starts, stops, gains };
+  return { ctx, starts, stops, stopTimes, gains };
 }
 
 function stubFetch() {
@@ -220,6 +227,87 @@ describe("AudioEngine", () => {
     expect(engine.nextSegment()).toEqual({ at: 0.5, from: 3000, to: 5000 });
     ctx.currentTime = 10.05 + 0.75;
     expect(engine.nextSegment()).toBeNull();
+  });
+});
+
+describe("a track still loading", () => {
+  const whole = [{ start: 0, end: 600_000 }];
+  const samples = new Int16Array([16384, -32768, 0, 8192]);
+
+  function opened() {
+    const f = fakeContext();
+    const engine = new AudioEngine(() => f.ctx as unknown as AudioContext);
+    engine.open(["game", "mic"]);
+    return { ...f, engine };
+  }
+
+  it("plays on the clock without any sound yet", () => {
+    const { engine, ctx, starts } = opened();
+    engine.play(5000, whole);
+    expect(starts).toEqual([]);
+    ctx.currentTime = 10.05 + 2;
+    expect(engine.positionMs()).toBe(7000);
+  });
+
+  it("plays its pieces where they belong, only within the kept parts", () => {
+    const { engine, starts } = opened();
+    engine.addPiece("game", 1, samples);
+    engine.addPiece("nope", 1, samples);
+    engine.play(20_000, [
+      { start: 0, end: 40_000 },
+      { start: 50_000, end: 100_000 },
+    ]);
+    expect(starts).toEqual([
+      // 30–40 s of the clip comes 10 s after 20 s does, 50–60 s right after it.
+      { url: "piece@48000", when: 20.05, offset: 0, duration: 10 },
+      { url: "piece@48000", when: 30.05, offset: 20, duration: 10 },
+    ]);
+  });
+
+  it("hears a piece that arrives while playing from the playhead on", () => {
+    const { engine, ctx, starts } = opened();
+    engine.play(0, whole);
+    ctx.currentTime = 10.05 + 4;
+    engine.addPiece("game", 0, samples);
+    expect(starts).toHaveLength(1);
+    expect(starts[0].when).toBeCloseTo(14.1);
+    expect(starts[0].offset).toBeCloseTo(4.05);
+    expect(starts[0].duration).toBeCloseTo(25.95);
+    // Too late: the playhead is past it.
+    ctx.currentTime = 10.05 + 31;
+    engine.addPiece("mic", 0, samples);
+    expect(starts).toHaveLength(1);
+  });
+
+  it("turns the raw samples into two channels", () => {
+    const { engine } = opened();
+    engine.addPiece("game", 0, samples);
+    const { pieces } = (engine as unknown as { tracks: Map<string, { pieces: Map<number, AudioBuffer> }> }).tracks.get("game")!;
+    expect(Array.from(pieces.get(0)!.getChannelData(0))).toEqual([0.5, 0]);
+    expect(Array.from(pieces.get(0)!.getChannelData(1))).toEqual([-1, 0.25]);
+    engine.addPiece("game", 1, new Int16Array(0));
+    expect(pieces.size).toBe(1);
+    engine.dropPiece(0);
+    expect(pieces.size).toBe(0);
+  });
+
+  it("goes over from the pieces to the whole track without a gap or an overlap", async () => {
+    stubFetch();
+    const { engine, ctx, starts, stops, stopTimes } = opened();
+    engine.setGain("game", 0.4);
+    engine.addPiece("game", 0, samples);
+    engine.play(0, whole);
+    ctx.currentTime = 10.05 + 4;
+    await engine.load([{ key: "game", url: "game" }]);
+    expect(stops).toEqual(["piece@48000"]);
+    const joined = starts.at(-1)!;
+    expect(joined.url).toBe("game");
+    expect(joined.when).toBe(stopTimes[0]);
+    expect(joined.offset).toBeCloseTo(4.05);
+    expect(joined.duration).toBeCloseTo(595.95);
+    // Loaded whole, it needs no more pieces.
+    engine.addPiece("game", 1, samples);
+    expect(starts).toHaveLength(2);
   });
 });
 

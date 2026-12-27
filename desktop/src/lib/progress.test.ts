@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editorStep, formatRate, RateMeter, timeLeft, transferDetail } from "./progress";
+import { formatRate, RateMeter, timeLeft, transferDetail } from "./progress";
 
 const MB = 1024 * 1024;
 
@@ -56,26 +56,5 @@ describe("transferDetail", () => {
 
   it("shows only the size before then", () => {
     expect(transferDetail(0, 38 * MB, null)).toBe("0 MB of 38 MB");
-  });
-});
-
-describe("editorStep", () => {
-  it("reads the file first", () => {
-    expect(editorStep(null)).toEqual({ label: "Opening the clip…", fraction: null });
-    expect(editorStep({ step: "reading", track: 0, tracks: 0, fraction: 0 })).toEqual({
-      label: "Reading the clip…",
-      fraction: null,
-    });
-  });
-
-  it("counts audio tracks into one bar", () => {
-    expect(editorStep({ step: "audio", track: 1, tracks: 2, fraction: 0.5 })).toEqual({
-      label: "Extracting audio (track 2 of 2)…",
-      fraction: 0.75,
-    });
-    expect(editorStep({ step: "audio", track: 0, tracks: 1, fraction: 0.4 })).toEqual({
-      label: "Extracting audio…",
-      fraction: 0.4,
-    });
   });
 });

@@ -125,6 +125,7 @@ pub fn run() {
             app.manage(upload_notice::UploadBatch::default());
             app.manage(activity::Reporter::default());
             app.manage(filmstrip::Jobs::default());
+            app.manage(editor::AudioJob::default());
             app.manage(hotkey::HotkeyStatusState::default());
             // Development builds start in the tray, like an autostart launch, while
             // `<app data>/dev-start-hidden` exists: rebuilds don't pop the window over a game.
@@ -272,6 +273,9 @@ pub fn run() {
             update::app_info,
             commands::upload_clip,
             commands::open_editor,
+            commands::load_editor_audio,
+            commands::editor_sound_piece,
+            commands::start_filmstrip,
             commands::close_editor,
             commands::save_edit,
             commands::export_copy,
@@ -356,11 +360,14 @@ pub fn run() {
                 api.prevent_exit();
             }
             if let RunEvent::Exit = event {
+                // The editor's ffmpegs would otherwise run on after we quit.
+                if let Some(job) = app.try_state::<editor::AudioJob>() {
+                    job.stop(None);
+                }
                 // Stop the recorder helper cleanly instead of leaving it to die with us.
                 if let Some(recorder) = app.try_state::<recorder::SupervisorHandle>() {
                     recorder.shutdown();
                 }
-                // And the editor's filmstrip ffmpeg, which would otherwise run on after we quit.
                 if let Some(jobs) = app.try_state::<filmstrip::Jobs>() {
                     jobs.stop_all();
                 }

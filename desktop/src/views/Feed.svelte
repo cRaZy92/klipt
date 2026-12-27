@@ -11,6 +11,7 @@
   import FeedCard from "../components/FeedCard.svelte";
   import GameFilter from "../components/GameFilter.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
+  import LazySlot from "../components/LazySlot.svelte";
   import SearchInput from "../components/SearchInput.svelte";
 
   let {
@@ -28,7 +29,8 @@
     onunauthorized: () => void;
   } = $props();
 
-  let clips = $state<FeedClip[]>([]);
+  // Raw: only ever replaced (every field of a thousand clips tracked one by one is slow).
+  let clips = $state.raw<FeedClip[]>([]);
   /** What you'd seen of the feed before this visit: clips after it get the "New" dot. */
   let seenBefore = $state<string | null>(null);
   let games = $state<GameCount[]>([]);
@@ -323,14 +325,16 @@
           <h2 class="group-label">{group.label}</h2>
           <div class="clip-grid">
             {#each group.items as clip, i (clip.id)}
-              <FeedCard
-                {clip}
-                {now}
-                index={i}
-                isNew={isNewClip(clip, seenBefore, me)}
-                onplay={() => (playing = clip)}
-                onfavorite={() => toggleFavorite(clip)}
-              />
+              <LazySlot>
+                <FeedCard
+                  {clip}
+                  {now}
+                  index={i}
+                  isNew={isNewClip(clip, seenBefore, me)}
+                  onplay={() => (playing = clip)}
+                  onfavorite={() => toggleFavorite(clip)}
+                />
+              </LazySlot>
             {/each}
           </div>
         </section>

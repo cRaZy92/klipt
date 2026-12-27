@@ -3,6 +3,7 @@
   import { api, errorCode, errorMessage, fileUrl, type TrashedClip, type TrashedUpload } from "../lib/api";
   import { formatDuration, formatSize } from "../lib/format";
   import type { MediaKind } from "../lib/myClips";
+  import { nearEnd, REVEAL_PAGE } from "../lib/reveal";
   import { stickyTop } from "../lib/stickyTop";
   import { toast } from "../lib/toasts.svelte";
   import { daysLeft, filterTrash, forgetRow, mergeTrash, restoreRow, WARN_DAYS, type TrashPlace, type TrashRow } from "../lib/trash";
@@ -15,8 +16,8 @@
 
   let { onback, onunauthorized }: { onback: () => void; onunauthorized: () => void } = $props();
 
-  let local = $state<TrashedClip[]>([]);
-  let server = $state<TrashedUpload[]>([]);
+  let local = $state.raw<TrashedClip[]>([]);
+  let server = $state.raw<TrashedUpload[]>([]);
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
   /** The server's list couldn't load (offline, logged out): the PC rows still show. */
@@ -28,11 +29,29 @@
   let selected = $state(new Set<string>());
   let busy = $state(false);
   /** What "Delete forever?" asks about: some rows, or the whole filtered list (Empty trash). */
-  let confirming = $state<{ rows: TrashRow[]; empty: boolean } | null>(null);
+  let confirming = $state.raw<{ rows: TrashRow[]; empty: boolean } | null>(null);
 
   const rows = $derived(mergeTrash(local, server));
   const shown = $derived(filterTrash(rows, place, media, search));
   const picked = $derived(shown.filter((r) => selected.has(r.key)));
+  /** How many rows are drawn; more as you scroll near the end (reveal.ts). */
+  let revealed = $state(REVEAL_PAGE);
+  $effect(() => {
+    // Another filter: start again from the top's first page.
+    void [place, media, search];
+    revealed = REVEAL_PAGE;
+  });
+
+  let searchInput = $state<HTMLInputElement>();
+
+  /** `/` jumps to the search field, as it says there (not while typing or in the dialog). */
+  function onkeydown(e: KeyboardEvent) {
+    if (confirming || e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.target as HTMLElement | null)?.closest("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    searchInput?.focus();
+    searchInput?.select();
+  }
 
   async function load() {
     loadError = null;
@@ -160,7 +179,7 @@
           <button class:active={media === m.value} aria-pressed={media === m.value} onclick={() => (media = m.value)}>{m.label}</button>
         {/each}
       </div>
-      <SearchInput bind:value={search} shortcut="/" placeholder={t("library.searchPlaceholder")} label={t("library.searchLabel")} />
+      <SearchInput bind:value={search} bind:input={searchInput} shortcut="/" placeholder={t("library.searchPlaceholder")} label={t("library.searchLabel")} />
     </div>
     {#if serverFailed && loaded}
       <p class="notice"><Icon name="alert" size={15} /> {t("trash.serverFailed")} <button class="link" onclick={load}>{t("common.tryAgain")}</button></p>
@@ -192,7 +211,7 @@
     </div>
   {:else}
     <ul class="rows">
-      {#each shown as row (row.key)}
+      {#each shown.slice(0, revealed) as row (row.key)}
         {@const left = daysLeft(row.purgeAtMs, now)}
         <li class="row" class:picked={selected.has(row.key)}>
           <input type="checkbox" checked={selected.has(row.key)} onclick={(ev) => toggle(row, ev)} aria-label={t("trash.select", { title: row.title })} />
@@ -221,8 +240,13 @@
         </li>
       {/each}
     </ul>
+    {#if revealed < shown.length}
+      <div class="reveal-more" aria-hidden="true" use:nearEnd={{ key: revealed, onnear: () => (revealed += REVEAL_PAGE) }}></div>
+    {/if}
   {/if}
 </section>
+
+<svelte:window {onkeydown} />
 
 {#if confirming}
   {@const list = confirming.rows}
@@ -307,6 +331,13 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
+    /* Rows off screen aren't drawn; until one was, it counts as tall as its thumbnail. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 63px;
+  }
+
+  .reveal-more {
+    height: 1px;
   }
 
   .row.picked {

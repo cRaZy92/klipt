@@ -17,6 +17,7 @@
   import AchievementCard from "../components/AchievementCard.svelte";
   import { AchievementTips } from "../lib/achievementTip.svelte";
   import Icon from "../components/Icon.svelte";
+  import LazySlot from "../components/LazySlot.svelte";
   import SearchInput from "../components/SearchInput.svelte";
 
   // Someone's profile: their banner, picture, badges and totals, and their clips as far as you
@@ -36,7 +37,7 @@
 
   let profile = $state<UserProfile | null>(null);
   let profileError = $state<string | null>(null);
-  let clips = $state<FeedClip[]>([]);
+  let clips = $state.raw<FeedClip[]>([]);
   let games = $state<GameCount[]>([]);
   let game = $state<string | null>(null);
   let search = $state("");
@@ -84,7 +85,7 @@
   let now = $state(Date.now());
   /** Their clips, or their built-in Favorites album (the clips they starred that you may see). */
   let tab = $state<"clips" | "favorites">("clips");
-  let favClips = $state<FeedClip[] | null>(null);
+  let favClips = $state.raw<FeedClip[] | null>(null);
   let favError = $state<string | null>(null);
 
   // Day headings only make sense newest first.
@@ -427,7 +428,9 @@
         <p class="muted fav-note">{profile?.friendState === "self" ? t("profile.favNoteSelf") : t("profile.favNoteOther", { name })}</p>
         <div class="clip-grid">
           {#each favClips as clip, i (clip.id)}
-            <FeedCard {clip} {now} index={i} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
+            <LazySlot>
+              <FeedCard {clip} {now} index={i} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
+            </LazySlot>
           {/each}
         </div>
       {/if}
@@ -488,7 +491,9 @@
             <h2 class="group-label">{group.label}</h2>
             <div class="clip-grid">
               {#each group.items as clip, i (clip.id)}
-                <FeedCard {clip} {now} index={i} ownerLink={false} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
+                <LazySlot>
+                  <FeedCard {clip} {now} index={i} ownerLink={false} onplay={() => (playing = clip)} onfavorite={() => toggleFavorite(clip)} />
+                </LazySlot>
               {/each}
             </div>
           </section>

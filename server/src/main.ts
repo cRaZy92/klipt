@@ -66,6 +66,9 @@ async function main(): Promise<void> {
     console.log(`${signal} received, shutting down`);
     clearInterval(timer);
     clearInterval(gamesTimer);
+    // Someone watching a video or uploading keeps their connection busy for minutes; closing would
+    // wait for all of them until Docker kills the server. Players and uploads carry on by themselves.
+    setTimeout(() => app.server.closeAllConnections(), 5_000).unref();
     app.close().then(
       () => process.exit(0),
       (err) => {

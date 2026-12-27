@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
@@ -99,6 +100,10 @@ export async function createEmbed(opts: {
   source: string;
   threads: number;
   log: FastifyBaseLogger;
+  /** Made with nobody waiting: at a lower CPU priority. */
+  background?: boolean;
+  /** Hands over ffmpeg, so the encode can be stopped (it then counts as failed). */
+  onSpawn?: (child: ChildProcess) => void;
 }): Promise<boolean> {
   const { clipsDir, clip, log } = opts;
   const plan = embedPlan(clip);
@@ -114,6 +119,9 @@ export async function createEmbed(opts: {
       audioKbps: AUDIO_KBPS,
       fps: info.fps !== null && info.fps > MAX_FPS + 1 ? MAX_FPS : null,
       threads: opts.threads,
+      durationMs: clip.durationMs,
+      background: opts.background,
+      onSpawn: opts.onSpawn,
     });
     const size = (await stat(tmp)).size;
     if (size > plan.maxBytes) {
@@ -154,6 +162,8 @@ export class EmbedBackfill {
   private failed = new Set<string>();
 
   private retry: WorkerRetry;
+  /** The encode in progress. */
+  private child: ChildProcess | null = null;
 
   /** `crashRetryMs`: how long to wait before going on after a crash. */
   constructor(private opts: { db: Db; clipsDir: string; threads: number; log: FastifyBaseLogger; disk?: DiskGuard; crashRetryMs?: number }) {
@@ -181,6 +191,8 @@ export class EmbedBackfill {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    // A long clip takes minutes, and a server that takes that long to stop gets killed instead.
+    this.child?.kill('SIGKILL');
     await this.idle();
     this.retry.cancel();
   }
@@ -235,7 +247,22 @@ export class EmbedBackfill {
       }
       const source = join(clipsDir, mediaFileName(row));
       if (!(await stat(source).catch(() => null))) continue; // deleted or replaced meanwhile
-      const ok = await createEmbed({ clipsDir, clip: row, source, threads: this.opts.threads, log });
+      const ok = await createEmbed({
+        clipsDir,
+        clip: row,
+        source,
+        threads: this.opts.threads,
+        log,
+        background: true,
+        onSpawn: (child) => {
+          this.child = child;
+          // Stopped while the file was being looked at, before there was an encode to stop.
+          if (this.stopped) child.kill('SIGKILL');
+        },
+      });
+      this.child = null;
+      // Cut off by the shutdown: the clip still waits for its copy, made after the next start.
+      if (!ok && this.stopped) break;
       if (!ok) this.failed.add(key);
       if (await this.settle(row, ok)) {
         if (ok) made++;

@@ -35,18 +35,34 @@ const RUN_TIMEOUT_MS = 10 * 60 * 1000;
 const SERVER_FAULT =
   /No space left on device|Disk quota exceeded|Read-only file system|Permission denied|Cannot allocate memory|Too many open files/i;
 
+interface RunOptions {
+  timeoutMs?: number;
+  /** Nobody waits for it: a lower CPU priority, so the website stays responsive. */
+  background?: boolean;
+  /** Hands over the process, so a caller can stop it. */
+  onSpawn?: (child: ChildProcess) => void;
+}
+
+function lowerPriority(child: ChildProcess): void {
+  try {
+    if (child.pid) setPriority(child.pid, 10);
+  } catch {
+    // Not allowed to lower it here: run at normal priority.
+  }
+}
+
 /**
  * Runs ffmpeg/ffprobe. A non-zero exit usually means the tool rejected the input, so it becomes a
  * MediaError('corrupt_video'), unless stderr shows a server-side fault (SERVER_FAULT). Anything
  * else (spawn failure such as ENOENT/ENOSPC, a timeout kill, an output overflow) is an
  * operational problem and stays a plain Error.
  */
-function run(bin: string, args: string[]): Promise<string> {
+function run(bin: string, args: string[], opts: RunOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       bin,
       args,
-      { maxBuffer: 16 * 1024 * 1024, timeout: RUN_TIMEOUT_MS },
+      { maxBuffer: 16 * 1024 * 1024, timeout: opts.timeoutMs ?? RUN_TIMEOUT_MS },
       (err, stdout, stderr) => {
         if (!err) return resolve(stdout);
         const detail = `${bin} failed: ${stderr || err.message}`;
@@ -55,6 +71,8 @@ function run(bin: string, args: string[]): Promise<string> {
         else reject(new Error(detail, { cause: err }));
       },
     );
+    if (opts.background) lowerPriority(child);
+    opts.onSpawn?.(child);
   });
 }
 
@@ -275,11 +293,7 @@ export function transcodeH264(input: string, output: string, opts: TranscodeOpti
   const timeoutMs = Math.max(RUN_TIMEOUT_MS, opts.durationMs * 20);
   return new Promise((resolve, reject) => {
     const child = spawn(ffmpegBin(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    try {
-      if (child.pid) setPriority(child.pid, 10);
-    } catch {
-      // Not allowed to lower it here: run at normal priority.
-    }
+    lowerPriority(child);
     opts.onSpawn?.(child);
     let stderr = '';
     let pending = '';
@@ -319,6 +333,10 @@ export interface EmbedEncode {
   /** Frame rate cap; null keeps the source's. */
   fps: number | null;
   threads: number;
+  /** The input's length: a long clip on a slow server gets more time. */
+  durationMs: number;
+  background?: boolean;
+  onSpawn?: (child: ChildProcess) => void;
 }
 
 /**
@@ -342,5 +360,5 @@ export async function encodeEmbed(input: string, output: string, opts: EmbedEnco
     '-movflags', '+faststart',
     '-f', 'mp4',
     output,
-  ]);
+  ], { timeoutMs: Math.max(RUN_TIMEOUT_MS, opts.durationMs * 5), background: opts.background, onSpawn: opts.onSpawn });
 }

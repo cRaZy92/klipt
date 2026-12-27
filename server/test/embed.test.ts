@@ -151,6 +151,21 @@ describe('embed copies', () => {
     await backfill.idle();
   };
 
+  it('stopping cuts an encode short, and the clip still waits for its copy', async () => {
+    const { id } = await upload(await makeVideo(dir, '1920x1080', 60, 20));
+    await rm(join(clipsDir(), embedFileName(id)), { force: true });
+    await t.db.update(clips).set({ embedVersion: 0, embedPending: true }).where(eq(clips.id, id));
+    const backfill = new EmbedBackfill({ db: t.db, clipsDir: clipsDir(), threads: 1, log: t.app.log });
+    backfill.start();
+    const temp = join(clipsDir(), `.${embedFileName(id)}.tmp`);
+    while (!existsSync(temp)) await new Promise((r) => setTimeout(r, 5));
+    await backfill.stop();
+    expect(existsSync(temp)).toBe(false);
+    expect(existsSync(join(clipsDir(), embedFileName(id)))).toBe(false);
+    const [row] = await t.db.select({ pending: clips.embedPending }).from(clips).where(eq(clips.id, id));
+    expect(row!.pending).toBe(true);
+  }, 60_000);
+
   it('an upload records which embed settings made its copy', async () => {
     const { id } = await upload(await makeVideo(dir, '640x360', 30));
     expect(await embedVersionOf(id)).toBe(EMBED_VERSION);

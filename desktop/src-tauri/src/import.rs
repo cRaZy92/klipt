@@ -132,6 +132,24 @@ fn cpu_encoder() -> Encoder {
     Encoder { args: vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"], label: "CPU", gpu: false }
 }
 
+/// A graphics card encoder that fails on every PC, as a real one does while a game holds the card.
+#[cfg(test)]
+pub(crate) fn busy_encoder() -> Encoder {
+    Encoder { args: vec!["-c:v", "no_such_encoder"], label: "NVIDIA GPU", gpu: true }
+}
+
+/// Runs `encode` with `encoder`, and with the CPU's if the graphics card's fails: it worked when it
+/// was tested, but a game or a recording can leave it no room now. Not once `stopped` says so.
+pub(crate) fn or_with_cpu<T>(encoder: &Encoder, stopped: impl Fn() -> bool, mut encode: impl FnMut(&Encoder) -> Result<T>) -> Result<T> {
+    match encode(encoder) {
+        Err(e) if encoder.gpu && !stopped() => {
+            eprintln!("klipt: the graphics card's encoder failed, trying the CPU: {e}");
+            encode(&cpu_encoder())
+        }
+        done => done,
+    }
+}
+
 /// `encoder` set to keep far more detail (fast motion, compilations with many cuts), for an
 /// admin's high-quality upload: lower quantizers, slower presets. Same keyframes as the usual args.
 pub fn high_quality_args(encoder: &Encoder) -> Vec<&'static str> {
@@ -705,14 +723,9 @@ pub fn import_planned(
             }
         }
         Plan::Convert { reencode_video, audio } => {
-            let encoder_args: &[&str] = if reencode_video {
-                match encoder {
-                    Some(e) => &e.args,
-                    None => return Ok(Outcome::Skipped(crate::i18n::t("import.skip.noEncoder"))),
-                }
-            } else {
-                &[]
-            };
+            if reencode_video && encoder.is_none() {
+                return Ok(Outcome::Skipped(crate::i18n::t("import.skip.noEncoder")));
+            }
             std::fs::create_dir_all(copies_dir)?;
             let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("clip");
             let out = free_path(copies_dir, stem, "mp4");
@@ -720,15 +733,10 @@ pub fn import_planned(
                 let args = convert_args(source, reencode_video, audio, encoder_args);
                 crate::ffmpeg::write_mp4_progress(tools, &args, &out, info.duration_ms, stop, &mut progress)
             };
-            let mut result = convert(encoder_args);
-            // The graphics card's encoder worked when it was tested, but a game or a recording can
-            // leave it no room now: the CPU does this file then.
-            if reencode_video && encoder.is_some_and(|e| e.gpu) && !stop.load(Ordering::SeqCst) {
-                if let Err(e) = &result {
-                    eprintln!("klipt: the graphics card couldn't convert {}, trying the CPU: {e}", source.display());
-                    result = convert(&cpu_encoder().args);
-                }
-            }
+            let result = match encoder {
+                Some(e) if reencode_video => or_with_cpu(e, || stop.load(Ordering::SeqCst), |e| convert(&e.args)),
+                _ => convert(&[]),
+            };
             if let Err(e) = result {
                 if stop.load(Ordering::SeqCst) {
                     return Ok(Outcome::Stopped);
@@ -1413,8 +1421,7 @@ mod tests {
         let copies = w.dir.path().join("clips/Imported");
         let import = |encoder: &Encoder| import_planned(&tools(), &w.library, &files[0], &copies, Some(encoder), &AtomicBool::new(false), |_| {}).unwrap();
 
-        // Fails to open on every PC, as a real one does while a game holds the graphics card.
-        let busy = Encoder { args: vec!["-c:v", "no_such_encoder"], label: "NVIDIA GPU", gpu: true };
+        let busy = busy_encoder();
         // One that isn't the graphics card's has nothing to fall back to.
         assert!(matches!(import(&Encoder { gpu: false, ..busy.clone() }), Outcome::Skipped(_)));
         assert_eq!(fs::read_dir(&copies).unwrap().count(), 0, "a failed try leaves nothing");

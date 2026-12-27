@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 
 use crate::errors::{AppError, Result};
 use crate::ffmpeg::{probe, Tools};
+use crate::import::Encoder;
 pub use crate::import::Preset;
 
 /// What the user chose in the editor.
@@ -712,6 +713,24 @@ pub fn export(
     tracks: Tracks,
     quality: Quality,
     max_bytes: Option<u64>,
+    progress: impl FnMut(f32),
+) -> Result<PathBuf> {
+    let detect = || crate::import::detect_encoder(tools);
+    export_with(tools, detect, input, cache_dir, clip_id, edit, tracks, quality, max_bytes, progress)
+}
+
+/// `export` with the encoder `detect` gives, asked only when the video is encoded.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn export_with(
+    tools: &Tools,
+    detect: impl FnOnce() -> Option<Encoder>,
+    input: &Path,
+    cache_dir: &Path,
+    clip_id: &str,
+    edit: &Edit,
+    tracks: Tracks,
+    quality: Quality,
+    max_bytes: Option<u64>,
     mut progress: impl FnMut(f32),
 ) -> Result<PathBuf> {
     let info = probe(tools, input)?;
@@ -741,23 +760,25 @@ pub fn export(
         _ => None,
     };
     let encoder = if reencodes(edit) || preset.is_some() {
-        let found = crate::import::detect_encoder(tools)
-            .ok_or_else(|| AppError::ToolFailed { tool: "ffmpeg", detail: "no H.264 encoder to re-encode the video with".into() })?;
-        match quality {
-            Quality::Standard => found.args,
-            Quality::High => crate::import::high_quality_args(&found),
-            Quality::Smaller(p) => crate::import::preset_args(&found, p),
-        }
+        Some(detect().ok_or_else(|| AppError::ToolFailed { tool: "ffmpeg", detail: "no H.264 encoder to re-encode the video with".into() })?)
     } else {
-        Vec::new()
+        None
     };
-    let mut encoder: Vec<String> = encoder.into_iter().map(String::from).collect();
-    if let Some(p) = preset {
-        // The source's bitrate, as near as the file says (its sound is a small part of it).
-        let source_kbps = fs::metadata(input).map_or(0, |m| m.len() * 8 / info.duration_ms.max(1));
-        encoder.extend(bitrate_cap(p.max_kbps(source_kbps)));
-    }
-    let encoder: Vec<&str> = encoder.iter().map(String::as_str).collect();
+    // The encoder's settings for `quality`.
+    let settings = |encoder: &Encoder| -> Vec<String> {
+        let args = match quality {
+            Quality::Standard => encoder.args.clone(),
+            Quality::High => crate::import::high_quality_args(encoder),
+            Quality::Smaller(p) => crate::import::preset_args(encoder, p),
+        };
+        let mut args: Vec<String> = args.into_iter().map(String::from).collect();
+        if let Some(p) = preset {
+            // The source's bitrate, as near as the file says (its sound is a small part of it).
+            let source_kbps = fs::metadata(input).map_or(0, |m| m.len() * 8 / info.duration_ms.max(1));
+            args.extend(bitrate_cap(p.max_kbps(source_kbps)));
+        }
+        args
+    };
     let size = (info.width, info.height);
     let events = subtitle_events(edit);
     let keys = input_lines(edit, size, duration);
@@ -771,17 +792,24 @@ pub fn export(
         // code page on Windows, which can't spell a profile like C:\Users\Šromovský.
         Some(crate::subtitles::filter(Path::new("exports").join(format!("{clip_id}.ass")).as_path(), Path::new("fonts")))
     };
-    let result = export_args(input, &temp, edit, &tracks, size, subtitles.as_deref(), &encoder, preset).and_then(|mut args| {
+    let mut write = |encoder: &[String]| {
+        let encoder: Vec<&str> = encoder.iter().map(String::as_str).collect();
+        let mut args = export_args(input, &temp, edit, &tracks, size, subtitles.as_deref(), &encoder, preset)?;
         // An encoded export that outgrows `max_bytes` stops there (ffmpeg ends it cleanly), so a
         // clip too big to upload doesn't take the whole encode to find out. The caller checks the size.
         if let (Some(max), false) = (max_bytes, encoder.is_empty()) {
             args.splice(args.len() - 1..args.len() - 1, ["-fs".to_string(), max.to_string()]);
         }
-        run(tools, &args, cache_dir, expected_us, &mut progress).and_then(|_| match fs::metadata(&temp) {
+        run(tools, &args, cache_dir, expected_us, &mut progress)?;
+        match fs::metadata(&temp) {
             Ok(meta) if meta.len() > 0 => Ok(fs::rename(&temp, &out)?),
             _ => Err(AppError::ToolFailed { tool: "ffmpeg", detail: "export produced no output".into() }),
-        })
-    });
+        }
+    };
+    let result = match &encoder {
+        Some(e) => crate::import::or_with_cpu(e, || false, |e| write(&settings(e))),
+        None => write(&[]),
+    };
     if subtitles.is_some() {
         let _ = fs::remove_file(&ass);
     }
@@ -924,6 +952,28 @@ mod tests {
 
     fn edit(start: Option<u64>, end: Option<u64>) -> Edit {
         Edit { trim_start_ms: start, trim_end_ms: end, game_volume: 1.0, mic_volume: 0.5, voice_volume: 0.25, master_volume: 1.0, extra_volumes: BTreeMap::new(), blur_video: false, removed: Vec::new(), zooms: Vec::new(), blurs: Vec::new(), subtitles: Vec::new(), audio: Vec::new(), input_display: None, inputs: Vec::new(), effects: Vec::new(), effects_volume: 1.0, resolved_effects: Vec::new() }
+    }
+
+    #[test]
+    fn the_cpu_exports_when_the_gpu_encoder_fails() {
+        let cache = tempfile::tempdir().unwrap();
+        let busy = crate::import::busy_encoder();
+        let e = Edit { blur_video: true, ..edit(Some(1000), Some(2000)) };
+        let run = |encoder: Encoder, quality| {
+            export_with(&tools(), || Some(encoder), fixture(), cache.path(), "busy", &e, MIC, quality, None, |_| {})
+        };
+        // The CPU's own failure is final.
+        assert!(run(Encoder { gpu: false, ..busy.clone() }, Quality::Standard).is_err());
+        let left = fs::read_dir(cache.path().join("exports")).unwrap().count();
+        assert_eq!(left, 0, "a failed export leaves nothing");
+
+        let out = run(busy, Quality::Standard).unwrap();
+        let ms = probe(&tools(), &out).unwrap().duration_ms;
+        assert!((900..=1_200).contains(&ms), "{ms}");
+        // A plain cut copies the picture: no encoder is even looked for.
+        let plain = edit(Some(1000), Some(2000));
+        let none = || -> Option<Encoder> { panic!("looked for an encoder") };
+        export_with(&tools(), none, fixture(), cache.path(), "plain", &plain, MIC, Quality::Standard, None, |_| {}).unwrap();
     }
 
     #[test]

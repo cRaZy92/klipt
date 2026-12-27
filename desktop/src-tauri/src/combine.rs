@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::errors::{AppError, Result};
 use crate::export::{self, Tracks};
 use crate::ffmpeg::{self, Tools};
+use crate::import::Encoder;
 use crate::library::{Clip, ClipKind, ClipView, Library, NewClip};
 use crate::parts::{file_stem, free_path};
 
@@ -154,6 +155,21 @@ pub fn combine(
     title: &str,
     dir: &Path,
     cache_dir: &Path,
+    progress: impl FnMut(f32),
+) -> Result<ClipView> {
+    combine_with(tools, || crate::import::detect_encoder(tools), library, clips, title, dir, cache_dir, progress)
+}
+
+/// `combine` with the encoder `detect` gives.
+#[allow(clippy::too_many_arguments)]
+fn combine_with(
+    tools: &Tools,
+    detect: impl FnOnce() -> Option<Encoder>,
+    library: &Mutex<Library>,
+    clips: &[Clip],
+    title: &str,
+    dir: &Path,
+    cache_dir: &Path,
     mut progress: impl FnMut(f32),
 ) -> Result<ClipView> {
     if clips.len() < 2 || clips.len() > MAX_CLIPS {
@@ -165,7 +181,7 @@ pub fn combine(
     if clips.iter().any(|c| !c.path.is_file()) {
         return Err(AppError::FileMissing);
     }
-    let encoder = crate::import::detect_encoder(tools).ok_or_else(|| AppError::ToolFailed {
+    let encoder = detect().ok_or_else(|| AppError::ToolFailed {
         tool: "ffmpeg",
         detail: "no H.264 encoder to join the clips with".into(),
     })?;
@@ -193,8 +209,9 @@ pub fn combine(
                 let library = library.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 (library.inputs_path(&clip.id), library.data_dir())
             };
-            let out = export::export(
+            let out = export::export_with(
                 tools,
+                || Some(encoder.clone()),
                 &clip.path,
                 cache_dir,
                 &id,
@@ -214,9 +231,11 @@ pub fn combine(
         let path = free_path(dir, &file_stem(title));
         fs::create_dir_all(dir)?;
         let temp = cache_dir.join("exports").join(format!("combine-{run}.mp4"));
-        let args = join_args(&exports, &temp, format, &encoder.args);
-        let joined = export::run(tools, &args, cache_dir, total as f64 * 1000.0, &mut |p| {
-            progress(EXPORT_SHARE + (1.0 - EXPORT_SHARE) * p)
+        let joined = crate::import::or_with_cpu(&encoder, || false, |e| {
+            let args = join_args(&exports, &temp, format, &e.args);
+            export::run(tools, &args, cache_dir, total as f64 * 1000.0, &mut |p| {
+                progress(EXPORT_SHARE + (1.0 - EXPORT_SHARE) * p)
+            })
         })
         .and_then(|()| match fs::metadata(&temp) {
             Ok(meta) if meta.len() > 0 => crate::editor::move_file(&temp, &path),
@@ -458,6 +477,11 @@ mod tests {
         assert!((3_800..=4_300).contains(&clip.duration_ms), "{}", clip.duration_ms);
         assert!(view.thumb_path.is_some_and(|t| t.is_file()));
         assert_eq!(seen.last(), Some(&1.0));
+
+        // The graphics card's encoder fails: the CPU encodes the clips and joins them.
+        let busy = || Some(crate::import::busy_encoder());
+        let again = combine_with(&tools(), busy, &library, &[a.clone(), b.clone()], "Again", dir.path(), &cache, |_| {}).unwrap();
+        assert!((3_800..=4_300).contains(&again.clip.duration_ms), "{}", again.clip.duration_ms);
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
 
         // The sources are as they were, and no export is left over.

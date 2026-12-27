@@ -801,8 +801,10 @@
 
     // The audio clock moves the playhead; the video follows it.
     let frame = requestAnimationFrame(function tick() {
-      if (playing) follow();
-      else holdStill();
+      if (playing) {
+        follow();
+        glowWithVideo();
+      } else holdStill();
       frame = requestAnimationFrame(tick);
     });
 
@@ -909,16 +911,26 @@
 
   // The ambient glow around the preview: the current picture shrunk to a few pixels, blurred
   // and faded behind the frame, so the room around the video takes its colours instead of
-  // sitting empty. Redrawn on each `timeupdate` (about 4 times a second while playing, and on
-  // every seek), which costs next to nothing at this size.
+  // sitting empty. While playing it is redrawn up to 30 times a second: smooth to the eye, and
+  // cheaper than every frame of a 144 Hz screen. Paused, each seek and scrubbed frame redraws it.
+  const GLOW_INTERVAL_MS = 1000 / 30;
   let glow = $state<HTMLCanvasElement>();
-  function paintGlow() {
-    if (!video || !glow || video.videoWidth === 0) return;
+  let glowAt = 0;
+  function paintGlow(source: HTMLVideoElement | HTMLImageElement | undefined = video) {
+    if (!source || !glow || (source instanceof HTMLVideoElement && source.videoWidth === 0)) return;
     try {
-      glow.getContext("2d")?.drawImage(video, 0, 0, glow.width, glow.height);
+      glow.getContext("2d")?.drawImage(source, 0, 0, glow.width, glow.height);
     } catch {
       // No frame to read yet: the glow keeps its last picture.
     }
+  }
+
+  function glowWithVideo() {
+    const now = performance.now();
+    // A little early counts, so a 60 Hz screen draws every second frame, not every third.
+    if (now - glowAt < GLOW_INTERVAL_MS - 4) return;
+    glowAt = now;
+    paintGlow();
   }
 
   let unfreezeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2424,8 +2436,8 @@
             playsinline
             preload="auto"
             onseeked={onseeked}
-            ontimeupdate={paintGlow}
-            onloadeddata={paintGlow}
+            ontimeupdate={() => paintGlow()}
+            onloadeddata={() => paintGlow()}
             onerror={onmediaerror}
             onclick={togglePlay}
             {onloadedmetadata}
@@ -2433,7 +2445,7 @@
           ></video>
           <canvas bind:this={freeze} class="freeze" class:show={frozen} aria-hidden="true" style:filter={previewBlur}></canvas>
           {#if scrubFrame}
-            <img class="scrub" src={scrubFrame} alt="" aria-hidden="true" style:filter={previewBlur} onerror={onscruberror} />
+            <img class="scrub" src={scrubFrame} alt="" aria-hidden="true" style:filter={previewBlur} onload={(e) => paintGlow(e.currentTarget as HTMLImageElement)} onerror={onscruberror} />
           {/if}
           <!-- Meme effects, drawn as the export draws them: a held frame (tinted) or the effect's own
                video, and the transparent overlays on top (never zoomed). -->

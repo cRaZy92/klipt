@@ -406,11 +406,11 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player_cache::tests::{body, serve, serve_at, Answer};
+    use crate::player_cache::tests::{body, player, serve, serve_at, Answer};
 
     fn test_server() -> MediaServer {
         let dir = tempfile::tempdir().unwrap().keep();
-        MediaServer::start(PlayerCache::new(dir, crate::player_cache::PLAYER_CACHE_MAX_BYTES)).unwrap()
+        MediaServer::start(player(&dir, u64::MAX)).unwrap()
     }
 
     /// The raw reply (head and body) to a GET of `url` with extra header lines.

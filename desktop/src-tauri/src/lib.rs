@@ -5,6 +5,7 @@ pub mod activity;
 pub mod cleanup;
 pub mod combine;
 pub mod copy_link;
+pub mod cache;
 pub mod commands;
 pub mod diagnostics;
 pub mod disk;
@@ -108,14 +109,24 @@ pub fn run() {
             if let Err(e) = app.asset_protocol_scope().allow_directory(data_dir.join("thumbs"), false) {
                 crate::elog!("klipt: can't allow thumbnails in the asset scope: {e}");
             }
-            // Server clips play through a read-ahead cache (see player_cache); leftovers of a
-            // download cut off by quitting are cleared, off the start-up path.
-            let player_cache = player_cache::PlayerCache::new(
-                app.path().app_cache_dir()?.join("player"),
-                player_cache::PLAYER_CACHE_MAX_BYTES,
-            );
+            let library_app = app.handle().clone();
+            let cache = cache::Cache::new(app.path().app_cache_dir()?, settings.cache_bytes(), move |id| {
+                let Some(state) = library_app.try_state::<state::AppState>() else { return true };
+                let clip = commands::lock(&state.library).get(id);
+                match clip {
+                    Ok(clip) => clip.upload_id.is_some(),
+                    Err(e) => !matches!(e, errors::AppError::ClipNotFound(_)),
+                }
+            });
+            // Server clips play through a read-ahead cache (see player_cache).
+            let player_cache = player_cache::PlayerCache::new(cache.clone());
+            app.manage(cache);
+            // What's over the limit or left over (a quit mid-download) goes once starting up is done.
             let sweep = player_cache.clone();
-            std::thread::spawn(move || sweep.evict());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                sweep.tidy();
+            });
             app.manage(media_server::MediaServer::start(player_cache.clone())?);
             // Hover previews wait on it directly (see `preview_video_url`).
             app.manage(player_cache);

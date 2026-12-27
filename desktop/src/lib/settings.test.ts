@@ -26,7 +26,7 @@ const defaults: Settings = {
   cleanupLocal: false,
   cleanupUploaded: true,
   cleanupFavorites: false,
-  editorCacheGb: 2,
+  cacheGb: 2,
   friendNotifications: true,
   copyLinkOnUpload: false,
   voiceApps: ["discord", "vesktop"],
@@ -149,13 +149,13 @@ describe("cleanup days", () => {
   });
 });
 
-describe("editor cache", () => {
+describe("cache limit", () => {
   it("must be from 0.5 to 100 GB", () => {
-    expect(fields({ editorCacheGb: 0.5 })).toEqual([]);
-    expect(fields({ editorCacheGb: 100 })).toEqual([]);
-    expect(fields({ editorCacheGb: 0.4 })).toContain("editorCacheGb");
-    expect(fields({ editorCacheGb: 100.5 })).toContain("editorCacheGb");
-    expect(validateSettings({ ...defaults, editorCacheGb: 0.4 })[0].message).toBe("Keep 0.5 to 100 GB of editor previews.");
+    expect(fields({ cacheGb: 0.5 })).toEqual([]);
+    expect(fields({ cacheGb: 100 })).toEqual([]);
+    expect(fields({ cacheGb: 0.4 })).toContain("cacheGb");
+    expect(fields({ cacheGb: 100.5 })).toContain("cacheGb");
+    expect(validateSettings({ ...defaults, cacheGb: 0.4 })[0].message).toBe("The cache can take 0.5 to 100 GB.");
   });
 });
 

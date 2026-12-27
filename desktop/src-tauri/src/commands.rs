@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::cache::Cache;
 use crate::editor;
 use crate::upload_notice;
 use crate::errors::{AppError, Result};
@@ -328,6 +329,11 @@ pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings
         return Err(e);
     }
 
+    let cache = app.state::<Cache>().inner().clone();
+    cache.set_limit(new.cache_bytes());
+    if new.cache_gb < old.cache_gb {
+        tauri::async_runtime::spawn_blocking(move || cache.trim());
+    }
     crate::update::channel_changed(&app, old.update_channel, new.update_channel);
     allow_clip_folder(&app, &new.output_dir);
     crate::inputs::set_shortcuts(&[&new.hotkey, &new.screenshot_hotkey, &new.record_hotkey]);
@@ -1241,7 +1247,7 @@ pub fn clear_auth_if_current(data_dir: &Path, token: &str) -> Result<bool> {
     }
 }
 
-/// `<app cache>`: upload exports and the editor's audio.
+/// `<app cache>` (see `cache`).
 fn cache_dir(app: &AppHandle) -> Result<PathBuf> {
     app.path().app_cache_dir().map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
 }
@@ -1615,9 +1621,10 @@ pub async fn open_editor(app: AppHandle, id: String) -> Result<EditorData> {
     };
     let cache_dir = cache_dir(&app)?;
     let strip = filmstrip::strip_dir(&cache_dir, &clip.id);
-    let (of, strip_dir) = (clip.clone(), strip.clone());
+    let (of, strip_dir, cache) = (clip.clone(), strip.clone(), app.state::<Cache>().inner().clone());
     // How many audio tracks the file has: an imported clip may have more than Klipt records.
     let (info, frames, waves) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        cache.editing(&of.id);
         editor::remove_pieces(&cache_dir);
         filmstrip::mark_opened(&strip_dir);
         let info = crate::ffmpeg::probe(&tools, &of.path)?;
@@ -1730,12 +1737,12 @@ pub async fn start_filmstrip(app: AppHandle, id: String) -> Result<()> {
     let strip = filmstrip::strip_dir(&cache_dir, &id);
     let worker_app = app.clone();
     app.state::<filmstrip::Jobs>().start(id.clone(), move |stop| {
-        let cap = || lock(&worker_app.state::<AppState>().settings).editor_cache_bytes();
+        let cache = worker_app.state::<Cache>();
         let send = |frames: u32| {
             emit(&worker_app, events::FILMSTRIP_PROGRESS, serde_json::json!({ "id": id, "frames": frames }));
         };
-        // Room for this strip first. A complete one may still be over the cap (it was just lowered).
-        filmstrip::evict(&cache_dir, cap(), &id);
+        // Room for this strip first. The clip's sound was just copied, too.
+        cache.trim();
         if filmstrip::is_complete(&strip) {
             return;
         }
@@ -1756,7 +1763,7 @@ pub async fn start_filmstrip(app: AppHandle, id: String) -> Result<()> {
         match result {
             Ok(()) => {
                 send(filmstrip::ready_frames(&strip));
-                filmstrip::evict(&cache_dir, cap(), &id);
+                cache.trim();
             }
             Err(e) => {
                 crate::elog!("klipt: filmstrip of clip {id} failed: {e}");
@@ -1781,6 +1788,7 @@ pub async fn close_editor(app: AppHandle, id: String) {
         if let Ok(cache_dir) = cache_dir(&app) {
             editor::remove_pieces(&cache_dir);
         }
+        app.state::<Cache>().edited(&id);
     })
     .await;
     if let Err(e) = result {

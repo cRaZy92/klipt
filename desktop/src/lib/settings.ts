@@ -11,8 +11,8 @@ export const BITRATE_KBPS_MAX = 80000;
 export const FPS_CHOICES = [30, 60] as const;
 export const CLEANUP_DAYS_MIN = 1;
 export const CLEANUP_DAYS_MAX = 365;
-export const EDITOR_CACHE_GB_MIN = 0.5;
-export const EDITOR_CACHE_GB_MAX = 100;
+export const CACHE_GB_MIN = 0.5;
+export const CACHE_GB_MAX = 100;
 
 /** The bitrate each quality preset stands for (`Quality::preset_kbps`). */
 export const PRESET_KBPS: Record<Exclude<Quality, "custom">, number> = {
@@ -61,8 +61,8 @@ export function validateSettings(s: Settings): FieldError[] {
   if (s.cleanupEnabled && !(s.cleanupLocal || s.cleanupUploaded || s.cleanupFavorites)) {
     fail("cleanupKinds", t("settings.err.cleanupKinds"));
   }
-  if (!(s.editorCacheGb >= EDITOR_CACHE_GB_MIN && s.editorCacheGb <= EDITOR_CACHE_GB_MAX)) {
-    fail("editorCacheGb", t("settings.err.editorCache"));
+  if (!(s.cacheGb >= CACHE_GB_MIN && s.cacheGb <= CACHE_GB_MAX)) {
+    fail("cacheGb", t("settings.err.cache"));
   }
   return errors;
 }

@@ -264,8 +264,8 @@ export interface Settings {
   cleanupUploaded: boolean;
   /** The cleanup may delete favorites. */
   cleanupFavorites: boolean;
-  /** Disk the editor's scrubbing pictures may take, in GB; the least recently opened are deleted first. */
-  editorCacheGb: number;
+  /** Disk all that Klipt keeps to save work later may take, in GB; what was used longest ago is deleted first. */
+  cacheGb: number;
   /** A system notification when a friend shares a clip. */
   friendNotifications: boolean;
   /** Copy the share link as soon as an upload finishes (else a Copy link button). */

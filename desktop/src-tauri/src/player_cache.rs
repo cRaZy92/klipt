@@ -5,8 +5,8 @@
 //! GStreamer waits seconds before it plays. Instead the player loads server clips from the local
 //! media server, which asks this cache: the first open of a clip downloads the whole file in ONE
 //! stream into `<app cache>/player/`, and range requests are answered from that file as it fills.
-//! Finished files stay (up to [`PLAYER_CACHE_MAX_BYTES`], oldest dropped first), so re-opening a
-//! clip is instant. The URL is versioned (a replaced video gets a new one), so it is the key.
+//! Finished files stay while they fit in Klipt's cache limit (see `cache`), so re-opening a clip is
+//! instant. The URL is versioned (a replaced video gets a new one), so it is the key.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The most the cache keeps on disk.
-pub const PLAYER_CACHE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
+use crate::cache::Cache;
+
 /// A server that sends nothing for this long fails the download (the next open retries).
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -28,7 +28,7 @@ pub struct PlayerCache {
 
 struct Inner {
     dir: PathBuf,
-    max_bytes: u64,
+    cache: Cache,
     downloads: Mutex<HashMap<String, Arc<Download>>>,
 }
 
@@ -71,8 +71,8 @@ fn file_key(url: &str) -> String {
 }
 
 impl PlayerCache {
-    pub fn new(dir: PathBuf, max_bytes: u64) -> PlayerCache {
-        PlayerCache { inner: Arc::new(Inner { dir, max_bytes, downloads: Mutex::default() }) }
+    pub fn new(cache: Cache) -> PlayerCache {
+        PlayerCache { inner: Arc::new(Inner { dir: cache.dir().join("player"), cache, downloads: Mutex::default() }) }
     }
 
     /// The running or finished download for `url`, starting one if there is none (or the last one
@@ -85,6 +85,13 @@ impl PlayerCache {
                 d.cancelled.store(true, Ordering::SeqCst);
             }
         }
+        let key = file_key(url);
+        let part = self.inner.dir.join(format!("{key}.part"));
+        let done = self.inner.dir.join(format!("{key}.mp4"));
+        if self.inner.cache.watching(&done) {
+            // Just used (if it's there), so it's among the last to go.
+            let _ = File::options().write(true).open(&done).and_then(|f| f.set_modified(SystemTime::now()));
+        }
         if let Some(d) = downloads.get(url) {
             let phase = lock(&d.progress).phase;
             if phase == Phase::Running || (phase == Phase::Done && d.done.is_file()) {
@@ -93,12 +100,8 @@ impl PlayerCache {
                 return d.clone();
             }
         }
-        let key = file_key(url);
-        let part = self.inner.dir.join(format!("{key}.part"));
-        let done = self.inner.dir.join(format!("{key}.mp4"));
         if let Ok(meta) = std::fs::metadata(&done) {
-            // Kept from before: mark it used so eviction drops it last.
-            let _ = File::options().write(true).open(&done).and_then(|f| f.set_modified(SystemTime::now()));
+            // Kept from before.
             let d = Arc::new(Download {
                 part,
                 done,
@@ -131,7 +134,7 @@ impl PlayerCache {
             };
             task.finish(ok);
             if ok {
-                cache.evict();
+                tauri::async_runtime::spawn_blocking(move || cache.tidy());
             } else {
                 let mut downloads = lock(&cache.inner.downloads);
                 if downloads.get(&url).is_some_and(|d| Arc::ptr_eq(d, &task)) {
@@ -142,39 +145,20 @@ impl PlayerCache {
         d
     }
 
-    /// Deletes finished files, oldest first, until the cache holds at most `max_bytes`, and
-    /// leftovers of downloads that never finished (a crash or quit mid-download).
-    pub fn evict(&self) {
+    /// Deletes leftovers of downloads that never finished (a crash or quit mid-download), and has
+    /// the cache fit in its limit again. Blocks.
+    pub fn tidy(&self) {
         let running: Vec<PathBuf> = lock(&self.inner.downloads)
             .values()
             .filter(|d| lock(&d.progress).phase == Phase::Running)
             .map(|d| d.part.clone())
             .collect();
-        let Ok(entries) = std::fs::read_dir(&self.inner.dir) else { return };
-        let mut kept: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
-        for path in entries.flatten().map(|e| e.path()) {
-            match path.extension().and_then(|e| e.to_str()) {
-                Some("part") if !running.contains(&path) => {
-                    let _ = std::fs::remove_file(&path);
-                }
-                Some("mp4") => {
-                    if let Ok(meta) = std::fs::metadata(&path) {
-                        kept.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len(), path));
-                    }
-                }
-                _ => {}
+        for path in std::fs::read_dir(&self.inner.dir).into_iter().flatten().flatten().map(|e| e.path()) {
+            if path.extension().is_some_and(|e| e == "part") && !running.contains(&path) {
+                let _ = std::fs::remove_file(&path);
             }
         }
-        kept.sort();
-        let mut total: u64 = kept.iter().map(|(_, len, _)| len).sum();
-        for (_, len, path) in kept {
-            if total <= self.inner.max_bytes {
-                break;
-            }
-            if std::fs::remove_file(&path).is_ok() {
-                total -= len;
-            }
-        }
+        self.inner.cache.trim();
     }
 }
 
@@ -368,8 +352,13 @@ pub(crate) mod tests {
         (url, count)
     }
 
+    /// A player cache in the Klipt cache `dir` with this limit.
+    pub(crate) fn player(dir: &std::path::Path, limit: u64) -> PlayerCache {
+        PlayerCache::new(Cache::new(dir.to_path_buf(), limit, |_| false))
+    }
+
     fn finished_files(dir: &std::path::Path) -> Vec<PathBuf> {
-        std::fs::read_dir(dir)
+        std::fs::read_dir(dir.join("player"))
             .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "mp4")).collect())
             .unwrap_or_default()
     }
@@ -378,7 +367,7 @@ pub(crate) mod tests {
     fn downloads_once_and_serves_ranges_as_they_arrive() {
         let dir = tempfile::tempdir().unwrap();
         let (url, count) = serve(3_000_000, vec![Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let a = cache.open(&url);
         let b = cache.open(&url);
         assert!(Arc::ptr_eq(&a, &b));
@@ -394,7 +383,7 @@ pub(crate) mod tests {
     fn wait_done_returns_once_the_whole_file_is_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let (url, _) = serve(2_000_000, vec![Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let d = cache.open(&url);
         d.wait_done(T).unwrap();
         assert_eq!(d.written(), (2_000_000, true));
@@ -405,7 +394,7 @@ pub(crate) mod tests {
     fn wait_done_errors_when_the_download_is_cut_off() {
         let dir = tempfile::tempdir().unwrap();
         let (url, _) = serve(1_000_000, vec![Answer::CutOffHalfway]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         assert!(cache.open(&url).wait_done(T).is_err());
     }
 
@@ -413,7 +402,7 @@ pub(crate) mod tests {
     fn wait_for_ahead_of_the_download_blocks_until_bytes_arrive() {
         let dir = tempfile::tempdir().unwrap();
         let (url, _) = serve(3_000_000, vec![Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let d = cache.open(&url);
         d.wait_for(2_000_000, T).unwrap();
         assert!(d.open_file().unwrap().metadata().unwrap().len() >= 2_000_000);
@@ -423,7 +412,7 @@ pub(crate) mod tests {
     fn a_failed_download_errors_waiters_and_retries_next_open() {
         let dir = tempfile::tempdir().unwrap();
         let (url, count) = serve(500_000, vec![Answer::Status500, Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         assert!(cache.open(&url).wait_total(T).is_err());
         assert!(finished_files(dir.path()).is_empty());
         let again = cache.open(&url);
@@ -435,7 +424,7 @@ pub(crate) mod tests {
     fn a_cut_off_download_is_not_kept_as_finished() {
         let dir = tempfile::tempdir().unwrap();
         let (url, _) = serve(1_000_000, vec![Answer::CutOffHalfway]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let d = cache.open(&url);
         assert!(d.wait_for(1_000_000, T).is_err());
         assert!(finished_files(dir.path()).is_empty());
@@ -446,7 +435,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (first, _) = serve(3_000_000, vec![Answer::Body]);
         let (second, _) = serve(300_000, vec![Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let a = cache.open(&first);
         a.wait_for(100_000, T).unwrap();
         let b = cache.open(&second);
@@ -468,7 +457,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (first, count) = serve_at(1_000_000, vec![Answer::Body], Duration::from_millis(200));
         let (second, _) = serve(300_000, vec![Answer::Body]);
-        let cache = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let cache = player(dir.path(), u64::MAX);
         let a = cache.open(&first);
         a.wait_for(64 * 1024, T).unwrap();
         cache.open(&second);
@@ -478,35 +467,43 @@ pub(crate) mod tests {
         assert_eq!(count.load(Ordering::SeqCst), 1, "downloaded once");
     }
 
-    #[test]
-    fn evict_drops_oldest_finished_files_first() {
+    #[tokio::test]
+    async fn a_watched_clip_counts_as_just_used() {
         let dir = tempfile::tempdir().unwrap();
-        let now = SystemTime::now();
-        for (i, name) in ["old.mp4", "mid.mp4", "new.mp4"].iter().enumerate() {
-            let path = dir.path().join(name);
-            std::fs::write(&path, vec![0u8; 400_000]).unwrap();
-            let when = now - Duration::from_secs(300 - 100 * i as u64);
-            std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+        let cache = player(dir.path(), 900_000);
+        let urls = ["http://x/old", "http://x/mid", "http://x/new"];
+        let file = |url: &str| dir.path().join("player").join(format!("{}.mp4", file_key(url)));
+        std::fs::create_dir_all(dir.path().join("player")).unwrap();
+        for (i, url) in urls.iter().enumerate() {
+            std::fs::write(file(url), vec![0u8; 400_000]).unwrap();
+            let when = SystemTime::now() - Duration::from_secs(3000 - 1000 * i as u64);
+            std::fs::File::options().write(true).open(file(url)).unwrap().set_modified(when).unwrap();
         }
-        PlayerCache::new(dir.path().to_path_buf(), 900_000).evict();
-        let mut left: Vec<String> =
-            finished_files(dir.path()).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        std::fs::write(dir.path().join("player/cut-off.part"), b"x").unwrap();
+        // Watched, then another one: the first isn't in use any more, but the oldest no longer.
+        cache.open(urls[0]);
+        cache.open(urls[2]);
+        cache.tidy();
+        let mut left = finished_files(dir.path());
         left.sort();
-        assert_eq!(left, ["mid.mp4", "new.mp4"]);
+        let mut expected = vec![file(urls[0]), file(urls[2])];
+        expected.sort();
+        assert_eq!(left, expected);
+        assert!(!dir.path().join("player/cut-off.part").exists());
     }
 
     #[test]
     fn a_finished_file_survives_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let (url, count) = serve(400_000, vec![Answer::Body]);
-        let first = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let first = player(dir.path(), u64::MAX);
         first.open(&url).wait_for(400_000, T).unwrap();
         // The rename to the finished name happens right after the last byte.
         let deadline = std::time::Instant::now() + T;
         while finished_files(dir.path()).is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        let second = PlayerCache::new(dir.path().to_path_buf(), PLAYER_CACHE_MAX_BYTES);
+        let second = player(dir.path(), u64::MAX);
         let d = second.open(&url);
         assert_eq!(d.wait_total(T).unwrap(), 400_000);
         d.wait_for(400_000, T).unwrap();

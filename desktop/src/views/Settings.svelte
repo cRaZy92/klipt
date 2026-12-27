@@ -35,8 +35,8 @@
     BUFFER_SECONDS_MIN,
     CLEANUP_DAYS_MAX,
     CLEANUP_DAYS_MIN,
-    EDITOR_CACHE_GB_MAX,
-    EDITOR_CACHE_GB_MIN,
+    CACHE_GB_MAX,
+    CACHE_GB_MIN,
     INPUT_GROUP_COMMAND,
     PRESET_KBPS,
     bitrateKbps,
@@ -745,7 +745,7 @@
     outputDir: "clips",
     cleanupDays: "clips",
     cleanupKinds: "clips",
-    editorCacheGb: "clips",
+    cacheGb: "clips",
     startWithOs: "general",
     saveSound: "general",
     saveNotification: "general",
@@ -1236,24 +1236,24 @@
     </section>
 
     <section>
-      <h2>{t("settings.editor.title")}</h2>
+      <h2>{t("settings.cache.title")}</h2>
       <div class="row">
-        <label class="label" for="editor-cache">{t("settings.editor.cache")}</label>
+        <label class="label" for="cache-limit">{t("settings.cache.limit")}</label>
         <div class="days">
           <input
-            id="editor-cache"
+            id="cache-limit"
             class="input seconds"
             type="number"
             step="0.5"
-            min={EDITOR_CACHE_GB_MIN}
-            max={EDITOR_CACHE_GB_MAX}
-            bind:value={draft.editorCacheGb}
-            aria-invalid={!!fieldErrors.editorCacheGb}
+            min={CACHE_GB_MIN}
+            max={CACHE_GB_MAX}
+            bind:value={draft.cacheGb}
+            aria-invalid={!!fieldErrors.cacheGb}
           />
           <span class="muted">GB</span>
         </div>
-        <small class="muted">{t("settings.editor.cacheHelp")}</small>
-        {#if fieldErrors.editorCacheGb}<small class="error">{fieldErrors.editorCacheGb}</small>{/if}
+        <small class="muted">{t("settings.cache.help")}</small>
+        {#if fieldErrors.cacheGb}<small class="error">{fieldErrors.cacheGb}</small>{/if}
       </div>
     </section>
 

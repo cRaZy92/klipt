@@ -147,6 +147,12 @@ Scrubbing preview (picked: 1):
   Over the cap, the strips of the clips opened longest ago are deleted (whole strips; never the
   strip of the clip being edited). A clip whose strip was deleted builds it again on its next
   open. The editor copes with its strip disappearing (falls back to seeking as today).
+  - Since 2026-12-27 the cap is for all of Klipt's cache (owner's request; `cache.rs`, setting
+    `cacheGb`, "Cache limit"): the strips, sound copies and waveforms of a clip (deleted together),
+    online clips that were watched (`player/`, 1 GiB of their own before) and opened report logs.
+    The clip in the editor and the online clip opened last are never deleted. `exports/` doesn't
+    count, since a job or an upload that resumes needs those files; what's left over there is
+    deleted after a day.
 - After a clip is uploaded successfully, its editor leftovers are deleted: the filmstrip and the
   editor's audio copies (`<cache>/edit/<id>-*`). The clip's original file is never touched (it
   stays unless the user deletes it). They're made again if the clip is opened in the editor later.

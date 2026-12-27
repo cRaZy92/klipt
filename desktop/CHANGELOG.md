@@ -32,6 +32,10 @@ Write new entries under `## Next`, grouped as `### New` and `### Fixed`. `pnpm r
 - Clips and recordings with little going on (menus, loading screens, the desktop) take far less space
   on Windows, and upload faster: Klipt no longer fills them up with empty data. Intel graphics still
   do.
+- Everything Klipt keeps to save time later shares one limit: the editor's timeline pictures, sound
+  and waveforms, and online clips you've watched. What you haven't used the longest goes first. The
+  editor's copies of the sound had no limit before and could pile up. Settings → Clips folder →
+  Cache; the limit you chose for editor previews stays.
 - On Intel graphics a saved clip no longer ends a second or two before you pressed the shortcut.
 - When a game leaves no video memory for the recorder, Klipt tries the graphics card again for a few
   seconds before it records with the processor (Windows), and no longer opens the screen sharing

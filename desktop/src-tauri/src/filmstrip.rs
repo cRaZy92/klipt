@@ -70,62 +70,9 @@ pub fn mark_opened(dir: &Path) {
     }
 }
 
-/// One cached filmstrip, as far as eviction cares.
-pub struct StripInfo {
-    pub id: String,
-    pub bytes: u64,
-    pub opened: SystemTime,
-}
-
-/// The strips to delete, least recently opened first, so the rest fit in `cap_bytes`.
-/// The strip `keep_id` is never chosen, even if it alone is over the cap.
-pub fn choose_evictions(strips: &[StripInfo], cap_bytes: u64, keep_id: &str) -> Vec<String> {
-    let mut total: u64 = strips.iter().map(|s| s.bytes).sum();
-    let mut candidates: Vec<&StripInfo> = strips.iter().filter(|s| s.id != keep_id).collect();
-    candidates.sort_by_key(|s| s.opened);
-    let mut chosen = Vec::new();
-    for strip in candidates {
-        if total <= cap_bytes {
-            break;
-        }
-        total -= strip.bytes;
-        chosen.push(strip.id.clone());
-    }
-    chosen
-}
-
-fn list_strips(cache_dir: &Path) -> Vec<StripInfo> {
-    let Ok(entries) = fs::read_dir(cache_dir.join("edit")) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let id = name.strip_suffix(STRIP_SUFFIX)?.to_string();
-            let dir = entry.path();
-            if !dir.is_dir() {
-                return None;
-            }
-            let bytes = fs::read_dir(&dir)
-                .map(|files| files.flatten().filter_map(|f| f.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum())
-                .unwrap_or(0);
-            let opened = fs::metadata(dir.join(OPENED_MARKER))
-                .and_then(|m| m.modified())
-                .or_else(|_| fs::metadata(&dir).and_then(|m| m.modified()))
-                .unwrap_or(SystemTime::UNIX_EPOCH);
-            Some(StripInfo { id, bytes, opened })
-        })
-        .collect()
-}
-
-/// Deletes the least recently opened strips until the cache's strips fit in `cap_bytes`
-/// (never `keep_id`'s). Best effort.
-pub fn evict(cache_dir: &Path, cap_bytes: u64, keep_id: &str) {
-    for id in choose_evictions(&list_strips(cache_dir), cap_bytes, keep_id) {
-        let dir = strip_dir(cache_dir, &id);
-        if let Err(e) = fs::remove_dir_all(&dir) {
-            crate::elog!("klipt: can't delete {}: {e}", dir.display());
-        }
-    }
+/// When the clip of the strip was last opened (`mark_opened`).
+pub fn last_opened(dir: &Path) -> Option<SystemTime> {
+    fs::metadata(dir.join(OPENED_MARKER)).and_then(|m| m.modified()).ok()
 }
 
 /// The ffmpeg arguments that write the frames of `input` from frame `start` on into `dir`.
@@ -355,11 +302,6 @@ impl Jobs {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Duration;
-
-    fn info(id: &str, bytes: u64, secs: u64) -> StripInfo {
-        StripInfo { id: id.into(), bytes, opened: SystemTime::UNIX_EPOCH + Duration::from_secs(secs) }
-    }
 
     fn strip_with_frames(frames: &[u32]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -390,40 +332,6 @@ mod tests {
         assert_eq!(ready_frames(gappy.path()), 1);
         // Going on from a count gives the same as counting from the start.
         assert_eq!(ready_frames_from(dir.path(), 3), ready_frames(dir.path()));
-    }
-
-    #[test]
-    fn choose_evictions_drops_least_recently_opened_until_under_cap() {
-        let strips = [info("a", 100, 1), info("b", 100, 3), info("c", 100, 2)];
-        assert_eq!(choose_evictions(&strips, 150, ""), ["a", "c"]);
-    }
-
-    #[test]
-    fn choose_evictions_never_drops_the_kept_strip() {
-        let strips = [info("a", 300, 1), info("b", 100, 2)];
-        assert_eq!(choose_evictions(&strips, 150, "a"), ["b"]);
-    }
-
-    #[test]
-    fn choose_evictions_none_under_cap() {
-        let strips = [info("a", 100, 1), info("b", 100, 2)];
-        assert!(choose_evictions(&strips, 200, "").is_empty());
-    }
-
-    #[test]
-    fn evict_deletes_the_oldest_opened_strip_dir() {
-        let cache = tempfile::tempdir().unwrap();
-        for (id, secs) in [("old", 1), ("new", 2)] {
-            let dir = strip_dir(cache.path(), id);
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(frame_path(&dir, 0), vec![0u8; 100]).unwrap();
-            mark_opened(&dir);
-            let opened = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-            fs::File::options().write(true).open(dir.join("opened")).unwrap().set_modified(opened).unwrap();
-        }
-        evict(cache.path(), 150, "");
-        assert!(!strip_dir(cache.path(), "old").exists());
-        assert!(strip_dir(cache.path(), "new").exists());
     }
 
     /// The value right after `flag` in `args`, and where `flag` is.

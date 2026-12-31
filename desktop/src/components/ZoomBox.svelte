@@ -22,6 +22,16 @@
   type Corner = "nw" | "ne" | "sw" | "se";
   const box = $derived(boxRect(zoom));
 
+  /** The shade's shape: the whole picture with the box cut out of it. The cut's edge sits 1px in,
+   *  under the box's border: the border snaps to whole pixels and the cut doesn't. */
+  const shade = $derived.by(() => {
+    const l = `calc(${box.left * 100}% + 1px)`;
+    const t = `calc(${box.top * 100}% + 1px)`;
+    const r = `calc(${(box.left + box.width) * 100}% - 1px)`;
+    const b = `calc(${(box.top + box.height) * 100}% - 1px)`;
+    return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`;
+  });
+
   /** The drag in progress: what it grabbed and the box when it started (fractions of the frame). */
   let drag: { what: "move" | Corner; x: number; y: number; start: { left: number; top: number; width: number } } | null =
     null;
@@ -81,6 +91,7 @@
   style:width="{rect.width}px"
   style:height="{rect.height}px"
 >
+  <div class="shade" style:clip-path={shade}></div>
   <!-- Moved with the pointer; the zoom's time is set on the Zoom lane. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
@@ -117,13 +128,19 @@
     pointer-events: none;
   }
 
+  /* Dims the picture outside the box. Not a huge box-shadow on the box: in the app that
+     left parts of the picture undimmed when the box was small (a high zoom). */
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: rgba(5, 4, 10, 0.55);
+  }
+
   .box {
     position: absolute;
     box-sizing: border-box;
     border: 2px solid var(--accent);
     border-radius: 2px;
-    /* Dims the picture outside the box (the layer clips it to the picture). */
-    box-shadow: 0 0 0 100vmax rgba(5, 4, 10, 0.55);
     cursor: move;
     pointer-events: auto;
     touch-action: none;
